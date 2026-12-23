@@ -1,5 +1,9 @@
 # OpenPhantom REST API
 
+**The reference is [openapi.yaml](openapi.yaml)** (OpenAPI 3.1), [readable as a page](https://redocly.github.io/redoc/?url=https://raw.githubusercontent.com/rilke1999/openphantom/main/docs/openapi.yaml): every
+address, field, error and event. This page explains what lies behind them. A test compares both the source code and a running board
+with that file (`openphantom/test/openapi_check.py`).
+
 What the firmware implements today. Base: `http://openphantom.local/api/v1` (in
 setup mode `http://192.168.4.1/api/v1`). JSON in and out. POST needs
 `Content-Type: application/json` and an object as body (`{}` if there is nothing
@@ -116,8 +120,8 @@ memory and whether the router answers.
 - **Tidying up:** with `POST /game/new` the motors carry all pieces to the new position, the taken ones too, if the
   board is homed and stands as in the game that ends. `"tidy": false` leaves that out. Pieces that lie elsewhere
   are missing afterwards; the page names their squares.
-- `POST /game/new` `{fen?, clock?, tidy?}`: `clock` is a name from `clocks` in `GET /engine`, such as
-  `"blitz-5"`; without it there is no clock.
+- `POST /game/new` `{fen?, clock?, tidy?}`: `clock` is your own time, `"10+5"` for ten minutes each and
+  five seconds for every move, or a name from `clocks` in `GET /engine`, such as `"blitz-5"`; without it there is no clock.
 - **Chess clock.** `GET /game` then has `clock: {name, title, white_ms, black_ms, running}`. It
   starts with the first move and stands still while the motors run, while the pieces change ends
   and after Stop. When a side's time is up, the result is `time` and `winner` names the other side;
@@ -127,6 +131,13 @@ memory and whether the router answers.
   the time is up. An event `wrong_move` or `time_up` goes with them.
 - **The king** (setting `king_show`), in games against Simon: in check it trembles on its square, when mated it shakes and the
   motors carry it off the board.
+- `POST /game/takeback` `{moves?, tidy?}`: so many half-moves never happened; without a number until the person is to move again.
+  The motors put the pieces back, the taken ones too if the board knows where they are, and the clocks go back. Refused once the game is over: it is in the archive then.
+- **Promotion.** The motors take the pawn to the lane and bring the new piece from there, if the board knows one; otherwise the event has
+  `swap_piece` and a person exchanges them. After a move by hand the person is expected to have done it, unless the setting `promote`
+  says which piece the motors shall bring (1 queen, 2 rook, 3 bishop, 4 knight).
+- **Wrong moves by hand** beep; with the setting `correct` = 1 the motors also put the piece back.
+- `POST /sound` `{"sound": "check"}`: also `mate`, `wrong_move`, `time_up`.
 - `POST /game/resign` `{side?}`: `"white"` or `"black"`; without it the person against Simon, or the side to move.
 - `POST /game/move` `{move: "e2e4", physical?: true}`: also in notation, `"Nf3"`, `"exd5"`, `"0-0"`, `"e8=Q"`, with English or German
   letters (`"Sf3"`). `ambiguous_move` if two pieces can go there: `"Nbd7"`.
@@ -153,6 +164,23 @@ memory and whether the router answers.
 Moves made by hand are recognised once the board has matched the game position
 and the pieces rest again. Castling: king first. For a capture, lift the taken
 piece off first or together with yours. Promotions are read as queens.
+
+## Replaying games
+
+`POST /show` lets the board play a game by itself: `{"action": "start", "list": [1], "seconds": 3}`. `GET /show` lists the eleven famous ones.
+For a game of your own send its PGN first; it is number 0:
+
+```bash
+B=http://openphantom.local/api/v1
+python3 -c 'import json,sys; print(json.dumps({"pgn": sys.stdin.read()}))' < game.pgn |
+  curl -s -X POST -H 'Content-Type: application/json' -d @- $B/show/pgn
+curl -s -X POST -H 'Content-Type: application/json' -d '{"action": "start", "list": [0], "repeat": "off"}' $B/show
+```
+
+- `pause`, `resume`, `next`, `previous`, `stop`; while paused `forward` and `back` for one half-move. `/stop` pauses too.
+- Before a game the motors carry all pieces to where it begins, and after `stop` home. That needs a homed board on which the pieces stand
+  as in the game before.
+- It waits if a piece is missing or in the way. Moves by hand do not count meanwhile, and the games are not kept in the archive.
 
 ## Finished games
 
@@ -183,5 +211,5 @@ curl -OJ http://openphantom.local/api/v1/games/all.pgn
 
 WebSocket `/api/v1/events`, one JSON object per message: `board`, `motion`,
 `again` (a piece was left behind, the board centres it and tries once more), `clock` (it has begun to run, or stands still), `home`, `seek` and `home_check` (steps of homing), `hit` (the load readings that
-stopped a movement, also at every end stop), `game`, `engine`, `error` in
-`type`.
+stopped a movement, also at every end stop), `game`, `engine`, `show`, `error` in
+`type`. All of them are described in [openapi.yaml](openapi.yaml), schema `Event`.

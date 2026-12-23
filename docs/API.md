@@ -1,5 +1,8 @@
 # Phantom chessboard: Bluetooth LE API
 
+**Writing a program? Take [BLUETOOTH-API.md](BLUETOOTH-API.md)**, the reference with examples. This page collects what others had
+found out before, with its sources, and the older firmware 0.1.x.
+
 Unofficial. Compiled 2026-12-23 from public code.
 
 > **What stock 0.3.3 really does, message by message: [BLE-BEHAVIOUR.md](BLE-BEHAVIOUR.md)**, seen by

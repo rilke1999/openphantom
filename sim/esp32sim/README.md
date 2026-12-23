@@ -92,6 +92,7 @@ fine. The backup and everything taken from it stay on your computer.
 |---|---|
 | `run-stock.sh`, `run-openphantom.sh` | run one of the two firmwares |
 | `ble_cases.py` | 62 test cases for the Bluetooth interface, for the original, for ours, or both side by side |
+| `try_example.py` | runs [examples/bluetooth_game.py](../../examples/bluetooth_game.py) unchanged against the emulated board, original or ours |
 | `ble_script.py` | Bluetooth commands for a speed and a move |
 | `stock_symbols.py` | names the emulator needs to provide Bluetooth |
 | `timeline.py` | readable log of motors, drivers, magnets, pieces |

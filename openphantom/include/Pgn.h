@@ -9,6 +9,7 @@
 //  Plain C++ without Arduino, so test/native runs it on a desktop.
 // ============================================================================
 #pragma once
+#include <vector>
 #include "ChessBoard.h"
 #include <stddef.h>
 #include <time.h>
@@ -170,6 +171,78 @@ inline int readSan(const chess::Board& b, const char* text, chess::Move& m) {
         m = c; found++;
     }
     return found;
+}
+
+// Reads the first game of a PGN: moves, players, start position. Comments, variations, numbers and
+// signs are skipped. False if a move makes no sense; then `bad` says where, "12. Nxd4".
+struct Reader {
+    chess::Board start;
+    std::vector<uint16_t> moves;
+    char title[72] = "", bad[32] = "";
+
+    bool read(const char* s) {
+        char white[24] = "", black[24] = "", date[5] = "", fen[96] = "";
+        for (;;) {                                     // [Name "value"]
+            while (*s && (unsigned char)*s <= ' ') s++;
+            if (!strncmp(s, "\xEF\xBB\xBF", 3)) { s += 3; continue; }
+            if (*s != '[') break;
+            auto value = [&](const char* name, char* out, size_t n) {
+                const size_t l = strlen(name);
+                if (strncmp(s + 1, name, l) || s[l + 1] != ' ') return;
+                const char* q = strchr(s, '"');
+                size_t i = 0;
+                if (q) for (q++; *q && *q != '"' && *q != '\n' && i < n - 1; q++) if ((unsigned char)*q >= ' ') out[i++] = *q;
+                while (i && ((unsigned char)out[i - 1] & 0xC0) == 0x80 && *q != '"') i--;       // not half a letter at the end
+                if (i && (unsigned char)out[i - 1] >= 0xC0) i--;
+                out[i] = 0;
+            };
+            value("White", white, sizeof white); value("Black", black, sizeof black); value("Date", date, sizeof date); value("FEN", fen, sizeof fen);
+            while (*s && *s != '\n') s++;
+        }
+        start = chess::Board();
+        if (*fen && !start.setFen(fen)) { strcpy(bad, "FEN"); return false; }
+        const bool year = date[0] >= '0' && date[0] <= '9';
+        if (*white || *black) snprintf(title, sizeof title, "%s - %s%s%s", *white ? white : "?", *black ? black : "?", year ? ", " : "", year ? date : "");
+        else strcpy(title, "Game from a file");
+
+        chess::Board b = start;
+        moves.clear();
+        int depth = 0;
+        while (*s) {
+            const char c = *s;
+            if (c == '{') { while (*s && *s != '}') s++; if (*s) s++; continue; }
+            if (c == ';' || (c == '%' && s[-1] == '\n')) { while (*s && *s != '\n') s++; continue; }
+            if (c == '(') { depth++; s++; continue; }
+            if (c == ')') { if (depth) depth--; s++; continue; }
+            if ((unsigned char)c <= ' ' || c == '.') { s++; continue; }
+            if (c == '[' && !depth) break;             // the next game
+            char w[16]; size_t n = 0;
+            const char* from = s;
+            while (*s && (unsigned char)*s > ' ' && !strchr("{}();.", *s)) { if (n < sizeof w - 1) w[n++] = *s; s++; }
+            w[n] = 0;
+            if (s == from) { s++; continue; }
+            if (depth || *w == '$' || *w == '!' || *w == '?' || strspn(w, "0123456789") == n) continue;
+            if (!strcmp(w, "*") || !strcmp(w, "1-0") || !strcmp(w, "0-1") || !strncmp(w, "1/2", 3)) break;
+            chess::Move m;
+            if (moves.size() >= MAX_MOVES || readSan(b, w, m) != 1) { snprintf(bad, sizeof bad, "%d%s %s", (int)moves.size() / 2 + 1, moves.size() % 2 ? "..." : ".", w); return false; }
+            moves.push_back(pack(m, false));
+            b.apply(m);
+        }
+        if (moves.empty()) strcpy(bad, "no moves");
+        return !moves.empty();
+    }
+};
+
+// A chess clock written as people do: "10+5" is ten minutes and five seconds for each move, "0.5" half a minute
+inline bool readClock(const char* t, uint32_t& time_ms, uint32_t& bonus_ms) {
+    char* end;
+    const double minutes = strtod(t, &end);
+    double seconds = 0;
+    if (end == t || *t < '0' || *t > '9') return false;
+    if (*end == '+') { const char* p = end + 1; if (*p < '0' || *p > '9') return false; seconds = strtod(p, &end); }
+    if (*end || !(minutes >= 0.1 && minutes <= 600) || !(seconds >= 0 && seconds <= 600)) return false;
+    time_ms = (uint32_t)(minutes * 60000 + 0.5); bonus_ms = (uint32_t)(seconds * 1000 + 0.5);
+    return true;
 }
 
 // The text of one game. The record must stay in place until it is finished.

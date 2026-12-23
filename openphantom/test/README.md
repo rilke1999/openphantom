@@ -44,3 +44,8 @@ against. When this lands:
 cd openphantom
 pio test -e native
 ```
+
+## The API file
+
+`uv run openphantom/test/openapi_check.py` compares `docs/openapi.yaml` with the source code: endpoints, settings, error codes. With an address,
+`... http://127.0.0.1:8080`, it also sends every example to a safe-mode build and checks each answer and event against its schema.

@@ -525,6 +525,68 @@ def tidy(a):
     b.until(lambda: "sorting" not in b.get("/game"), 200, "the pieces to go back"); b.rest(); b.anew(); b.tray = []; b.off = {}; b.matches()
     b.note(f"tidied up in {b.now - t:.0f} s"); b.check("everything back"); b.play("e2e4", "hand")
 
+def kept(b): return b.pos, b.moves, b.quiet, list(b.keys), list(b.tray)
+def back_to(b, was): b.pos, b.moves, b.quiet, b.keys, b.tray = was[0], was[1], was[2], list(was[3]), list(was[4]); b.off = {}
+def carried(b, what):
+    b.until(lambda: "sorting" not in b.get("/game"), 120, what); b.rest(); b.off = {}; b.matches(); return b.check(what)
+
+def takeback(a):
+    """moves are taken back: a capture, castling, a promotion, and two at once against Simon"""
+    b = Board(a, "takeback"); yield b
+    b.setup("r3k3/1P6/8/3p4/4P3/8/8/R3K2R w KQq - 0 1")
+    for m in "e4d5", "e1g1":
+        was = kept(b); b.play(m); b.post("/game/takeback"); back_to(b, was); carried(b, m + " taken back"); b.play(m); b.play(b.pos.moves()[0])
+    was = kept(b); b.play(b.pos.moves()[0]); b.play(b.pos.moves()[-1]); b.play(b.pos.moves()[0]); b.post("/game/takeback", moves=3); back_to(b, was); carried(b, "three moves taken back")
+    b.setup(); b.engine("black"); was = kept(b); b.play("e2e4"); b.post("/game/takeback"); back_to(b, was); carried(b, "two half-moves against Simon"); b.play("d2d4", "hand")
+    for what, body in ("too many", {"moves": 99}),:
+        try: b.post("/game/takeback", **body); b.wrong(what + " was accepted")
+        except Failed as e: b.note(f"{what}: {str(e)[-40:]}")
+
+def fetch(a):
+    """a promoted pawn: the motors bring the piece from the lane, after a move by the API, and by hand if the setting says so"""
+    b = Board(a, "fetch"); yield b
+    b.setup("3qk3/P7/8/8/8/8/7p/3QK3 w - - 0 1")
+    b.play("d1d8"); b.play("e8d8")                                 # both queens are in the lane now
+    b.person("a7a8q", "api"); b.tray.remove("Q"); b.tray.append("P"); carried(b, "a7a8q, the motors bring the queen")
+    b.play("d8d7"); b.play("a8b8"); b.post("/config", promote=1)
+    b.hand("h2"); b.pause(0.4); b.hand("h1=p"); b.until(lambda: b.get("/game")["moves"] > b.moves, 5, "h2h1"); b.track("h2h1q", "hand"); b.tray.remove("q"); b.tray.append("p"); b.pause(1); carried(b, "h2h1q by hand, the motors bring the queen")
+    b.post("/config", promote=0)
+
+def correct(a):
+    """a wrong move by hand: with the setting the motors put the piece back"""
+    b = Board(a, "correct"); yield b
+    b.post("/config", correct=1); b.play("e2e4")
+    b.hand("e7"); b.pause(0.5); b.hand("d4=p"); b.off[number("d4")] = (0, 0)      # e7 to d4
+    b.pause(1.5); b.rest(); b.off = {}; b.matches(); b.check("the wrong move is put back"); b.play("e7e5", "hand"); b.post("/config", correct=0)
+
+SHORT = """[White "Anna"]
+[Black "Ben"]
+
+1. e4 d5 2. exd5 Qxd5 3. Nf3 {a comment} Bg4 4. Be2 Nc6 5. O-O O-O-O 1/2-1/2"""
+def replay(a):
+    """a PGN is played by the motors: pause, a move back and on, to its end; then a famous game, and everything goes home"""
+    b = Board(a, "replay"); yield b
+    b.post("/show/pgn", pgn=SHORT); b.post("/show", action="start", list=[0], repeat="off", seconds=0)
+    moves = "e2e4 d7d5 e4d5 d8d5 g1f3 c8g4 f1e2 b8c6 e1g1 e8c8".split(); before = []
+    def at(n, seconds=60):
+        b.until(lambda: b.get("/game")["moves"] >= n, seconds, f"half-move {n}")
+        while b.moves < b.get("/game")["moves"]: before.append(kept(b)); b.track(moves[b.moves])
+    at(4); b.post("/show", action="pause"); b.rest(); at(4); b.pause(1); b.check("paused")
+    n = b.moves
+    b.post("/show", action="back"); back_to(b, before[n - 1]); del before[n - 1:]; carried(b, "one move back")
+    b.pause(2); b.check("still paused")
+    b.post("/show", action="forward"); at(n); b.rest(); b.pause(0.5); b.check("one move on")
+    b.post("/show", action="resume"); at(10, 120); b.rest(); b.pause(0.5); b.check("the end of the game")
+    b.until(lambda: b.get("/show")["paused"], 30, "the pause at the end")
+    if b.get("/games")["games"]: b.wrong("the replay is in the archive")
+    b.post("/show", action="start", list=[7, 1], position=1); b.anew(); b.tray = []
+    b.until(lambda: "sorting" not in b.get("/game"), 150, "the pieces to go back")
+    b.until(lambda: b.get("/game")["moves"] >= 6, 90, "six moves of Morphy"); g = b.get("/game")
+    if not g["show"]["title"].startswith("Paul Morphy"): b.wrong(f"plays {g['show']}")
+    b.post("/show", action="stop"); b.anew(); b.tray = []; carried(b, "everything home")
+    if b.get("/show")["on"]: b.wrong("the show goes on")
+    b.play("e2e4", "hand")
+
 def afresh(a):
     """in the middle of a game the person sets up the pieces: a new game begins"""
     b = Board(a, "afresh"); yield b
@@ -733,7 +795,7 @@ def obstacle(a):
     b.setup("4k3/8/8/8/R7/8/8/4K3 w - - 0 1"); blocked("with a piece", "a4h4", 40)
     b.play("e8e7"); b.play("h4a4")
 
-SCENARIOS = {f.__name__: f for f in (game, captures, castling, pawns, sides, turn, turnstop, beside, tidy, afresh, sign, signhand, king, clock, stop, unhomed, quick, centre, obstacle)}
+SCENARIOS = {f.__name__: f for f in (game, captures, castling, pawns, sides, turn, turnstop, beside, tidy, takeback, fetch, correct, replay, afresh, sign, signhand, king, clock, stop, unhomed, quick, centre, obstacle)}
 
 
 def run(a, key):

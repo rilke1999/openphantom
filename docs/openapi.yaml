@@ -11,7 +11,7 @@ info:
     [Bluetooth API](https://github.com/rilke1999/openphantom/blob/main/docs/BLUETOOTH-API.md) instead.
 
     **The motors move real pieces.** `/home`, `/centre`, `/move`, `/goto`, `/setup`, `/game/new`, `/game/move`,
-    `/game/change_sides` and `/engine` can start them. Keep your hands off the board meanwhile. `/stop` interrupts at once.
+    `/game/takeback`, `/game/change_sides`, `/show` and `/engine` can start them. Keep your hands off the board meanwhile. `/stop` interrupts at once.
 
     - Every POST needs `Content-Type: application/json` and an object as body, `{}` if there is nothing to say.
     - Motion commands answer `202` with an `id` at once. The result follows on `/events` as a `motion` message with that `id`.
@@ -39,6 +39,8 @@ tags:
   - name: Game
   - name: Engine
     description: Simon, the chess engine on the board
+  - name: Replay
+    description: The board plays games by itself, eleven famous ones or a PGN of yours
   - name: Finished games
   - name: Settings
   - name: Network
@@ -101,8 +103,8 @@ paths:
             schema:
               type: object
               properties:
-                on: {type: boolean, default: false}
-            example: {on: true}
+                'on': {type: boolean, default: false}
+            example: {'on': true}
       responses:
         '200': {$ref: '#/components/responses/Ok'}
 
@@ -261,11 +263,14 @@ paths:
               type: object
               properties:
                 fen: {type: string, description: Another position than the usual one}
-                clock: {type: string, description: 'A name from `clocks` in `GET /engine`; without it there is no clock'}
+                clock:
+                  type: string
+                  description: 'Your own time as minutes and seconds per move, `10+5` or `0.5`, or a name from `clocks` in `GET /engine`. Without it there is no clock'
                 tidy: {type: boolean, default: true, description: '`false`: the motors stay off, a person sets up the pieces'}
             examples:
               plain: {value: {}}
-              blitz: {summary: Five minutes each, value: {clock: blitz-5}}
+              ownTime: {summary: '10 minutes each and 5 seconds for every move', value: {clock: 10+5}}
+              blitz: {summary: A clock by its name, value: {clock: blitz-5}}
               position: {value: {fen: '4k3/8/8/8/8/8/4P3/4K3 w - - 0 1', tidy: false}}
       responses:
         '200': {$ref: '#/components/responses/Ok'}
@@ -298,11 +303,37 @@ paths:
         '200': {$ref: '#/components/responses/Ok'}
         '400': {$ref: '#/components/responses/BadRequest'}
         '409':
-          description: '`illegal_move`, `ambiguous_move`, `engine_turn`, `game_over`, `busy`, `not_homed`, `no_piece`, `occupied` or `sensor_test`'
+          description: '`illegal_move`, `ambiguous_move`, `engine_turn`, `game_over`, `busy`, `not_homed`, `no_piece`, `occupied`, `show_runs` or `sensor_test`'
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
               example: {error: illegal_move, code: 409}
+  /game/takeback:
+    post:
+      tags: [Game]
+      operationId: takeback
+      summary: Take moves back
+      description: The motors put the pieces back, the taken ones in the lane too. The clocks go back as well.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                moves: {type: integer, minimum: 1, description: 'Half-moves. Without it: until the person is to move again'}
+                tidy: {type: boolean, default: true, description: '`false`: a person puts the pieces back'}
+            examples:
+              last: {value: {}}
+              three: {value: {moves: 3}}
+      responses:
+        '200': {$ref: '#/components/responses/Ok'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '409':
+          description: '`no_moves`, `game_over`, `busy`, `not_homed`, `board_differs`, `show_runs` or `sensor_test`'
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
   /game/resign:
     post:
       tags: [Game]
@@ -320,7 +351,7 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/Ok'}
         '409':
-          description: '`game_over` or `no_moves`'
+          description: '`game_over`, `no_moves` or `show_runs`'
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -336,7 +367,7 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/Ok'}
         '409':
-          description: '`not_homed`, `busy`, `board_differs` or `safe_mode`'
+          description: '`not_homed`, `busy`, `board_differs`, `show_runs` or `safe_mode`'
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -375,6 +406,102 @@ paths:
             examples:
               play: {summary: Simon plays black at level 5, value: {enabled: true, side: black, settings: {level: 5}}}
               twoPeople: {summary: Two people play, value: {enabled: false}}
+      responses:
+        '200': {$ref: '#/components/responses/Ok'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+
+  /show:
+    get:
+      tags: [Replay]
+      operationId: getShow
+      summary: What is being replayed, and which games there are
+      responses:
+        '200':
+          description: Replay
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Show'}
+        '503': {$ref: '#/components/responses/Busy'}
+    post:
+      tags: [Replay]
+      operationId: show
+      summary: Start, stop and steer the replay
+      description: |
+        `start` ends the running game; the motors set up the pieces and then play. `stop` puts them back. `next` and `previous` change the game, `forward` and
+        `back` go one half-move while paused. Every value may also be sent without an action. `/stop` pauses the replay.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                action: {type: string, enum: [start, stop, pause, resume, next, previous, forward, back]}
+                list: {type: array, minItems: 1, maxItems: 50, items: {type: integer, minimum: 0, maximum: 11}, description: 'Games in their order, by the numbers in `GET /show`; 0 is the one from `/show/pgn`'}
+                position: {type: integer, minimum: 1, description: Go to this place in the list}
+                repeat: {type: string, enum: ['off', all, one], description: 'After the last game stop, begin again; `one` repeats the same game'}
+                seconds: {type: integer, minimum: 0, maximum: 3600, description: Pause between two moves}
+                autoplay: {type: boolean, description: Go on with the next game by itself}
+            examples:
+              famous: {summary: 'Deep Blue - Kasparov, three seconds between moves', value: {action: start, list: [1], repeat: 'off', seconds: 3}}
+              pgn: {summary: The game sent before, value: {action: start, list: [0], repeat: 'off'}}
+              pause: {value: {action: pause}}
+      responses:
+        '200': {$ref: '#/components/responses/Ok'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '409':
+          description: '`show_off`: nothing is being replayed; `not_paused`, `not_homed`, `no_pgn`, `no_moves`, `busy`, `board_differs` or `sensor_test`'
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+  /show/pgn:
+    post:
+      tags: [Replay]
+      operationId: sendPgn
+      summary: Send a game to be replayed
+      description: |
+        The first game in the text is read and checked, at most 400 half-moves and 8 KB in all. Comments and variations are skipped. The board keeps one until it is
+        switched off. Then start it with `/show` and `{"action": "start", "list": [0]}`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pgn]
+              properties:
+                pgn: {type: string}
+            example: {pgn: "[White \"Anna\"]\n[Black \"Ben\"]\n\n1. e4 e5 2. Nf3 Nc6 *"}
+      responses:
+        '200': {$ref: '#/components/responses/Ok'}
+        '400':
+          description: '`bad_pgn`; `detail` names the move that makes no sense'
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              example: {error: bad_pgn, code: 400, detail: 2. Ke3}
+        '409':
+          description: '`show_runs`: the game sent before is being replayed'
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /sound:
+    post:
+      tags: [Settings]
+      operationId: sound
+      summary: Play a sound
+      description: As loud as the setting `sound` says; silent with 0.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sound]
+              properties:
+                sound: {type: string, enum: [wrong_move, time_up, check, mate]}
+            example: {sound: check}
       responses:
         '200': {$ref: '#/components/responses/Ok'}
         '400': {$ref: '#/components/responses/BadRequest'}
@@ -746,15 +873,21 @@ components:
       type: string
       enum:
         - ambiguous_move
+        - bad_action
         - bad_clock
         - bad_fen
         - bad_hostname
         - bad_id
+        - bad_list
         - bad_mode
         - bad_move
         - bad_page_password
         - bad_password
+        - bad_pgn
+        - bad_position
+        - bad_repeat
         - bad_side
+        - bad_sound
         - bad_speed
         - bad_square
         - bad_ssid
@@ -767,16 +900,20 @@ components:
         - game_over
         - illegal_move
         - no_moves
+        - no_pgn
         - no_piece
         - not_a_number
         - not_confirmed
         - not_found
         - not_homed
+        - not_paused
         - occupied
         - out_of_range
         - queue_full
         - safe_mode
         - sensor_test
+        - show_off
+        - show_runs
         - unknown_setting
     MotionError:
       type: string
@@ -797,7 +934,9 @@ components:
         - not_homed
         - not_verified
         - occupied
+        - out_of_range
         - pieces_missing
+        - safe_mode
         - stopped
         - timeout
     Place:
@@ -892,7 +1031,7 @@ components:
         winner: {$ref: '#/components/schemas/Side'}
         moves: {type: integer, description: Half-moves so far}
         last_move: {type: string, description: 'Coordinates, like `e2e4`'}
-        last_by: {type: string, enum: [hand, api, engine]}
+        last_by: {type: string, enum: [hand, api, engine, show]}
         opening: {type: string, description: 'Its name, once Simon has recognised it'}
         clock: {$ref: '#/components/schemas/Clock'}
         board_matches: {type: boolean, description: The real pieces stand as in the game}
@@ -909,7 +1048,47 @@ components:
         to: {type: string}
         paused: {type: boolean, description: Simon waits because of `/stop`}
         sensor_test: {type: boolean}
+        show:
+          type: object
+          description: Only while a game is being replayed
+          required: [title, paused, half_moves, seconds]
+          properties:
+            title: {type: string}
+            paused: {type: boolean}
+            half_moves: {type: integer, description: Of the whole game}
+            seconds: {type: integer}
         engine_thinking: {type: boolean}
+    Show:
+      type: object
+      required: ['on', paused, position, list, repeat, seconds, autoplay, games]
+      properties:
+        'on': {type: boolean}
+        paused: {type: boolean}
+        position: {type: integer, description: 'Place in the list, from 1'}
+        list: {type: array, items: {type: integer}}
+        game: {type: integer, description: 'Only while it is on; 0 = the PGN'}
+        title: {type: string}
+        half_move: {type: integer}
+        half_moves: {type: integer}
+        pgn:
+          type: object
+          description: The game sent with `/show/pgn`
+          required: [title, half_moves]
+          properties:
+            title: {type: string}
+            half_moves: {type: integer}
+        repeat: {type: string, enum: ['off', all, one]}
+        seconds: {type: integer}
+        autoplay: {type: boolean}
+        games:
+          type: array
+          items:
+            type: object
+            required: [game, title, half_moves]
+            properties:
+              game: {type: integer}
+              title: {type: string}
+              half_moves: {type: integer}
     Result:
       type: string
       enum: [ongoing, checkmate, stalemate, repetition, fifty_moves, material, time, resigned]
@@ -982,6 +1161,8 @@ components:
         turned: {type: integer, minimum: 0, maximum: 1, description: White sits at the far end}
         sound: {type: integer, minimum: 0, maximum: 3, description: '0 off, 1 quiet, 3 loud'}
         king_show: {type: integer, minimum: 0, maximum: 1, description: The king trembles in check and leaves when mated}
+        promote: {type: integer, minimum: 0, maximum: 4, description: 'Pawn promoted by hand: 0 a person exchanges it for a queen; the motors bring 1 queen, 2 rook, 3 bishop, 4 knight from the lane'}
+        correct: {type: integer, minimum: 0, maximum: 1, description: The motors put a wrong move by hand back}
         engine_on: {type: integer, minimum: 0, maximum: 1}
         engine_side: {type: integer, minimum: 0, maximum: 1, description: '0 white, 1 black'}
         engine_ms: {type: integer, minimum: 50, maximum: 600000}
@@ -1013,9 +1194,9 @@ components:
             type: {type: string, const: game}
             event: {type: string, const: move}
             move: {type: string}
-            by: {type: string, enum: [hand, api, engine]}
+            by: {type: string, enum: [hand, api, engine, show]}
             capture: {type: boolean}
-            swap_piece: {type: string, description: A pawn was promoted; a person has to exchange it for this piece}
+            swap_piece: {type: string, description: 'A pawn was promoted and the board knows no such piece in the lane: a person has to exchange it'}
             result: {$ref: '#/components/schemas/Result'}
         - title: game
           description: |
@@ -1025,11 +1206,32 @@ components:
           properties:
             type: {type: string, const: game}
             event: {type: string, enum: [new, wrong_move, time_up, resigned, repeat, sorted, sort_waits, sort_stopped]}
+        - title: moves taken back
+          required: [type, event, moves]
+          properties:
+            type: {type: string, const: game}
+            event: {type: string, const: takeback}
+            moves: {type: integer, description: Half-moves}
+        - title: show
+          description: 'The replay: another `game` begins, `paused`, `resumed`, the game is `over`, the replay has `ended`'
+          required: [type, event, position, game]
+          properties:
+            type: {type: string, const: show}
+            event: {type: string, enum: [game, paused, resumed, over, ended]}
+            position: {type: integer}
+            game: {type: integer}
         - title: engine
           required: [type, event]
           properties:
             type: {type: string, const: engine}
             event: {type: string, const: thinking}
+        - title: engine error
+          required: [type, event, error]
+          properties:
+            type: {type: string, const: engine}
+            event: {type: string, const: error}
+            error: {type: string}
+            code: {type: integer}
         - title: clock
           description: The chess clock has started or stands still; read `/game`
           required: [type]

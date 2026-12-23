@@ -16,7 +16,7 @@
 #include <vector>
 
 enum class Set : uint8_t {
-    StepsPerSquare, Speed, HoldCurrent, StallJump, HomeAtStart, CentreAfterHome, InvertA, InvertB, FlipRanks, Turned, Volume, KingShow,
+    StepsPerSquare, Speed, HoldCurrent, StallJump, HomeAtStart, CentreAfterHome, InvertA, InvertB, FlipRanks, Turned, Volume, KingShow, Promote, Correct,
     EngineOn, EngineSide, EngineMillis, Radio, RadioLog,
     Count
 };

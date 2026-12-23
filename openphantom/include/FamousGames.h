@@ -75,4 +75,16 @@ static const Game GAMES[] = {
 };
 static constexpr int COUNT = sizeof GAMES / sizeof GAMES[0];
 
+// Half-move number n (from 0) of such a text: a pointer to its four characters, and the letter
+// behind them if there is one. nullptr: the game is over.
+inline const char* move(const char* t, int n, char& letter) {
+    for (;; n--) {
+        if (!*t) return nullptr;
+        letter = t[4] && !(t[5] >= '1' && t[5] <= '8') ? t[4] : 0;
+        if (!n) return t;
+        t += letter ? 5 : 4;
+    }
+}
+inline int length(const char* t) { int n = 0; char c; while (move(t, n, c)) n++; return n; }
+
 } // namespace famous

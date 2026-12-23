@@ -28,6 +28,10 @@ No app, no account, no cloud. MIT licence.
 - **Against Simon**, the chess engine on the board itself. Move your pieces by hand, with a tap on the web
   page or typed in, `Nf3` or `Sf3`; the motors move his. Choose his strength, your colour and a chess clock under "New game".
 - **A new game:** the motors put all pieces back, the taken ones too. If you do it by hand, the new game starts by itself.
+- **Chess clock** with your own time: minutes for each side and seconds for every move.
+- **Take back** a move: the motors put the pieces back, the taken ones too.
+- **Replay a game:** drop a PGN file on the page, or choose one of eleven famous games or one of your own. The motors play it, as
+  fast as you like, with pause and single steps.
 - **Change sides** without turning the board: the motors carry every piece to the other end.
 - **The king** trembles in check. Mated, he shakes and leaves the board.
 - **Beeps** for a move that is not legal, and when the time is up.
@@ -48,6 +52,7 @@ take the pawns home afterwards.
 | Pulls every piece to the middle of its square after homing | works on the real board, tried once: 28 of 32 pieces seen before, all 32 after, on average 1.7 mm off the middle |
 | **Simon**, a chess engine on the board | plays on the real board; no complete game yet. Complete games in emulation |
 | Chess clock, beeps, king in check and mated, change of sides by the motors, games as PGN | tested in emulation only |
+| Own time for the clock, take back, replaying PGN games, fetching the piece for a promoted pawn | tested in emulation only |
 | Choosing the mode with pawns on the middle squares | tested in emulation only |
 | Web page and [REST API](docs/REST.md) over WiFi | works on the real board |
 | [Bluetooth mode](docs/BLUETOOTH.md) for the original Phantom app | plays with the app and its Stockfish on the real board: a game of 11 moves each, all pieces put back afterwards. Pawn promotion and the show of famous games: built, tested in emulation only |
@@ -56,6 +61,56 @@ take the pawns home afterwards.
 > **The board moves by itself**: it homes about 7 seconds after it is switched on, then pulls
 > every piece to the middle of its square, which takes about a minute. Keep your hands off meanwhile. Both can be
 > switched off in the settings.
+
+## The two APIs
+
+| | WiFi API | Bluetooth API |
+|---|---|---|
+| **Reference** | **[docs/openapi.yaml](docs/openapi.yaml)**, OpenAPI 3.1. [Read it as a page](https://redocly.github.io/redoc/?url=https://raw.githubusercontent.com/rilke1999/openphantom/main/docs/openapi.yaml) | **[docs/BLUETOOTH-API.md](docs/BLUETOOTH-API.md)**, every message, with examples |
+| What it is | our own: REST and a WebSocket for events | the legacy API of the original firmware 0.3.x, which the Phantom app speaks |
+| Works with | OpenPhantom in WiFi mode | the original firmware, and OpenPhantom in [Bluetooth mode](docs/BLUETOOTH.md) |
+| Rules of chess, engine, clock, archive | in the board | your program has to bring them |
+| Example program | below | [examples/bluetooth_game.py](examples/bluetooth_game.py), 80 lines of Python |
+| Background | [docs/REST.md](docs/REST.md) | [docs/BLE-BEHAVIOUR.md](docs/BLE-BEHAVIOUR.md) |
+
+Whatever works over Bluetooth works over WiFi too: [which command is which](docs/BLUETOOTH-API.md#the-same-over-wifi).
+
+**WiFi**, from any shell. The motors move real pieces:
+
+```bash
+B=http://openphantom.local/api/v1
+post() { curl -s -X POST -H 'Content-Type: application/json' -d "$2" "$B$1"; echo; }
+
+curl -s $B/status                                          # what is the board doing?
+post /engine    '{"enabled": true, "side": "black", "settings": {"level": 5}}'
+post /game/new  '{"clock": "10+5"}'                        # ten minutes each, five seconds a move
+post /game/move '{"move": "Nf3"}'                          # the motors play it, then Simon answers
+post /game/takeback '{}'                                   # and back again
+post /show      '{"action": "start", "list": [1]}'         # replay Deep Blue - Kasparov
+```
+
+**Events** as they happen (`uv run --with websocket-client python`):
+
+```python
+import json, websocket
+ws = websocket.create_connection("ws://openphantom.local/api/v1/events")
+while True:
+    e = json.loads(ws.recv())
+    if e["type"] == "game": print(e)      # {'type': 'game', 'event': 'move', 'move': 'g1f3', 'by': 'hand'}
+```
+
+**Bluetooth**, the messages of one move. The first byte is binary, the rest is text:
+
+```
+board    03 "M 1 e2-e4"      the person has moved
+you      03 "1"              the move counts
+you      02 "M e7-e5 E"      your answer; the motors play it
+board    0C                  done
+```
+
+```bash
+uv run examples/bluetooth_game.py                          # you play White against a very simple opponent
+```
 
 ## Try it
 
@@ -76,8 +131,9 @@ the board, motors and pieces included: [sim/esp32sim](sim/esp32sim/README.md).
 | [openphantom/](openphantom/README.md) | the firmware, its web page and its tests |
 | [sim/esp32sim/](sim/esp32sim/README.md) | the emulated board, and the comparison with the original firmware |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | what is missing, and the goals in numbers |
-| [docs/REST.md](docs/REST.md) | the WiFi interface |
-| [docs/BLUETOOTH.md](docs/BLUETOOTH.md) | Bluetooth mode |
+| [docs/openapi.yaml](docs/openapi.yaml), [docs/REST.md](docs/REST.md) | the WiFi API: reference, and explanations |
+| [docs/BLUETOOTH-API.md](docs/BLUETOOTH-API.md) | the Bluetooth API: reference with examples |
+| [docs/BLUETOOTH.md](docs/BLUETOOTH.md) | OpenPhantom's Bluetooth mode, and how to change modes |
 | [docs/API.md](docs/API.md), [docs/BLE-BEHAVIOUR.md](docs/BLE-BEHAVIOUR.md) | the original's Bluetooth protocol, and how the original behaves |
 | [docs/ENGINE-API.md](docs/ENGINE-API.md) | plug in your own chess engine |
 | [docs/HARDWARE-FINDINGS.md](docs/HARDWARE-FINDINGS.md) | pins, sensors, motors, mainboard versions |
@@ -87,7 +143,7 @@ the board, motors and pieces included: [sim/esp32sim](sim/esp32sim/README.md).
 ## Without new firmware
 
 The stock firmware can be controlled over Bluetooth as it is: without pairing, by any program
-that knows the [protocol](docs/API.md). The projects below do that. [tools/phantom_probe.py](tools/phantom_probe.py)
+that knows the [protocol](docs/BLUETOOTH-API.md). The projects below do that. [tools/phantom_probe.py](tools/phantom_probe.py)
 only reads: it shows the firmware version and what a board offers
 (`uv run tools/phantom_probe.py --listen 60`).
 

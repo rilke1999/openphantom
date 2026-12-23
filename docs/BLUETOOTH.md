@@ -1,8 +1,8 @@
 # Bluetooth mode
 
 In Bluetooth mode the board talks to the original Phantom app, and to other programs written
-for the original firmware. It is written from scratch after the interface in [API.md](API.md)
-and the behaviour in [BLE-BEHAVIOUR.md](BLE-BEHAVIOUR.md).
+for the original firmware. All messages with examples: **[BLUETOOTH-API.md](BLUETOOTH-API.md)**. It is written from scratch after that
+interface and the behaviour in [BLE-BEHAVIOUR.md](BLE-BEHAVIOUR.md).
 
 **State (2026-12-23).** All 62 [test cases](../sim/esp32sim/README.md) give the same result with the
 original firmware and with ours, in the emulator. **The original app plays with it on the real board**: it connects by

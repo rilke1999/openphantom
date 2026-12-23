@@ -43,6 +43,15 @@ public:
         known_.at[r][f] = taken_; taken_ = 0;
         remember(seen);
     }
+    // The motors have rearranged the pieces and know where they have put them
+    void settle(const pieces::Position& p, const bool seen[10][10]) {
+        for (int r = 0; r < 10; r++) for (int f = 0; f < 10; f++) {
+            if (r % 9 && f % 9) continue;
+            if (!seen[r][f]) known_.at[r][f] = 0; else if (p.at[r][f]) known_.at[r][f] = p.at[r][f];
+        }
+        taken_ = 0; remember(seen);
+    }
+    bool has(char piece) const { for (int r = 0; r < 10; r++) for (int f = 0; f < 10; f++) if (known_.at[r][f] == piece) return true; return false; }
     // The other way round, when White changes ends
     void turn() {
         known_ = known_.turned();

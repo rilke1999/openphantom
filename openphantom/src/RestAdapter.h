@@ -36,7 +36,7 @@ private:
     std::atomic<int>  pages_{0};           // being sent now, PGN files included
 
     using BodyFn = std::function<void(AsyncWebServerRequest*, JsonObjectConst)>;
-    void post(const char* path, BodyFn fn);
+    void post(const char* path, BodyFn fn, size_t most = 2048);
     void submit(AsyncWebServerRequest* r, Command& c);
 
     void getStatus(AsyncWebServerRequest* r);
@@ -46,6 +46,7 @@ private:
     void postTime(AsyncWebServerRequest* r, JsonObjectConst b);
     void postConfig(AsyncWebServerRequest* r, JsonObjectConst b);
     void postRadio(AsyncWebServerRequest* r, JsonObjectConst b);
+    void postShow(AsyncWebServerRequest* r, JsonObjectConst b);
     void postEngine(AsyncWebServerRequest* r, JsonObjectConst b);
     void postWifi(AsyncWebServerRequest* r, JsonObjectConst b);
     void postPassword(AsyncWebServerRequest* r, JsonObjectConst b);

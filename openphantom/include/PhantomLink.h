@@ -824,12 +824,9 @@ private:
     }
     // Half-move number n of a game, as the step from this position; also its letter. False: the game is over.
     bool showMove(const char* t, int n, const Position& p, Step& s) {
-        for (;; n--) {
-            if (!*t) return false;
-            const bool letter = t[4] && !(t[5] >= '1' && t[5] <= '8') ;
-            if (!n) { letter_ = letter ? t[4] : 0; break; }
-            t += letter ? 5 : 4;
-        }
+        char letter;
+        if (!(t = famous::move(t, n, letter))) return false;
+        letter_ = letter;
         const char piece = p.at[t[1] - '0'][t[0] - 'a' + 1];
         char b[12]; snprintf(b, sizeof b, "%c%c%c%c%c", t[0], t[1], (piece | 32) == 'p' && t[0] != t[2] ? 'x' : '-', t[2], t[3]);
         return parseStep(b, p, s);

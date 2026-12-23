@@ -10,6 +10,7 @@
 // ============================================================================
 #pragma once
 #include "ChessBoard.h"
+#include "FamousGames.h"
 #include "GameArchive.h"
 #include "MotionCore.h"
 #include "Lane.h"
@@ -33,6 +34,15 @@ public:
     // These return nullptr if all is well, else a short error code. Any task.
     const char* newGame(const char* fen, const char* clock = nullptr, bool tidy = true);     // nullptr = normal start; no clock. tidy: the motors set up the pieces
     const char* play(const char* move, bool physical);  // "e2e4" or notation, "Nf3"
+    // The last moves never happened, and the motors put the pieces back, the taken ones too.
+    // 0 = until the person is to move again; tidy = false: a person puts them back.
+    const char* takeback(int halfMoves, bool tidy);
+    // The show: the board plays famous games by itself (FamousGames.h). Everything in it is optional.
+    struct ShowOrder { const char* action = nullptr; const uint8_t* list = nullptr; int count = 0, position = 0, repeat = -1, seconds = -1, autoplay = -1; };
+    const char* show(const ShowOrder& o);
+    void showJson(JsonObject o);
+    // A game to be replayed. On "bad_pgn" where says which move
+    const char* load(const char* pgnText, String& where);
     const char* resign(int side);                      // 0 = white, 1 = black, -1 = the person
     const char* engineSet(const char* name, int32_t v, bool dryRun);
     // The motors carry every piece to the other end, and Simon takes the other colour: one
@@ -87,6 +97,8 @@ private:
     // The chess clock: Simon's own (simon_clock.h). It stands still while the motors run.
     simon_clock_t clock_;
     const simon_time_preset_t* timing_ = nullptr;      // nullptr = no clock
+    simon_time_preset_t ownTiming_{};                  // a clock as "10+5"; its name and title:
+    char          ownName_[16] = "", ownTitle_[40] = "";
     char          winner_ = 0;                         // 'w', 'b', 0 = nobody (yet)
     enum class King : uint8_t { Calm, Check, Mate, Gone } king_ = King::Calm;    // to be shown, or gone
 
@@ -112,6 +124,31 @@ private:
     bool                  sortOnlyIf_ = false;        // give up quietly if the pieces do not stand as expected
     Lane                  lane_;                       // where the taken pieces are
     bool                  sortLooked_ = false;         // unseen pieces have been searched for
+
+    // The show. It plays its moves through commit() like everybody else
+    static constexpr int SHOW_MAX = 50;
+    struct Show {
+        bool on = false, paused = false, autoplay = true, over = false;    // over: the game has ended, the next one waits
+        uint8_t repeat = 1;                            // 0 the list once, 1 again and again, 2 the same game
+        uint8_t list[SHOW_MAX]; int count = 0, at = 0;
+        int seconds = 2, step = 0;                     // step: moves to make although it is paused
+        uint32_t next = 0;                             // millis() of the next move
+        int game() const { return list[at]; }          // 1 to famous::COUNT, 0 = the one that was sent as PGN
+    } show_;
+    pgn::Reader   sent_;                               // that one
+    int  showLength() const;                           // half-moves of the game
+    bool showMove(int n, chess::Move& m) const;
+    chess::Board showBoard() const { return show_.game() ? chess::Board() : sent_.start; }
+    const char* showTitle() const { return show_.game() ? famous::GAMES[show_.game() - 1].who : sent_.title; }
+    void showStep();
+    void showEvent(const char* what);
+    char          promo_ = 0; int promoOn_ = 0;        // a pawn that the motors have to exchange for this piece, and its square
+    bool fetchPiece();
+    void correctMove();
+    pieces::Position standing() const;                 // the pieces of the game and the known ones in the lane; holds lock_
+    const char* startGame(const chess::Board& b, const simon_time_preset_t* timing, bool tidy);     // holds lock_
+    const char* undo(int halfMoves, bool tidy);        // holds lock_
+    void sortTo(const pieces::Position& now, const pieces::Position& before, bool onlyIf);          // holds lock_
 
     void commit(const chess::Move& m, const char* by, bool physical);   // holds lock_
     void sortStep();

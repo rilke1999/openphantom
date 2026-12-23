@@ -161,6 +161,28 @@ static void readNotation() {
     CHECK(moves > 10000);
 }
 
+static void readGames() {
+    pgn::Reader r;
+    CHECK(r.read("[Event \"x\"]\n[White \"Anna\"]\n[Black \"Ben\"]\n[Date \"1999.01.02\"]\n\n1. e4 {good (really)} e5 (1... c5 2. Nf3 (2. c3 d5) d6) 2.Nf3! $1 Nc6 ; the rest\n3. Bb5 a6 4. O-O?! 1/2-1/2\n\n[Event \"y\"]\n1. d4 *"));
+    CHECK(r.moves.size() == 7 && !strcmp(r.title, "Anna - Ben, 1999"));
+    CHECK(r.read("1.e4 e5 2.Sf3 Sc6 3.Lb5") && r.moves.size() == 5 && !strcmp(r.title, "Game from a file"));
+    CHECK(r.read("[FEN \"4k3/P7/8/8/8/8/8/4K3 w - - 0 1\"]\n\n1. a8=Q+ Kd7 *") && r.moves.size() == 2 && pgn::unpack(r.moves[0]).promo == 'q');
+    CHECK(!r.read("1. e4 e5 2. Ke3 Nc6") && !strcmp(r.bad, "2. Ke3"));
+    CHECK(!r.read("") && !r.read("[White \"x\"]\n\n*") && !r.read("{never closed") && !r.read("((((") && !r.read("[FEN \"rubbish\"]\n1. e4"));
+    char san[8]; std::string text; Board b; uint32_t seed = 3; int n = 0;      // a long one, as our own writer has it
+    for (; n < 300 && b.result() == Result::Ongoing; n++) {
+        Move all[218]; const int c = b.moves(all, 218); seed = seed * 1664525u + 1013904223u; const Move m = all[(seed >> 8) % c];
+        pgn::san(b, m, san); if (n % 2 == 0) text += std::to_string(n / 2 + 1) + ". "; text += san; text += n % 7 ? " " : "\n"; b.apply(m);
+    }
+    CHECK(r.read(text.c_str()) && (int)r.moves.size() == n);
+    for (int round = 0; round < 3000; round++) {                                // nonsense must not hurt
+        std::string t = text.substr(0, 200); for (int k = 0; k < 4; k++) { seed = seed * 1664525u + 1013904223u; t[(seed >> 8) % t.size()] = (char)(seed >> 20); } r.read(t.c_str());
+    }
+    uint32_t t, i;
+    CHECK(pgn::readClock("10+5", t, i) && t == 600000 && i == 5000 && pgn::readClock("0.5", t, i) && t == 30000 && !i && pgn::readClock("600+600", t, i));
+    for (const char* x : { "", "+5", "10+", "10+5s", "0+3", "601", "-3", "blitz-9", "10+601", "nan", "1e9" }) CHECK(!pgn::readClock(x, t, i));
+}
+
 static void corners() {
     bool g[path::N][path::N] = {}; path::Point p[path::MAX_POINTS]; int ways = 0;
     for (int a = 0; a < 100; a += 1) for (int b = 0; b < 100; b++) {
@@ -477,7 +499,7 @@ int main() {
     stallDetection();
     lineMoving();
     batteryMeter();
-    login(); rules(); notation(); detector(); wrongMoves(); corners(); readNotation(); planner(); engine();
+    login(); rules(); notation(); detector(); wrongMoves(); corners(); readNotation(); readGames(); planner(); engine();
     printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

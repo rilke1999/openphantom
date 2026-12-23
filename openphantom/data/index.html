@@ -57,7 +57,8 @@ dialog{max-width:min(420px,90vw);border:1px solid var(--edge);border-radius:12px
 #facts{margin:4px 0 0}
 #sens{display:grid;grid-template-columns:repeat(10,1fr);gap:3px;max-width:380px;margin:10px 0}#sens span{aspect-ratio:1;display:grid;place-items:center;border:1px solid var(--edge);border-radius:4px;font-size:11px;color:var(--mut)}#sens .in{background:#7a879f33}#sens .was{background:#2a9d5f55;color:var(--txt)}#sens .on{background:#2a9d5f;color:#fff}#sens .no{visibility:hidden}
 #promo{position:absolute;inset:auto 3% 45%}
-#moves{margin:0;max-height:300px;overflow:auto;padding:0;list-style:none;counter-reset:n;font-variant-numeric:tabular-nums}#moves li{display:grid;grid-template-columns:34px 1fr 1fr;padding:4px 0;border-bottom:1px solid var(--bg)}#moves li::before{counter-increment:n;content:counter(n)".";color:var(--mut)}#moves .new{font-weight:700;color:var(--acc)}
+#moves{margin:0;max-height:300px;overflow:auto;padding:0;list-style:none;counter-reset:n;font-variant-numeric:tabular-nums}#moves li{display:grid;grid-template-columns:34px 1fr 1fr;padding:4px 0;border-bottom:1px solid var(--bg)}#moves li::before{counter-increment:n;content:counter(n)".";color:var(--mut)}#moves i{font:18px/1 sans-serif;margin-right:6px}.pw{color:#fff;text-shadow:0 0 1px #000,0 0 1px #000,0 0 2px #000}.pb{color:#11141b;text-shadow:0 0 1px #fff,0 0 2px #fff}#moves .new{font-weight:700;color:var(--acc)}
+#load{width:min(460px,92vw)}#load.over{outline:3px dashed var(--acc)}#player .btns button{min-width:52px}
 #games{width:min(560px,92vw)}#games div{max-height:55vh;overflow:auto;margin:0 0 14px}#games a{display:block;padding:11px 0;border-bottom:1px solid var(--bg)}
 #log{white-space:pre-wrap;font-size:12px;height:180px;overflow:auto;margin:0}
 #settings{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -96,7 +97,9 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0 0 12px}dd{m
     <details class="menu"><summary>Game</summary><div>
      <button id="newbtn" aria-expanded="false" onclick="openNew()">New game</button>
      <button id="swap" aria-expanded="false" onclick="openSides()" hidden>Change sides</button>
+     <button id="undo" onclick="post('/game/takeback')" hidden>Take back</button>
      <button id="resign" onclick="resign()" hidden>Resign</button>
+     <button onclick="openPlayer()">Replay a game (PGN)</button>
      <button onclick="turned=!turned;draw()">Turn the view</button>
      <button id="gamesbtn" onclick="$('games').showModal()" hidden>Download games (PGN)</button>
     </div></details>
@@ -114,6 +117,12 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0 0 12px}dd{m
   </div>
   <div id="side">
    <div id="notes" role="status"></div>
+   <button id="setclock" onclick="openNew(true);$('new').elements.clock.focus()">Chess clock: off. Set a time</button>
+   <section id="player" hidden>
+    <h2 id="ptitle"></h2><p id="pwhere" class="mut"></p>
+    <div class="btns"><button aria-label="One move back" onclick="showDo('back')">&#9664;</button><button class="main" id="pplay"></button><button aria-label="One move on" onclick="showDo('forward')">&#9654;</button><button onclick="showDo('stop')">End</button></div>
+    <label>Seconds between moves<input type="number" id="psec" min="0" max="3600" onchange="post('/show',{seconds:+this.value})"></label>
+   </section>
    <div id="clocks" hidden><div id="boxb"><span>Black</span><b id="cb"></b></div><div id="boxw"><span>White</span><b id="cw"></b></div></div>
    <section id="movebox" hidden><h2>Moves</h2><ol id="moves" tabindex="0" aria-label="Moves"></ol></section>
    <section id="sides" hidden>
@@ -125,7 +134,9 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0 0 12px}dd{m
     <h2 tabindex="-1">New game</h2>
     <label>You play<select name="you" onchange="$('lvl').hidden=this.value==='both'"><option value="white">White</option><option value="black">Black</option><option value="both">Both sides</option></select></label>
    <label id="lvl">Simon's strength<select name="level"></select></label>
-    <label>Clock<select name="clock"></select></label>
+    <label>Chess clock<select name="clock" onchange="ownClock()"></select></label>
+    <div id="own" hidden><label>Minutes for each side<input type="number" name="min" min="0.5" max="600" step="0.5" value="10"></label>
+    <label>Seconds added for each move<input type="number" name="sec" min="0" max="600" value="5"></label></div>
     <label>Position (FEN), if not the usual one<input name="fen" autocorrect="off"></label>
     <label>The motors set up the pieces<input type="checkbox" name="tidy" checked></label>
     <div class="btns"><button class="main" id="start"></button><button type="button" onclick="openNew(false)">Cancel</button></div>
@@ -194,6 +205,13 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0 0 12px}dd{m
   </div>
  </div>
 </main>
+<dialog id="load" aria-labelledby="loadh"><h2 id="loadh">Replay a game</h2>
+ <p>Drop a PGN file here, or choose one. The motors play it on the board.</p>
+ <input type="file" id="pfile" accept=".pgn,.txt" aria-label="PGN file" onchange="readFile(this.files[0])">
+ <label>Or a game<select id="pick"></select></label>
+ <label>Seconds between moves<input type="number" id="pspeed" min="0" max="3600" value="2"></label>
+ <p id="perr" class="mut" role="status"></p>
+ <div class="btns"><button class="main" id="pstart" onclick="startPlayer()">Start</button><button onclick="this.closest('dialog').close()">Cancel</button></div></dialog>
 <dialog id="games" aria-labelledby="gamesh"><h2 id="gamesh">Download games (PGN)</h2><div></div><button onclick="this.parentNode.close()">Close</button></dialog>
 <div id="toast" role="alert"></div>
 <script>
@@ -212,7 +230,7 @@ let st={},game={},matrix=null,eng=null,sel=null,turned=false,toastTimer;
 const log=m=>{const l=$('log');l.textContent=(new Date().toLocaleTimeString()+'  '+m+'\n'+l.textContent).slice(0,8000);};
 const toast=(m,bad)=>{const t=$('toast');log(m);t.className=bad?'bad':'';t.textContent=m;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.textContent='',bad?8000:2500);};
 // What to do about an error; the others are readable as they are
-const ERR={bad_move:'No piece can make this move',ambiguous_move:'Two pieces can go there. Say which one, like Nbd7',sensor_test:'The sensor test is running. Close it in the settings',board_differs:'The pieces do not stand as shown here. Put them right first',occupied:'Another piece stands there',not_homed:'Home the board first',driver_silent:'The motors do not answer. Is the board switched on? USB is not enough',
+const ERR={show_runs:'A game is being replayed. End it first',bad_pgn:'This game cannot be read',not_paused:'Pause it first',bad_clock:'This time does not work: 0.1 to 600 minutes',no_moves:'There is no move to take back',bad_move:'No piece can make this move',ambiguous_move:'Two pieces can go there. Say which one, like Nbd7',sensor_test:'The sensor test is running. Close it in the settings',board_differs:'The pieces do not stand as shown here. Put them right first',occupied:'Another piece stands there',not_homed:'Home the board first',driver_silent:'The motors do not answer. Is the board switched on? USB is not enough',
  no_end_stop:'The end stop was not found. Home the board again',magnet_not_seen:'The carriage ran into something. Clear it, then home the board',no_piece:'The board does not see the piece. Put it in the middle of its square',lane_full:'No room for captured pieces. Take some away',
  no_path:'No way through between the pieces. Make the move by hand',not_verified:'The piece did not arrive. Put it on its square, then home the board',blocked:'The carriage ran into something. Clear it, then home the board',driver_fault:'A motor is too hot or short-circuited. Switch the board off',
  engine_turn:"It is Simon's turn",game_over:'The game is over. Start a new one',bad_fen:'That is not a complete FEN',bad_page_password:'The password needs 8 to 63 plain characters',bad_password:'A WiFi password has 8 to 63 characters',busy:'The board is busy. Try again in a moment',queue_full:'The board is busy. Try again in a moment',
@@ -316,6 +334,70 @@ async function sayMove(i){
  if(await post('/game/move',{move})){i.value='';sel=null;}
  i.focus();
 }
+// --- Replaying games: the famous ones, those the board has kept, or a PGN file
+let files=[];
+async function openPlayer(){
+ files=[];$('pfile').value='';$('perr').textContent='';
+ const o=(v,t)=>el('option',{value:v},t),g=(t,a)=>el('optgroup',{label:t},...a);
+ try{
+  const [s,k]=[await get('/show'),(await get('/games')).games];
+  $('pspeed').value=s.seconds;
+  $('pick').replaceChildren(g('Famous games',s.games.map(x=>o('show '+x.game,x.title))),...(k.length?[g('Kept on this board',k.map(x=>o('kept '+x.id,x.date+'  '+x.white+' \u2013 '+x.black+'  '+x.result)))]:[]));
+ }catch(e){return toast('The board did not answer. Try again.',true);}
+ $('load').showModal();
+}
+// Without comments and side lines: the board only needs the moves, and has little memory
+function slim(t){
+ let out='',depth=0,i=0;
+ const head=(t.match(/^\s*\[(White|Black|Date|FEN) ".*"\]/gm)||[]).map(x=>x.trim()).join('\n');
+ t=t.replace(/^\s*\[.*\]\s*$/gm,'');
+ for(;i<t.length;i++){
+  const c=t[i];
+  if(c==='{'){i=t.indexOf('}',i);if(i<0)break;out+=' ';}
+  else if(c===';'){i=t.indexOf('\n',i);if(i<0)break;out+=' ';}
+  else if(c==='(')depth++;else if(c===')')depth--;
+  else if(!depth)out+=c;
+ }
+ return head+'\n\n'+out.replace(/\$\d+/g,'').replace(/\s+/g,' ').trim();
+}
+async function readFile(f){
+ if(!f)return;
+ const t=(await f.text()).replace(/\r/g,'');
+ files=t.split(/\n(?=\s*\[Event )/).filter(x=>/\d\s*\.|\be4|\bd4/.test(x));
+ $('perr').textContent=files.length?'':'There is no game in this file.';
+ if(!files.length)return;
+ const tag=(x,n)=>(new RegExp('\\['+n+' "(.*)"\\]').exec(x)||[])[1];
+ const own=el('optgroup',{label:f.name},...files.slice(0,500).map((x,i)=>el('option',{value:'file '+i},(tag(x,'White')||'Game '+(i+1))+(tag(x,'Black')?' \u2013 '+tag(x,'Black'):'')+(tag(x,'Date')?', '+tag(x,'Date').slice(0,4):''))));
+ $('pick').querySelector('[data-file]')?.remove();own.dataset.file=1;
+ $('pick').prepend(own);$('pick').value='file 0';
+}
+async function startPlayer(){
+ const [kind,n]=$('pick').value.split(' '),seconds=Math.max(0,+$('pspeed').value||0),b=$('pstart');
+ b.disabled=true;$('perr').textContent='';
+ try{
+  let list=[+n];
+  if(kind!=='show'){
+   const pgn=slim(kind==='file'?files[n]:await (await ask('/games/'+n+'.pgn')).text());
+   if((await get('/show')).on)await post('/show',{action:'stop'});
+   const a=await ask('/show/pgn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pgn})}),j=await a.json();
+   if(j.error){$('perr').textContent=say(j.error)+(j.detail?': '+j.detail:'');return;}
+   list=[0];
+  }
+  if(await post('/show',{action:'start',list,position:1,repeat:'off',seconds}))$('load').close();
+ }catch(e){$('perr').textContent='The board did not answer. Try again.';}
+ finally{b.disabled=false;}
+}
+const showDo=action=>post('/show',{action});
+function drawPlayer(){
+ const s=game.show;$('player').hidden=!s;if(!s)return;
+ text('ptitle',s.title);text('pwhere','Move '+Math.ceil(game.moves/2)+' of '+Math.ceil(s.half_moves/2)+(game.sorting?', setting up the pieces':s.paused?', paused':''));
+ text('pplay',s.paused?'Go on':'Pause');$('pplay').onclick=()=>showDo(s.paused?'resume':'pause');
+ $('player').querySelectorAll('[aria-label]').forEach(b=>b.disabled=!s.paused);
+ if(document.activeElement!==$('psec'))$('psec').value=s.seconds;
+}
+{const d=$('load');
+ d.ondragover=e=>{e.preventDefault();d.className='over';};d.ondragleave=()=>d.className='';
+ d.ondrop=e=>{e.preventDefault();d.className='';readFile(e.dataTransfer.files[0]);};}
 async function resign(){if(await sure(simon()?'Resign this game?':side(game.turn==='white')+' resigns?','Resign'))await post('/game/resign');}
 async function restart(){if(await sure('The board starts again, looks for its zero point and centres the pieces. Keep your hands off meanwhile.','Restart')&&await post('/restart'))toast('The board restarts.');}
 // Kept in this browser only
@@ -337,15 +419,17 @@ function draw(){
  $('dot').className=on?'on':'';$('wrap').className=on?'':'off';
  text('head',locked?'Log in to play':misses>1?busy?'The board is busy':'No connection to the board':!game.fen?'Connecting to the board':
   game.winner?({time:'Time is up: ',resigned:'Resigned: '}[game.result]||'Checkmate: ')+(!S?cap(game.winner)+' wins':S===game.winner?'Simon wins':'you win'):game.result==='time'?'Time is up: draw, there is nothing left to win with':over?'Draw: '+game.result.replace('_',' '):
-  game.sorting==='running'&&st.homed?'Carrying the pieces':PHASE[st.state]?(byS&&st.state==='moving'?'Simon is moving':PHASE[st.state]):
+  game.sorting==='running'&&st.homed?'Carrying the pieces':game.show?(game.show.paused?'Replay, paused':'Replay'):PHASE[st.state]?(byS&&st.state==='moving'?'Simon is moving':PHASE[st.state]):
   his?(st.homed||st.safe_mode?'Simon is thinking':'Simon waits for the board'):(S?'Your move':side(W)+' to move')+(game.check?': check!':''));
  text('sub',l?(byS?'Simon':S?'You':side(!W))+' played '+(san.length===game.moves?san.at(-1):pretty(l))+(game.opening?', '+game.opening:''):his?'':'Move a piece, on the board or here');
  $('swap').hidden=over||game.sorting==='running'||(!S&&st.safe_mode);if($('swap').hidden&&!$('sides').hidden)openSides(false);
  const m=san.length===rec.m.length?san:rec.m.map(pretty),k=$('moves');
- $('resign').hidden=over||!game.moves;
- if(k.title!==''+m){k.title=''+m;$('movebox').hidden=!m[0];k.replaceChildren(...m.flatMap((x,i)=>i%2?[]:[el('li',{},el('span',{className:i===m.length-1?'new':''},x),el('span',{className:i+1===m.length-1?'new':''},m[i+1]||''))]));k.scrollTop=1e6;}
+ $('resign').hidden=$('undo').hidden=over||!game.moves||!!game.show;
+ // The piece in front of its move; a letter tells which, none is a pawn
+ const one=i=>{const x=m[i];return el('span',{className:i===m.length-1?'new':''},...(x&&m===san?[el('i',{className:i%2?'pb':'pw',ariaHidden:'true'},glyph(/^[KQRBN]/.test(x)?x[0]:x[0]==='O'?'k':'p'))]:[]),x||'');};
+ if(k.title!==''+m){k.title=''+m;$('movebox').hidden=!m[0];k.replaceChildren(...m.flatMap((x,i)=>i%2?[]:[el('li',{},one(i),one(i+1))]));k.scrollTop=1e6;}
  text('facts',st.pieces_detected===undefined?'':[st.pieces_detected+' pieces seen',game.lane&&Object.keys(game.lane).length?Object.keys(game.lane).length+' taken, places known':''].filter(x=>x).join(' \u00b7 '));
- drawBoard();notes();drawSensors();
+ drawBoard();notes();drawSensors();drawPlayer();
 }
 function players(p){
  const n=(o,c)=>Object.values(o).filter(x=>x===c).length,all=squares(rec.fen);
@@ -361,7 +445,7 @@ let clockAt=0;
 function drawClocks(){
  const c=game.clock,gone=c&&c.running?Date.now()-clockAt:0;
  for(const [id,name] of [['cw','white'],['cb','black']]){
-  const e=$(id);$('clocks').hidden=!c;if(!c)continue;
+  const e=$(id);$('clocks').hidden=!c;$('setclock').hidden=!!c||!!game.show||!game.fen;if(!c)continue;
   const ms=Math.max(0,c[name+'_ms']-(game.turn===name?gone:0)),t=Math.ceil(ms/1000),p=x=>(''+x).padStart(2,0);
   const now=t>=3600?Math.floor(t/3600)+':'+p(Math.floor(t/60)%60)+':'+p(t%60):Math.floor(t/60)+':'+p(t%60);
   if(e.textContent!==now)e.textContent=now;
@@ -445,7 +529,10 @@ function openNew(on=$('new').hidden){
  $('new').hidden=!on;$('newbtn').setAttribute('aria-expanded',on);
  if(!on||!lv)return $('newbtn').focus();
  f.level.replaceChildren(...lv.choices.map((t,k)=>el('option',{value:k},t)));f.level.value=lv.value;
- f.clock.replaceChildren(el('option',{value:''},'No clock'),...(eng.clocks||[]).map(c=>el('option',{value:c.name},c.title)));f.clock.value=localStorage.clock||'';if(!f.clock.value)f.clock.value='';
+ f.clock.replaceChildren(el('option',{value:''},'No clock'),el('option',{value:'own'},'Own time'),...(eng.clocks||[]).map(c=>el('option',{value:c.name},c.title)));
+ const c=localStorage.clock||'',o=/^([\d.]+)\+([\d.]+)$/.exec(c);
+ if(o){f.min.value=o[1];f.sec.value=o[2];}
+ f.clock.value=o?'own':c;if(!f.clock.value)f.clock.value='';ownClock();
  f.you.value=!eng.ready||!simon()&&game.moves?'both':simon()==='white'?'black':'white';
  f.you.disabled=!eng.ready;f.you.onchange();
  text('start',game.moves&&game.result==='ongoing'?'End this game and start':'Start');
@@ -470,13 +557,15 @@ function drawSensors(){
  });
  text('senstext',n+' of 96 sensors have seen a piece.'+(left.length&&left.length<13?' Still missing on the board: '+left.join(', ')+'.':left.length?'':' All 64 squares of the board work.'));
 }
+function ownClock(){const f=$('new').elements;$('own').hidden=f.clock.value!=='own';}
 async function newGame(f){
  const you=f.you.value,fen=f.fen.value.trim(),was=simon(),b=$('start');
  b.disabled=true;sel=null;
  // Simon pauses, or it might still move in the old game
  if(!was||await post('/engine',{enabled:false})){
-  localStorage.clock=f.clock.value;
-  if(await post('/game/new',{...(fen?{fen}:{}),clock:f.clock.value,tidy:f.tidy.checked})){
+  const clock=f.clock.value==='own'?(+f.min.value||10)+'+'+(+f.sec.value||0):f.clock.value;
+  localStorage.clock=clock;
+  if(await post('/game/new',{...(fen?{fen}:{}),clock,tidy:f.tidy.checked})){
    if(you==='both'||await post('/engine',{enabled:true,side:you==='white'?'black':'white',settings:{level:+f.level.value}})){f.fen.value='';openNew(false);scrollTo(0,0);}
   }else if(was)await post('/engine',{enabled:true});
  }
@@ -610,7 +699,7 @@ function onEvent(m){
   if(!m.move)rec={m:[],fen:START};else if(rec.m.at(-1)!==m.move)rec.m.push(m.move);
   refresh();if(!m.move||m.result)loadGames();
  }
- else if(m.type==='clock')refresh(GAME);
+ else if(m.type==='clock'||m.type==='show')refresh(GAME);
  else if(m.type==='engine'){log('Simon: '+(m.error||m.event));refresh(GAME|ENGINE);}
  else if(m.type==='error')toast(say(m.error),true);
 }

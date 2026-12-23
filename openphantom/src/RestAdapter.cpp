@@ -121,13 +121,13 @@ bool RestAdapter::foreignName(const String& host) const {
 
 // Register a POST handler with a JSON object as body. Requiring the JSON content
 // type also keeps other web sites from sending commands through the browser.
-void RestAdapter::post(const char* path, BodyFn fn) {
+void RestAdapter::post(const char* path, BodyFn fn, size_t most) {
     auto* h = new AsyncCallbackJsonWebHandler(path, [fn](AsyncWebServerRequest* r, JsonVariant& j) {
         if (!j.is<JsonObject>()) { replyError(r, 400, "body_must_be_an_object"); return; }
         fn(r, j.as<JsonObjectConst>());
     });
     h->setMethod(HTTP_POST);
-    h->setMaxContentLength(2048);
+    h->setMaxContentLength(most);
     server_.addHandler(h);
 }
 
@@ -166,6 +166,7 @@ void RestAdapter::begin() {
         o["max_millis"] = settings_.get(Set::EngineMillis);
         reply(r, 200, d);
     });
+    server_.on("/api/v1/show", HTTP_GET, [this](AsyncWebServerRequest* r) { JsonDocument d; game_.showJson(d.to<JsonObject>()); reply(r, 200, d); });
     server_.on("/api/v1/selftest", HTTP_GET, [this](AsyncWebServerRequest* r) {
         // Only what can be told without moving anything.
         int pieces; const bool ok = Sensors::looksHealthy(core_.board(), pieces);
@@ -234,6 +235,25 @@ void RestAdapter::begin() {
         const char* s = b["side"] | "";
         const char* e = game_.resign(!strcmp(s, "white") ? 0 : !strcmp(s, "black") ? 1 : -1);
         if (e) replyError(r, 409, e); else replyOk(r);
+    });
+    post("/api/v1/game/takeback", [this](AsyncWebServerRequest* r, JsonObjectConst b) {
+        const int n = b["moves"] | 0;
+        if (n < 0 || (!b["moves"].isNull() && n < 1)) { replyError(r, 400, "out_of_range", "moves"); return; }
+        const char* e = game_.takeback(n, b["tidy"] | true);
+        if (e) replyError(r, 409, e); else replyOk(r);
+    });
+    // A game to be replayed: before "/show", whose handler would take everything below it
+    post("/api/v1/show/pgn", [this](AsyncWebServerRequest* r, JsonObjectConst b) {
+        String where;
+        const char* e = game_.load(b["pgn"] | "", where);
+        if (e) replyError(r, !strcmp(e, "bad_pgn") ? 400 : 409, e, where.length() ? where.c_str() : nullptr); else replyOk(r);
+    }, 8192);
+    post("/api/v1/show",   [this](AsyncWebServerRequest* r, JsonObjectConst b) { postShow(r, b); });
+    post("/api/v1/sound",  [this](AsyncWebServerRequest* r, JsonObjectConst b) {
+        static const char* const KINDS[] = { "wrong_move", "time_up", "check", "mate" };        // enum Sound::Kind
+        const char* k = b["sound"] | "";
+        for (int i = 0; i < 4; i++) if (!strcmp(k, KINDS[i])) { game_.sound().play((Sound::Kind)i); replyOk(r); return; }
+        replyError(r, 400, "bad_sound");
     });
     post("/api/v1/restart", [this](AsyncWebServerRequest* r, JsonObjectConst) { if (core_.state().busy) replyError(r, 409, "busy"); else restartSoon(r); });
     post("/api/v1/sensor_test", [this](AsyncWebServerRequest* r, JsonObjectConst b) {
@@ -412,6 +432,33 @@ void RestAdapter::postRadio(AsyncWebServerRequest* r, JsonObjectConst b) {
     if (core_.state().busy) { replyError(r, 409, "busy"); return; }
     settings_.set(Set::Radio, 1);
     restartSoon(r);
+}
+
+// The show of famous games. Every value is checked before anything is changed
+void RestAdapter::postShow(AsyncWebServerRequest* r, JsonObjectConst b) {
+    GameController::ShowOrder o;
+    uint8_t list[50];
+    if (!b["action"].isNull()) { o.action = b["action"] | "?"; }
+    if (!b["list"].isNull()) {
+        const JsonArrayConst a = b["list"];
+        if (!a.size() || a.size() > sizeof list) { replyError(r, 400, "bad_list"); return; }
+        for (JsonVariantConst v : a) {
+            const int g = v | 0;
+            if (!v.is<int>() || g < 0 || g > famous::COUNT) { replyError(r, 400, "bad_list"); return; }
+            list[o.count++] = (uint8_t)g;
+        }
+        o.list = list;
+    }
+    if (!b["position"].isNull() && (o.position = b["position"] | -1) < 1) { replyError(r, 400, "bad_position"); return; }
+    if (!b["repeat"].isNull()) {
+        const char* t = b["repeat"] | "";
+        o.repeat = !strcmp(t, "off") ? 0 : !strcmp(t, "all") ? 1 : !strcmp(t, "one") ? 2 : -1;
+        if (o.repeat < 0) { replyError(r, 400, "bad_repeat"); return; }
+    }
+    if (!b["seconds"].isNull() && ((o.seconds = b["seconds"] | -1) < 0 || o.seconds > 3600)) { replyError(r, 400, "out_of_range", "seconds"); return; }
+    if (!b["autoplay"].isNull()) o.autoplay = b["autoplay"] | false;
+    const char* e = game_.show(o);
+    if (e) replyError(r, !strcmp(e, "bad_action") || !strcmp(e, "bad_position") ? 400 : 409, e); else replyOk(r);
 }
 
 void RestAdapter::postEngine(AsyncWebServerRequest* r, JsonObjectConst b) {
