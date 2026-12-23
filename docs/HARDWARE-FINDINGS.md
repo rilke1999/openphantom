@@ -88,15 +88,27 @@ pieces, in 8.7 s and 5.9 s including the way to the piece. No false stop, and th
 sensors showed the expected squares after both moves. Each of the five speeds has now
 moved pieces on the real board.
 
-## WiFi on the real board
+## WiFi and memory on the real board
 
-The board joined the network and answered, but minutes later nobody could reach it any
-more, while it still believed to be connected. It had joined a distant access point, at
--80 to -84 dBm: the WiFi library takes the first one of the right name, not the
-strongest. We also send with reduced power, so the router probably heard the board
-even less well than the other way round. Now it takes the strongest: -49 dBm, and pages arrive in
-about 0.03 s instead of up to 3 s. It also pings the router now and then and joins again
-if that stays silent; this has not been needed on the real board yet.
+The board joined the network and answered. Then, for minutes, nobody could reach it, while it
+still believed to be connected and could ping the router itself. Two causes:
+
+**Too little memory.** The engine had been given 108 KB. That left about 24 KB for WiFi,
+web server and tasks, and two programs asking for pages at once used it up; packets then
+got lost without any message. It was hard to see because `ESP.getFreeHeap()` also counts
+about 50 KB that can only hold program code: it showed 53 KB when 2 KB were left. The
+engine now gets 64 KB. Under the load that had silenced the board at once (55 s, page
+after page), 0 of 110 pages and 0 of 55 pings were lost; the lowest free memory was
+21 KB. Bluetooth will need room as well, so this has to be measured again then.
+
+**A distant access point.** The network has several of one name. The WiFi library takes
+the first it finds, at -80 to -84 dBm here, and pages took up to 3 s. The board now asks for the
+strongest (-47 dBm). After a restart without signing off, that one refuses for some
+seconds, and the library then settles for a weak one, once at -93 dBm. So the board
+tries several times and later changes to a much stronger one.
+
+**5 seconds to find `openphantom.local`.** Computers and phones ask for an IPv4 and an
+IPv6 address and wait for both. Since the board also has an IPv6 address, it takes 4 ms.
 
 ## Two board versions
 

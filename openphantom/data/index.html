@@ -248,7 +248,7 @@ async function saveWifi(e){e.preventDefault();const f=e.target.elements,v=$('net
   done('Saved. The board restarts.');$('wifiform').hidden=true;$('wifinote').hidden=true;
   $('saved').replaceChildren(el('b',{textContent:'Saved. The board restarts in a few seconds and joins "'+ssid+'".'}),
     el('p',{textContent:'1. Connect this device to "'+ssid+'" as well.'}),el('p',{},'2. Open ',el('a',{href:at,textContent:at}),f.own.value?'. The user name is "phantom".':'.'),
-    el('p',{className:'mut',textContent:'If the board cannot join, the network "OpenPhantom-setup" appears again after about 30 seconds, and this page tells you why.'}));
+    el('p',{className:'mut',textContent:'If the board cannot join, the network "OpenPhantom-setup" appears again after about 40 seconds, and this page tells you why.'}));
   $('saved').hidden=false;$('saved').scrollIntoView({block:'center'});}
 async function savePassword(e){e.preventDefault();const f=e.target.elements;
   if(f.own.value!==f.again.value){toast('The two passwords differ',true);return;}

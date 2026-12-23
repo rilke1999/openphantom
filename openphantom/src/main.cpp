@@ -17,6 +17,7 @@
 #include "ConfigPortal.h"
 #include "Console.h"
 #include "GameController.h"
+#include "Memory.h"
 #include "MotionCore.h"
 #include "RestAdapter.h"
 #include "Settings.h"
@@ -74,7 +75,7 @@ void setup() {
     console.begin();
     core.startTask();                      // ...before anything can send events
     game.startTask();
-    Serial.printf("Ready on port 80, %u bytes of heap free\n", (unsigned)ESP.getFreeHeap());
+    Serial.printf("Ready on port 80, %u bytes of heap free\n", (unsigned)freeMemory());
 }
 
 void loop() {

@@ -25,14 +25,14 @@ Measured from the current firmware build (app 71% full, RAM 14% static):
 - **Code (flash):** target **≤ 128 KB**, hard ceiling **256 KB**. ~365 KB is free
   in the live app slot; staying ≤128 KB leaves margin for firmware growth.
 - **Working RAM:** the firmware hands the engine **one fixed arena** at startup:
-  **about 108 KB** (110,576 bytes measured in emulation), contiguous internal
-  SRAM. The 128 KB named in the first version of this document cannot be had:
-  108 KB is the largest single block the chip offers. Expect less once Bluetooth
+  **64 KB** (65,536 bytes), contiguous internal SRAM. Earlier versions of this
+  document named 128 and then 108 KB. That was too much: WiFi ran out of memory and the
+  board could not be reached ([findings](HARDWARE-FINDINGS.md)). Expect less once Bluetooth
   is added, so size tables from `arena_bytes`, never from a constant. The engine
   must live entirely inside it: board state, move stack, and any transposition /
   hash table. **No `malloc`/`new` outside the arena, no unbounded growth, no
-  recursion deeper than the arena can hold.** (A transposition table of
-  16–64 KB inside the arena is fine.)
+  recursion deeper than the arena can hold.** (A transposition table inside
+  the arena is fine.)
 - **CPU / timing:** assume **one core at 240 MHz** (the other runs WiFi/BT and the
   web server). The engine must be **cooperative** — either return within the
   given time budget, or implement the `step()` call so the firmware can slice the

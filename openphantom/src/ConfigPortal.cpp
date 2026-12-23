@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "ConfigPortal.h"
+#include "Memory.h"
 #include <ESPmDNS.h>
 #include <WiFi.h>
 #include <esp_wifi.h>
@@ -10,7 +11,10 @@
 static constexpr char     NVS_NS[]   = "openphantom";
 static constexpr char     SETUP_AP[] = "OpenPhantom-setup";
 static constexpr char     HOST[]     = "openphantom";
-static constexpr uint32_t JOIN_MS  = 20000;     // for one attempt
+// After a restart without signing off, an access point may refuse us for some seconds
+// because it still counts the old connection. So: several attempts, not one long one.
+static constexpr uint32_t JOIN_MS  = 10000;     // for one attempt
+static constexpr int      ATTEMPTS = 3;         // before the setup network opens
 static constexpr uint32_t RETRY_MS = 60000;     // between attempts while the setup network is open
 static constexpr uint32_t LOST_MS  = 60000;     // without the network, until the setup network opens
 
@@ -18,17 +22,20 @@ static constexpr uint32_t PING_MS  = 20000;     // between two signs of life
 static constexpr uint32_t SILENT   = 3;         // this many missing in a row: join again
 static constexpr int      WEAK_DBM = -70;
 static constexpr uint32_t SEARCH_MS = 15000;    // longest search
+static constexpr uint32_t BETTER_MS = 60000;    // with a weak signal: look for a stronger access point. The
+static constexpr uint32_t BETTER_MAX_MS = 3600000;  // first time earlier, then ever more rarely, up to this
+static constexpr int      BETTER_DB = 12;       // so much stronger is worth changing for
 
 // After every change of mode. 11 dBm is enough for a room and spares the supply;
 // more only where the router is far away.
 static void setPower(bool far = false) { WiFi.setTxPower(far ? WIFI_POWER_17dBm : WIFI_POWER_11dBm); }
 
-static void pingRouter(int count, esp_ping_callbacks_t cb) {
+static bool pingRouter(int count, esp_ping_callbacks_t cb) {
     esp_ping_config_t c = ESP_PING_DEFAULT_CONFIG();
     c.target_addr.type = IPADDR_TYPE_V4; c.target_addr.u_addr.ip4.addr = (uint32_t)WiFi.gatewayIP();
     c.count = count; c.interval_ms = 300; c.timeout_ms = 2000;
     esp_ping_handle_t h;
-    if (esp_ping_new_session(&c, &cb, &h) == ESP_OK) esp_ping_start(h);
+    return esp_ping_new_session(&c, &cb, &h) == ESP_OK && esp_ping_start(h) == ESP_OK;
 }
 static uint32_t endPing(esp_ping_handle_t h, uint32_t* sent = nullptr) {
     uint32_t got = 0;
@@ -56,9 +63,6 @@ void ConfigPortal::begin() {
         }
     }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
     WiFi.onEvent([this](arduino_event_id_t, arduino_event_info_t) { found_ = true; }, ARDUINO_EVENT_WIFI_SCAN_DONE);
-    // With an IPv6 address too, "openphantom.local" is found at once: computers and
-    // phones ask for both kinds and wait 5 seconds for one that is not there.
-    WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t) { WiFi.enableIpV6(); }, ARDUINO_EVENT_WIFI_STA_CONNECTED);
     // The library would take the first access point it finds, not the strongest
     WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
     WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
@@ -99,9 +103,13 @@ void ConfigPortal::joined() {
     state_ = State::Online;
     trying_ = false;
     error_ = nullptr;
-    pingAt_ = millis(); silent_ = 0;
+    pingAt_ = betterAt_ = millis(); silent_ = 0; compare_ = false;
     Serial.printf("Network: %s as '%s', signal %d dBm, access point %s\n", WiFi.localIP().toString().c_str(), hostname_.c_str(),
                   (int)WiFi.RSSI(), WiFi.BSSIDstr().c_str());
+    // With an IPv6 address too, "openphantom.local" is found at once: computers and
+    // phones ask for both kinds and wait 5 seconds for one that is not there. Here and
+    // not earlier: it fails while the interface is still coming up.
+    if (!WiFi.enableIpV6()) Serial.println("Network: no IPv6 address, finding the board by name will be slow");
     if (!named_ && MDNS.begin(hostname_.c_str())) { MDNS.addService("http", "tcp", 80); named_ = true; }
 }
 
@@ -117,10 +125,12 @@ void ConfigPortal::tick() {
     switch (state_.load()) {
     case State::Joining:
         if (online_) { joined(); since_ = now; }
-        else if (now - since_ > JOIN_MS) openSetup();
+        else if (now - since_ > JOIN_MS) {
+            if (++attempt_ < ATTEMPTS) { WiFi.disconnect(); join(); } else openSetup();
+        }
         break;
     case State::Online:                         // the WiFi library reconnects by itself
-        if (online_) { since_ = now; askRouter(now); }
+        if (online_) { since_ = now; askRouter(now); lookForBetter(now); }
         else if (now - since_ > LOST_MS) openSetup();
         break;
     case State::Setup: {
@@ -162,6 +172,29 @@ void ConfigPortal::collect(int found) {
     if (found >= 0) { std::lock_guard<std::mutex> g(listLock_); list_.swap(l); }
 }
 
+void ConfigPortal::joinAgain() {
+    WiFi.disconnect();
+    attempt_ = 0;
+    join();
+    state_ = State::Joining;
+}
+
+// Joined a distant access point because the near one was not to be had at the time?
+void ConfigPortal::lookForBetter(uint32_t now) {
+    if (now - betterAt_ < betterWait_ || searching_ || searchWanted_) return;
+    const int here = WiFi.RSSI();
+    if (here >= WEAK_DBM) { betterAt_ = now; return; }
+    if (!compare_) { compare_ = true; search(); return; }    // look first, compare when that is done
+    compare_ = false; betterAt_ = now;
+    for (const Network& n : networks())
+        if (n.ssid == ssid_ && n.signal >= here + BETTER_DB) {
+            Serial.printf("Network: changing to a stronger access point, %d instead of %d dBm\n", n.signal, here);
+            betterWait_ = betterWait_ < BETTER_MS ? BETTER_MS : min(betterWait_ * 2, BETTER_MAX_MS);
+            joinAgain();
+            return;
+        }
+}
+
 // A router that no longer hears us does not say so; WiFi.status() stays "connected".
 void ConfigPortal::askRouter(uint32_t now) {
     if (now - pingAt_ < PING_MS) return;
@@ -171,10 +204,7 @@ void ConfigPortal::askRouter(uint32_t now) {
     pings_ = 0; answers_ = 0;
     if (silent_ >= SILENT) {
         Serial.println("Network: the router does not answer any more, joining again");
-        silent_ = 0;
-        WiFi.disconnect();
-        join();
-        state_ = State::Joining;
+        joinAgain();
         return;
     }
     esp_ping_callbacks_t cb = {};
@@ -183,7 +213,7 @@ void ConfigPortal::askRouter(uint32_t now) {
         auto* p = static_cast<ConfigPortal*>(me);
         p->answers_ += endPing(h); p->pings_ += 1;
     };
-    pingRouter(1, cb);
+    if (!pingRouter(1, cb)) silent_++;          // out of memory: joining again gives some back
 }
 
 void ConfigPortal::report() {
@@ -193,7 +223,7 @@ void ConfigPortal::report() {
     Serial.printf("state=%d status=%d ip=%s router=%s error=%s\n", (int)state_.load(), (int)WiFi.status(),
                   WiFi.localIP().toString().c_str(), WiFi.gatewayIP().toString().c_str(), error_ ? error_.load() : "-");
     Serial.printf("signal=%d dBm channel=%d security=%d power_save=%d tx=%.1f dBm\n", known ? ap.rssi : 0, ap.primary, (int)ap.authmode, (int)ps, power / 4.0);
-    Serial.printf("heap free=%u lowest=%u largest=%u\n", (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
+    Serial.printf("heap free=%u lowest=%u largest=%u\n", (unsigned)freeMemory(), (unsigned)lowestMemory(), (unsigned)largestMemory());
     // Does the network task still take work?
     static std::atomic<bool> alive; alive = false;
     const err_t e = tcpip_try_callback([](void*) { alive = true; }, nullptr);
@@ -205,7 +235,7 @@ void ConfigPortal::report() {
         uint32_t sent = 0; const uint32_t got = endPing(h, &sent);
         Serial.printf("router answered %u of %u pings\n", (unsigned)got, (unsigned)sent);
     };
-    pingRouter(5, cb);
+    if (!pingRouter(5, cb)) Serial.println("no memory for a ping");
 }
 
 void ConfigPortal::saveWifi(const String& ssid, const String& pass, const String& host) {
@@ -213,6 +243,8 @@ void ConfigPortal::saveWifi(const String& ssid, const String& pass, const String
     prefs_.putString("wifi_pass", pass);
     prefs_.putString("hostname", host.length() ? host : String(HOST));
 }
+
+void ConfigPortal::leave() { WiFi.setAutoReconnect(false); WiFi.disconnect(); delay(100); }
 
 void ConfigPortal::forget() {
     prefs_.clear();

@@ -43,7 +43,7 @@ void Console::run(char* line) {
     if (is("reset") && !strcmp(a, "settings")) {
         Serial.println("settings, network and password erased, restarting");
         settings_.forget(); net_.forget();
-        delay(200); ESP.restart();
+        delay(200); net_.leave(); ESP.restart();
     }
     if (is("net")) { net_.report(); return; }
     if (is("set")) {

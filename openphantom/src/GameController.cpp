@@ -11,7 +11,9 @@ struct Lock {
     ~Lock() { xSemaphoreGive(h_); }
     SemaphoreHandle_t h_;
 };
-constexpr size_t ARENA_TARGET = 128 * 1024;    // docs/ENGINE-API.md
+// 64 KB and no more: with 108 KB, two pages requested at once used up the rest, and
+// the board could not be reached for minutes (docs/HARDWARE-FINDINGS.md).
+constexpr size_t ARENA_TARGET = 64 * 1024;     // docs/ENGINE-API.md
 constexpr size_t HEAP_RESERVE = 100 * 1024;    // for WiFi, web server and JSON
 uint32_t nowUs() { return (uint32_t)esp_timer_get_time(); }
 

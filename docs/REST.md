@@ -83,11 +83,12 @@ After `blocked` and `not_verified` the position is no longer trusted: home again
    password. Most phones then open the page by themselves; if not, it is at
    `http://192.168.4.1`. Pick your network from the list; the board restarts and joins it.
    Only 2.4 GHz networks work.
-2. If it cannot join within 20 seconds, it opens the setup network again and names the
+2. If it cannot join within 30 seconds, it opens the setup network again and names the
    reason on the page. It keeps trying your network once a minute while nobody uses the
    setup network, so it finds its way back when the router starts slower than the board.
    The same happens when the network is gone for a minute.
-   With several access points of one name it joins the strongest. Every 20 seconds it
+   With several access points of one name it joins the strongest, and
+   changes to a much stronger one if it had to take a weak one first. Every 20 seconds it
    pings the router and joins again when three answers in a row are missing.
 3. **Reset without the page or a cable:** unplug the cable, since the board also runs
    from USB. Switch it on, wait two seconds, switch it off, wait two seconds. Do this

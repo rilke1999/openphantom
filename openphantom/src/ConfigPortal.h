@@ -44,6 +44,7 @@ public:
     String loginHash() { return prefs_.getString("login", ""); }
     void   saveLoginHash(const String& h) { prefs_.putString("login", h); }
     void   report();                         // state and a ping to the router, on the USB console
+    void   leave();                          // sign off before a restart
     void   forget();                         // erase all of it
 
 private:
@@ -57,7 +58,9 @@ private:
     uint32_t since_ = 0;
     DNSServer dns_;
     std::atomic<bool> searchWanted_{false}, searching_{false}, found_{false};
-    uint32_t searchAt_ = 0;
+    uint32_t searchAt_ = 0, betterAt_ = 0, betterWait_ = 10000;
+    int      attempt_ = 0;
+    bool     compare_ = false;
     std::mutex listLock_;
     std::vector<Network> list_;
     // Signs of life from the router; pings_ and answers_ are counted by the ping task
@@ -71,4 +74,6 @@ private:
     void startSearch(uint32_t now);
     void collect(int found);
     void askRouter(uint32_t now);
+    void lookForBetter(uint32_t now);
+    void joinAgain();
 };

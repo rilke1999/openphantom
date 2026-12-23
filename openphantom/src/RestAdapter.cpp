@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "RestAdapter.h"
 #include "BoardPins.h"
+#include "Memory.h"
 #include <AsyncJson.h>
 #include <SPIFFS.h>
 #include <WiFi.h>
@@ -155,6 +156,7 @@ void RestAdapter::tick() {
     ws_.cleanupClients();
     if (restartAt_ && (int32_t)(millis() - restartAt_) >= 0) {
         if (eraseFirst_) { settings_.forget(); net_.forget(); }      // this drops the WiFi connection
+        net_.leave();
         ESP.restart();
     }
 }
@@ -180,7 +182,7 @@ void RestAdapter::getStatus(AsyncWebServerRequest* r) {
     d["wifi_ssid"] = net_.ssid();                         // the stored network, joined or not
     if (net_.error()) d["wifi_error"] = net_.error();
     d["password_set"] = login_.required();
-    d["heap_free"] = ESP.getFreeHeap(); d["heap_low"] = ESP.getMinFreeHeap();
+    d["heap_free"] = freeMemory(); d["heap_low"] = lowestMemory();
     reply(r, 200, d);
 }
 
