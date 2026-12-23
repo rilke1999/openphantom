@@ -8,6 +8,7 @@ static const SettingDef DEFS[] = {
     { "speed",         "Speed (1 silent to 5 blitz)",           "motion", SPEED_MIN, SPEED_MAX, SPEED_DEFAULT },
     { "hold_current",  "Current between moves (mA)",            "motion", 50,  600,   TMC_REST_mA },
     { "stall_jump",    "Load change that means a collision",    "motion", 20,  500,   STALL_JUMP },
+    { "centre_home",   "Centre the pieces after homing",      "motion", 0,   1,     0 },
     { "invert_a",      "Reverse motor A",                     "wiring", 0,   1,     0 },
     { "invert_b",      "Reverse motor B",                     "wiring", 0,   1,     0 },
     { "flip_ranks",    "Sensor row 1 is rank 8",              "wiring", 0,   1,     0 },

@@ -14,7 +14,9 @@
 //  That rule is for homing, always at the same slow speed. In a fast move the
 //  readings are higher and swing more without any obstacle: 336 to 436 at
 //  250 mm/s on our board. At a real stop they fell from above 100 to 2-4. So in
-//  a move only a fall counts, and only to less than half.
+//  a move only a fall counts, and only to less than half. The slower the motor,
+//  the lower the reading: while braking it may fall as much as the speed does. Without
+//  that, a move on our board once stopped 0.2 mm before its end.
 //
 //  The stock rule misses a load that falls in two steps and then swings by less
 //  than 80; in emulation the carriage once pushed on for 5 s. So there is a second
@@ -31,15 +33,17 @@ public:
 
     // moved: millimetres since the start of this movement. True: stop now.
     // steady: not braking, so the reading should not become lower.
-    bool add(int reading, float moved, bool steady = false) {
+    // mm_s: the speed now, compared with that of the reading before.
+    bool add(int reading, float moved, bool steady = false, float mm_s = 1) {
         const int before = last_;
-        previous_ = before; last_ = reading;
+        const float slower = mm_s < lastSpeed_ ? mm_s / lastSpeed_ : 1;
+        previous_ = before; last_ = reading; lastSpeed_ = mm_s;
         if (before < 0 || moved < START_MM) return false;
         const int d = reading > before ? reading - before : before - reading;
         if (reading < low_) low_ = reading;
         if (reading > high_) high_ = reading;
         if (d > most_) most_ = d;
-        return low(reading, steady) || (d > jump_ && (rule_ == Rule::Homing || reading * 2 < before));
+        return low(reading, steady) || (d > jump_ && (rule_ == Rule::Homing || reading * 2 < before * slower));
     }
     void restart() { last_ = -1; count_ = 0; lows_ = 0; }                   // the next reading has nothing to compare with
     // What was seen, for tuning
@@ -59,7 +63,7 @@ private:
         return false;
     }
     static constexpr int SETTLED = 8;            // readings that make an average
-    float average_ = 0;
+    float average_ = 0, lastSpeed_ = 0;
     int   count_ = 0, lows_ = 0;
     static constexpr float START_MM = 4;         // the readings swing while the motor starts
     int jump_;

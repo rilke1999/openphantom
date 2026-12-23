@@ -30,6 +30,7 @@ public:
     const char* engineSet(const char* name, int32_t v, bool dryRun);
     void wake();                                       // settings changed: think again
 
+    uint64_t pieces();                                 // squares with a piece, bit 0 = a1
     void gameJson(JsonObject o);
     void engineJson(JsonObject o);
 

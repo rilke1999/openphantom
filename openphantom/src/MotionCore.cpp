@@ -82,7 +82,7 @@ void MotionCore::execute(const Command& c) {
         case CmdType::Magnet:     setMagnet(c.magnet); break;
         case CmdType::SetSpeed:   settings_.set(Set::Speed, c.speed); break;
         case CmdType::AutoSetup:  ok = autoSetup(c.target); break;
-        case CmdType::Centre:     ok = centrePieces(); break;
+        case CmdType::Centre:     ok = centrePieces(c.squares); break;
         case CmdType::Stop:       setMagnet(0); abort_ = false; break;
         case CmdType::Jog:        ok = jog(c.x, c.y); break;
         case CmdType::DriverInfo: driverInfo(); break;
@@ -155,7 +155,7 @@ bool MotionCore::hitSomething(const long from[2]) {
     const int reading[2] = { l.a, l.b };
     bool hit = false;
     for (int i = 0; i < 2; i++)
-        if (reading[i] >= 0) hit |= stall_[i].add(reading[i], labs(pos_[i] - from[i]) / perMm(), !line_.braking());
+        if (reading[i] >= 0) hit |= stall_[i].add(reading[i], labs(pos_[i] - from[i]) / perMm(), !line_.braking(), line_.speed());
     return hit;
 }
 
@@ -202,6 +202,7 @@ MotionCore::End MotionCore::run(StallDetector::Rule rule) {
                  stall_[0].previous(), stall_[0].last(), stall_[1].previous(), stall_[1].last(), leg,
                  labs(pos_[0] - from[0]) / perMm(), labs(pos_[1] - from[1]) / perMm(), (int)mm_s);
         publish(buf);
+        if (rule == StallDetector::Rule::Move) { Lock l(lock_); strlcpy(lastHit_, buf, sizeof lastHit_); }
         return End::Hit;
     }
     return End::Arrived;
@@ -424,37 +425,60 @@ bool MotionCore::playMove(const Command& c) {
 }
 
 // Pull every piece to the middle of its square, as the stock firmware does at
-// every start: a little to the upper left, then back past the middle.
-bool MotionCore::centrePieces() {
+// every start. Also where the game expects a piece that no sensor sees: it stands
+// too far off the middle, and nothing else would ever bring it back.
+bool MotionCore::centrePieces(uint64_t expected) {
     if (!state_.homed) return fail("not_homed");
     setPhase("centring");
-    const Speed& v = SPEEDS[speed()];
     const Matrix now = scanBoard();
-    setTier(v.setup);
+    auto wanted = [&](int f, int r) { return (expected >> ((r - 1) * 8 + f - 1) & 1) && !now.cell[r][f]; };
+    int lost = 0;
+    for (int r = 1; r <= 8; r++) for (int f = 1; f <= 8; f++) lost += wanted(f, r);
+    if (lost > MAX_LOST) expected = 0;                       // that is not the position on the board
+    setTier(SPEEDS[speed()].setup);
     for (int r = 8; r >= 1; r--) for (int i = 8; i >= 1; i--) {
         const int f = r % 2 ? 9 - i : i;                     // there and back
-        if (!now.cell[r][f]) continue;
-        const float px = magnets::mm(f), py = magnets::mm(r);
-        int m = -1; float way = 0;
-        for (int k = 0; k < 4; k++) {
-            const float cx = px + magnets::MAGNET[k].dx, cy = py + magnets::MAGNET[k].dy, w = hypotf(cx - x(), cy - y());
-            if (fabsf(cx) > CARRIAGE_X_MM - 12 || fabsf(cy) > CARRIAGE_Y_MM - 12 || (m >= 0 && w >= way)) continue;
-            m = k; way = w;
-        }
-        if (m < 0) continue;
-        // Low current between these small moves, as stock does: the pause it takes
-        // lets the piece come to rest.
-        if (!travel(px + magnets::MAGNET[m].dx, py + magnets::MAGNET[m].dy, v.setup_mm_s, GAIN_SETUP)) return false;
+        if (!now.cell[r][f] && !wanted(f, r)) continue;
+        if (!pullTo(magnets::mm(f), magnets::mm(r), now.cell[r][f])) return false;
+    }
+    return true;
+}
+
+// Low current between these small moves, as stock does: the pause it takes lets the
+// piece come to rest.
+bool MotionCore::pullTo(float px, float py, bool seen) {
+    const Speed& v = SPEEDS[speed()];
+    int m = -1; float way = 0;
+    for (int k = 0; k < 4; k++) {
+        const float cx = px + magnets::MAGNET[k].dx, cy = py + magnets::MAGNET[k].dy, w = hypotf(cx - x(), cy - y());
+        if (fabsf(cx) > CARRIAGE_X_MM - 12.5f || fabsf(cy) > CARRIAGE_Y_MM - 12.5f || (m >= 0 && w >= way)) continue;
+        m = k; way = w;
+    }
+    if (m < 0) return true;
+    const float cx = px + magnets::MAGNET[m].dx, cy = py + magnets::MAGNET[m].dy;
+
+    // Not seen: switch the magnet on at all four corners in turn and drag to the middle.
+    static constexpr int8_t CORNER[4][2] = {{-1, 1}, {1, 1}, {1, -1}, {-1, -1}};
+    for (int k = 0; !seen && k < 4; k++) {
+        if (!travel(cx + 12 * CORNER[k][0], cy + 12 * CORNER[k][1], v.setup_mm_s, GAIN_SETUP)) return false;
         rest();
         setMagnet(m + 1);
-        bool ok = shift(-10, 10, v.setup_mm_s, GAIN_SETUP);
-        rest();
-        ok = ok && shift(12, -11, v.setup_mm_s, GAIN_SETUP);
+        const bool ok = travel(cx, cy, v.setup_mm_s, GAIN_SETUP);
         rest();
         setMagnet(0);
         if (!ok) return false;
     }
-    return true;
+
+    // As stock: a little to the upper left, then back past the middle.
+    if (!travel(cx, cy, v.setup_mm_s, GAIN_SETUP)) return false;
+    rest();
+    setMagnet(m + 1);
+    bool ok = shift(-10, 10, v.setup_mm_s, GAIN_SETUP);
+    rest();
+    ok = ok && shift(12, -11, v.setup_mm_s, GAIN_SETUP);
+    rest();
+    setMagnet(0);
+    return ok;
 }
 
 // Fill the squares of a position. The sensors only tell occupied from empty, so
@@ -535,6 +559,7 @@ void MotionCore::readPower() {
 
 void MotionCore::setPhase(const char* p) { Lock l(lock_); state_.phase = p; }
 Matrix MotionCore::board() { Lock l(lock_); return board_; }
+String MotionCore::lastHit() { Lock l(lock_); return lastHit_; }
 MotionState MotionCore::state() {
     Lock l(lock_);
     MotionState s = state_; s.queued = (int)uxQueueMessagesWaiting(queue_);

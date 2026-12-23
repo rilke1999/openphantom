@@ -125,7 +125,21 @@ Measured with Simon 0.2.1 in the safe-mode build, so without any motion, black a
 player of random moves, with 64 KB of memory and 3 s per move: at level 8 (Casual 5) a
 reply typically took 0.12 s (median of 11, longest 0.23 s) and the game ended in
 checkmate; at level 20 2.4 s (median of 10, longest 3.1 s). The lowest free memory was
-52 KB. Simon's own moves with motors have only been tried in the emulator so far.
+52 KB.
+
+The first moves with motors, medium speed, 64 KB: Simon replied g8f6, f6xe4, d7d5 and
+d5xc4 to moves made by hand; all four were completed, in 2 to 6 s. The lowest free memory was
+9 KB, with the page open and a second program asking for data.
+
+In the next game d7d5 stopped with "blocked" before the pawn was picked up. The carriage
+was 0.2 mm short of its place under d7, so nearly standing. The readings were not
+recorded, but the likely cause is our stop rule: the load falls with the speed, and a fall to less
+than half counted as a collision, also while braking. Now it may fall as much as the speed
+does, and `last_hit` in `/status` keeps the readings of the last stop.
+
+A piece too far off the middle is not seen by its sensor. The game then waits, because
+moves by hand are only recognised while board and game agree. Centring now also pulls at squares
+where the game expects a piece; in emulation it brought back pieces 19 to 22 mm off.
 
 ## Two board versions
 

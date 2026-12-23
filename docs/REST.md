@@ -37,7 +37,7 @@ about the self-signed certificate.
 
 | GET | Returns |
 |---|---|
-| `/status` | firmware, safe_mode, board_version (0 = not recognised), board_tested (false: a version this firmware has never run on), state, homed, x, y, last_error, queue_len, drivers_answered, heap, password_set, setup_ap (the setup network is open), hostname, ip, wifi_ssid (stored), wifi_error (`network_not_found`, `wifi_password_refused`, `not_joined`). battery_pct (null: not known yet), external_power, charging, charged. External power also reads true with USB alone and does not prove that the motors have power |
+| `/status` | firmware, safe_mode, board_version (0 = not recognised), board_tested (false: a version this firmware has never run on), state, homed, x, y, last_error, last_hit (motor loads and speed at the last collision during a move, since the start), queue_len, drivers_answered, heap, password_set, setup_ap (the setup network is open), hostname, ip, wifi_ssid (stored), wifi_error (`network_not_found`, `wifi_password_refused`, `not_joined`). battery_pct (null: not known yet), external_power, charging, charged. External power also reads true with USB alone and does not prove that the motors have power |
 | `/board` | `matrix[rank][file]`, 10x10 with the outer lane, 1 = piece |
 | `/selftest` | what can be told without moving |
 
@@ -52,7 +52,7 @@ Commands always get through.
 | POST | Body | Does |
 |---|---|---|
 | `/home` | | run gently to the bottom and the right stop, then check the position with a magnet and a sensor |
-| `/centre` | | pull every piece to the middle of its square |
+| `/centre` | | pull every piece to the middle of its square, also those the game expects and no sensor sees (unless more than 12 are missing). The setting `centre_home` does it after each homing |
 | `/move` | `{from, to, speed?}` | carry one piece to a free square, around the others |
 | `/goto` | `{x, y, speed?}` | move the carriage without a piece |
 | `/setup` | `{target?}` | fill the squares of `startpos` or a FEN. Sensors cannot tell pieces apart: it does not sort them |

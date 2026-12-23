@@ -19,6 +19,7 @@
   #settings>.bar{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center}.bar h2{font-size:18px;margin:0}
   .col{display:grid;gap:16px}
   #mode{width:112px}#gear{display:grid;place-items:center;padding:7px}#gear[aria-expanded=true]{border-color:var(--acc);color:var(--acc)}
+  #wait{color:var(--warn);font-size:14px}
   #homing{display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid var(--warn);border-radius:8px;padding:8px 12px;margin-top:12px;font-size:14px}
   section,details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
   summary{cursor:pointer;font-weight:600}details[open] summary{margin-bottom:10px}
@@ -72,6 +73,7 @@
       <div id="board" aria-label="Chess board"></div>
       <p id="turn" aria-live="polite"></p>
       <p id="opening" class="mut" hidden></p>
+      <p id="wait" role="status" hidden></p>
       <div id="homing" hidden><span>The board has to find its zero point before it can move pieces or Simon can play.</span><button class="mot main" onclick="post('/home')">Home</button></div>
       <p class="mut">Click a piece, then its target. Green dot: the sensor sees a piece. Red dot: the sensor and the game disagree.</p>
       <div class="btns">
@@ -151,7 +153,7 @@ const ERR={safe_mode:'motion is locked in safe mode',not_homed:'home the board f
   engine_turn:"it is the engine's turn",game_over:'the game is over',bad_fen:'not a usable FEN',out_of_range:'value out of range',pieces_missing:'not enough pieces on the board'};
 const say=j=>(ERR[j.error]||j.error)+(j.detail?' ('+j.detail+')':'');
 
-async function get(p){const r=await fetch(BASE+p,{signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error(r.status);return r.json();}
+async function get(p,n=3){const r=await fetch(BASE+p,{signal:AbortSignal.timeout(5000)});if(r.status===503&&n){await new Promise(f=>setTimeout(f,500));return get(p,n-1);}if(!r.ok)throw Error(r.status);return r.json();}
 async function post(p,b){
   try{
     const r=await fetch(BASE+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})});
@@ -161,6 +163,7 @@ async function post(p,b){
   }catch(e){log('No reply from the board');toast('No reply from the board',true);return false;}
 }
 
+let state='',waitTimer,waitText='';
 let running=false,again=false,locked=false,setupShown=false,stored='';
 function needLogin(){locked=true;$('login').style.display='block';$('dot').className='';$('fw').textContent='not logged in';scrollTo(0,0);}
 async function refresh(){
@@ -168,7 +171,7 @@ async function refresh(){
   if(running){again=true;return;}
   running=true;
   try{
-    const s=await get('/status');game=await get('/game');matrix=(await get('/board')).matrix;
+    const s=await get('/status');state=s.state;game=await get('/game');matrix=(await get('/board')).matrix;
     $('dot').className='on';$('fw').textContent='firmware '+s.firmware;
     $('untested').style.display=s.board_tested?'none':'block';
     $('untested').textContent='Untested board: '+(s.board_version?'this is mainboard version '+s.board_version:'the mainboard version was not recognised')+'. This firmware has only been tested on version 2. Pins may differ; keep the power switch within reach.';
@@ -205,8 +208,20 @@ function draw(){
     b.append(q);if(focus===s)q.focus();
   }
   const R={checkmate:'Checkmate',stalemate:'Stalemate',repetition:'Draw by repetition',fifty_moves:'Draw by the fifty-move rule',material:'Draw, not enough material'};
+  waiting(p,live);
   $('opening').hidden=!game.opening;$('opening').textContent='Opening: '+game.opening;
   $('turn').textContent=game.result!=='ongoing'?(R[game.result]||''):(game.turn==='white'?'White':'Black')+' to move'+(game.check?', check':'')+(game.engine_thinking?', engine is thinking':'')+(last?' (last: '+last+' by '+game.last_by+')':'');
+}
+// What keeps the board from following the game? Not shown at once: a piece may just be in a hand.
+function waiting(p,live){
+  const miss=[],extra=[];
+  if(live&&state==='idle')for(let r=8;r>=1;r--)for(let f=1;f<=8;f++){const s='abcdefgh'[f-1]+r;if(p[s]&&!matrix[r][f])miss.push(s);if(!p[s]&&matrix[r][f])extra.push(s);}
+  const n=miss.length+extra.length,and=a=>a.join(', ');
+  const t=!n||game.board_matches?'':n>8?'Set up the position: '+n+' squares differ (red dots).':
+    (miss.length?'The board does not see the piece on '+and(miss)+'. Put it in the middle of its square, or complete your move. ':'')+(extra.length?'Not expected here: '+and(extra)+'.':'');
+  if(t===waitText)return;
+  waitText=t;clearTimeout(waitTimer);$('wait').hidden=true;
+  if(t)waitTimer=setTimeout(()=>{$('wait').textContent=t;$('wait').hidden=false;},3000);
 }
 function click(s,c){
   const mine=c&&(c<'a')===(game.turn==='white');

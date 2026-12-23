@@ -17,7 +17,8 @@
 > assignment can short an output. OpenPhantom recognises the version when it
 > starts. On any other version it shows an **"untested"** warning on the web
 > page, in the API status and on the USB console.
-> Details: [docs/HARDWARE-FINDINGS.md](docs/HARDWARE-FINDINGS.md).
+> Details: [docs/HARDWARE-FINDINGS.md](docs/HARDWARE-FINDINGS.md). What is missing and
+> what comes next: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 Status 2026-12-23. Protocol reference: [docs/API.md](docs/API.md). Findings from the stock 3.x firmware: [docs/STOCK-FIRMWARE-FINDINGS.md](docs/STOCK-FIRMWARE-FINDINGS.md). **Custom-firmware plan (WiFi REST): [docs/CUSTOM-FIRMWARE.md](docs/CUSTOM-FIRMWARE.md).** Bring-up & testing vs stock: [docs/BRINGUP-AND-TESTING.md](docs/BRINGUP-AND-TESTING.md). Read-only probe: [tools/phantom_probe.py](tools/phantom_probe.py). Firmware images: [firmware/](firmware/).
 

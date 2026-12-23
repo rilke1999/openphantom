@@ -7,12 +7,15 @@
 #include <page_gz.h>
 
 // Below this, no more pages and queries: running out of memory restarts the board.
-static constexpr size_t LOW_MEMORY = 20 * 1024;
+static constexpr size_t LOW_MEMORY = 28 * 1024;
 static constexpr int    MAX_PAGES  = 3;         // sent at the same time, each needs up to 15 KB
 
 static void reply(AsyncWebServerRequest* r, int code, const JsonDocument& d) {
-    String out; serializeJson(d, out);
-    r->send(code, "application/json", out);
+    // Straight into the buffer it is sent from: a String would need the memory twice.
+    AsyncResponseStream* out = r->beginResponseStream("application/json", measureJson(d) + 1);
+    out->setCode(code);
+    serializeJson(d, *out);
+    r->send(out);
 }
 static void replyOk(AsyncWebServerRequest* r) { JsonDocument d; d["ok"] = true; reply(r, 200, d); }
 static void replyError(AsyncWebServerRequest* r, int code, const char* error, const char* detail = nullptr) {
@@ -110,7 +113,7 @@ void RestAdapter::begin() {
 
     // Motion
     post("/api/v1/home",      [this](AsyncWebServerRequest* r, JsonObjectConst) { Command c{}; c.type = CmdType::Home; submit(r, c); });
-    post("/api/v1/centre", [this](AsyncWebServerRequest* r, JsonObjectConst) { Command c{}; c.type = CmdType::Centre; submit(r, c); });
+    post("/api/v1/centre", [this](AsyncWebServerRequest* r, JsonObjectConst) { Command c{}; c.type = CmdType::Centre; c.squares = game_.pieces(); submit(r, c); });
     post("/api/v1/stop",      [this](AsyncWebServerRequest* r, JsonObjectConst) { Command c{}; c.type = CmdType::Stop; submit(r, c); });
     post("/api/v1/setup",     [this](AsyncWebServerRequest* r, JsonObjectConst b) {
         Command c{}; c.type = CmdType::AutoSetup;
@@ -192,6 +195,8 @@ void RestAdapter::getStatus(AsyncWebServerRequest* r) {
     d["state"] = s.phase; d["homed"] = s.homed; d["busy"] = s.busy;
     d["x"] = s.pos.x; d["y"] = s.pos.y;
     if (s.error) d["last_error"] = s.error;
+    const String hit = core_.lastHit();
+    if (hit.length()) d["last_hit"] = serialized(hit);
     d["queue_len"] = s.queued;
     d["drivers_answered"] = core_.driversAnswered();
     d["pieces_detected"] = core_.board().count();

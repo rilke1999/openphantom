@@ -38,10 +38,10 @@ index 11c12b0..27c867b 100644
          return Some(Box::new(ros_driver::RosDriver::with_sim(addr)));
 diff --git a/esp32/src/board/phantom.rs b/esp32/src/board/phantom.rs
 new file mode 100644
-index 0000000..4f70934
+index 0000000..07c6c9f
 --- /dev/null
 +++ b/esp32/src/board/phantom.rs
-@@ -0,0 +1,563 @@
+@@ -0,0 +1,577 @@
 +//! The Phantom chessboard's mainboard (ESP32-D0WDQ6): a magnet carriage under the board on a
 +//! CoreXY belt drive, which moves the pieces, and a magnetic sensor under every square.
 +//!
@@ -66,7 +66,8 @@ index 0000000..4f70934
 +//!
 +//! `--board phantom[,rev=1|2][,fen=PLACEMENT][,wall=MM@SECONDS][,log=FILE]`: `fen` sets the pieces,
 +//! `wall` puts an obstacle at x = MM from that time on, met when moving right, `at=X/Y` is where the
-+//! carriage starts, `see=MM` how far a sensor sees its magnets, `log` writes a timeline: `seconds kind key=value ...`.
++//! carriage starts, `see=MM` how far a sensor sees its magnets, `off=e2/DX/DY` moves a piece off the
++//! middle of its square (may be repeated), `log` writes a timeline: `seconds kind key=value ...`.
 +use esp_soc::board::{BoardEdge, BoardModel};
 +use esp_soc::uart::{UartInput, UartRoute};
 +use std::collections::VecDeque;
@@ -254,6 +255,7 @@ index 0000000..4f70934
 +        let (mut pins, mut log, mut fen) = (REV2, None, START_FEN);
 +        let mut wall = None;
 +        let (mut at, mut see) = (None, MAGNET_SENSOR_MM);
++        let mut off = Vec::new();
 +        for o in options.split(',').skip(1) {
 +            match o.split_once('=') {
 +                Some(("rev", "1")) => pins = REV1,
@@ -266,16 +268,28 @@ index 0000000..4f70934
 +                    at = Some((x, y));
 +                }
 +                Some(("see", r)) => see = r.parse::<f64>().map_err(|_| format!("see={r}: expected millimetres"))?,
++                Some(("off", o)) => {
++                    let mut part = o.split('/');
++                    let square = part.next().map(str::as_bytes).filter(|s| s.len() == 2 && (b'a'..=b'h').contains(&s[0]) && (b'1'..=b'8').contains(&s[1]));
++                    let mut number = || part.next().and_then(|t| t.parse::<f64>().ok());
++                    let (Some(s), Some(dx), Some(dy)) = (square, number(), number()) else { return Err(format!("off={o}: expected SQUARE/DX/DY")) };
++                    off.push((mm((s[0] - b'a') as usize + 1), mm((s[1] - b'0') as usize), dx, dy));
++                }
 +                Some(("wall", w)) => {
 +                    let (at, from) = w.split_once('@').unwrap_or((w, "0"));
 +                    let number = |t: &str| t.parse::<f64>().map_err(|_| format!("wall={w}: expected MM@SECONDS"));
 +                    wall = Some((number(at)?, (number(from)? * CPU_HZ as f64) as u64));
 +                }
-+                _ => return Err(format!("unknown option '{o}'; phantom takes rev=1, rev=2, fen=PLACEMENT, wall=MM@SECONDS, at=X/Y, see=MM and log=FILE")),
++                _ => return Err(format!("unknown option '{o}'; phantom takes rev=1, rev=2, fen=PLACEMENT, wall=MM@SECONDS, at=X/Y, see=MM, off=SQUARE/DX/DY and log=FILE")),
 +            }
 +        }
 +        let mut board = Self::new(pins, log).map_err(|e| format!("cannot write the log: {e}"))?;
 +        board.pieces = place(fen)?;
++        for (x, y, dx, dy) in off {
++            let p = board.pieces.iter_mut().find(|p| p.x == x && p.y == y).ok_or("off: no piece on that square")?;
++            p.x += dx;
++            p.y += dy;
++        }
 +        board.wall = wall;
 +        board.see = see;
 +        if let Some((x, y)) = at {

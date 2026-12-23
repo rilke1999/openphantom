@@ -133,6 +133,7 @@ static constexpr SpeedClass SPEED_HOMING = 0, SPEED_MIN = 1, SPEED_DEFAULT = 3, 
 
 // Placing a piece as the stock firmware does. [LIVE, in emulation]
 static constexpr float OVERSHOOT_MM = 3;       // the piece trails its magnet, so go this far beyond
+static constexpr int   MAX_LOST     = 12;      // centring: so many unseen pieces are looked for, else none
 static constexpr float RETREAT_MM   = 10;      // then away from it, towards the board centre: iron still attracts
 
 static constexpr uint8_t  TMC_TOFF        = 5;    // chopper off-time            [LIVE]

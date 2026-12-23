@@ -55,7 +55,7 @@ void Console::run(char* line) {
     if      (is("raw"))       c.type = CmdType::RawScan;
     else if (is("drivers"))   c.type = CmdType::DriverInfo;
     else if (is("home"))      c.type = CmdType::Home;
-    else if (is("centre"))    c.type = CmdType::Centre;
+    else if (is("centre"))    c.type = CmdType::Centre;             // only pieces the sensors see
     else if (is("stop"))      c.type = CmdType::Stop;
     else if (is("magnet"))    { c.type = CmdType::Magnet; c.magnet = atoi(a); }
     else if (is("jog"))       { c.type = CmdType::Jog; c.x = atof(a); c.y = atof(b); }

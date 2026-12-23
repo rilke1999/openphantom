@@ -62,8 +62,18 @@ void GameController::startTask() {
 }
 void GameController::taskTrampoline(void* p) {
     auto* g = static_cast<GameController*>(p);
+    bool wasHomed = false;
     for (;;) {
         const MotionState m = g->core_.state();
+        if (!m.homed) wasHomed = false;
+        if (m.homed && !wasHomed && !m.busy && !m.queued) {      // before Simon thinks of moving
+            wasHomed = true;
+            if (g->settings_.get(Set::CentreAfterHome)) {
+                Command c{}; c.type = CmdType::Centre; c.squares = g->pieces();
+                g->core_.enqueue(c);
+                continue;
+            }
+        }
         if (!m.busy && !m.queued) {
             g->watchBoard();
             // Not homed, or no longer after a collision: Simon could not make its move.
@@ -233,6 +243,8 @@ const char* GameController::engineSet(const char* name, int32_t v, bool dryRun) 
 // ---------------------------------------------------------------------------
 // JSON
 // ---------------------------------------------------------------------------
+uint64_t GameController::pieces() { Lock l(lock_); return board_.occupancy(); }
+
 void GameController::gameJson(JsonObject o) {
     Lock l(lock_);
     char fen[90]; board_.fen(fen, sizeof fen);

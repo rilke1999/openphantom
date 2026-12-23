@@ -49,7 +49,7 @@ sim/esp32sim/timeline.py /tmp/ours.tl
 
 Options of the board, joined with commas: `rev=1`, `fen=PLACEMENT`, `at=X/Y` (where
 the carriage starts, mm), `wall=MM@SECONDS` (an obstacle in the way to the right from
-that time on), `see=MM` (range of the sensors), `log=FILE`.
+that time on), `see=MM` (range of the sensors), `off=e2/DX/DY` (a piece beside the middle of its square, may be repeated), `log=FILE`.
 
 To compare, name the second at which the same action starts in each log:
 

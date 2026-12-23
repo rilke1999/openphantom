@@ -42,6 +42,7 @@ struct Command {
     bool    blind;                                // MoveSquare: do not ask the sensors
     SpeedClass speed;                             // SetSpeed, moves
     char    target[92];                           // AutoSetup: "startpos" or a FEN
+    uint64_t squares;                             // Centre: pieces the game expects, bit 0 = a1
     uint32_t id;                                  // to match results over the API
 };
 
@@ -67,6 +68,7 @@ public:
     bool enqueue(const Command& c);     // any task; false if the queue is full
     MotionState state();
     Matrix board();                     // last scan, in board orientation
+    String lastHit() ;                    // the last stop by load in a move, as JSON
     bool driversAnswered() const { return tmc_.answered(); }
 
     // Event sink (WebSocket). publish() lets other modules use the same stream.
@@ -86,7 +88,8 @@ private:
     bool jog(float dx, float dy);
     void driverInfo();
     bool playMove(const Command& c);
-    bool centrePieces();
+    bool centrePieces(uint64_t expected);
+    bool pullTo(float px, float py, bool seen);
     bool carry(int ff, int fr, int tf, int tr, SpeedClass s, bool game, bool blind = false);
     bool haul(float x, float y, const path::Point* p, int n, SpeedClass s, bool game);
     bool clearToLane(int f, int r, SpeedClass s, bool game);
@@ -125,6 +128,7 @@ private:
     Sensors      sensors_;
 
     MotionState  state_;                       // guarded by lock_
+    char         lastHit_[160] = "";           // guarded by lock_
     Matrix       board_;                       // guarded by lock_
     const char*  error_ = nullptr;
     DriveTier    tier_ = SPEEDS[SPEED_HOMING].setup;   // as set in the drivers
