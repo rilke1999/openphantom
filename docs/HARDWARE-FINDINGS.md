@@ -34,7 +34,14 @@ edge at rank 5, took 16 s and succeeded:
 | Right stop | felt after 394.5 mm |
 | Check at the right stop | the lane sensor beside rank 2 saw magnet 3 |
 
-One run only. How far the motors pushed at each touch cannot be read directly; the
+A second run, from the middle of the board, succeeded as well: 3.5 mm between the
+two touches at the bottom. At each stop the load of one motor fell from 104-122 to
+2-4 from one reading to the next.
+
+**Homing can move a piece.** After the second run a knight on c3 was no longer seen by
+its sensor. The switched-off magnets had passed below it; their iron attracts pieces.
+
+How far the motors pushed at each touch cannot be read directly; the
 two touches at the bottom agree within 2.6 mm.
 
 **First piece moved** by this firmware on a real board, right after that: a pawn from
