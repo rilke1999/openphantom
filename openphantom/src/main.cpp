@@ -119,6 +119,7 @@ void setup() {
         // Pawns, on loan from their squares: they go back there after homing
         pieces::Position now;
         if (signPawns(signSeen.cell, now)) { if (bluetooth) ble.startsFrom(now); else game.sortFrom(now); }
+        else if (!bluetooth) game.sortLater();
     }
     if (keepsCrashing() && bluetooth) {
         Serial.println("Bluetooth mode keeps crashing: back to WiFi");

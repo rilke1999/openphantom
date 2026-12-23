@@ -456,7 +456,7 @@ def sides(a):
         b.person(some(), "hand")
         if when == "moves": b.engine("black"); b.events(ignore=True); b.reply(); carrying(b)
         else: b.until(lambda: b.get("/game")["engine_thinking"], 5, "Simon to think")
-        b.post("/game/new"); b.anew()
+        b.post("/game/new", tidy=False); b.anew()
         b.pause(6); b.rest(); b.refill(); b.matches(); b.check(f"a new game while Simon {when}")
         b.play("d2d4", "hand"); b.play("c2c4")
     b.setup(START, "white"); simon("opening a new game"); b.play(some(), "hand")
@@ -510,6 +510,20 @@ def beside(a):
     n = open(b.file + ".log", errors="replace").read().count("left_behind")
     b.note(f"tried once more: {n} times")
     if n != 2: b.wrong(f"tried once more {n} times, expected 2")
+
+def tidy(a):
+    """a game with captures by the motors and by hand; "new game" puts every piece back, the taken ones too"""
+    b = Board(a, "tidy"); yield b
+    b.play("e2e4"); b.play("d7d5")
+    # By hand, the taken pawn into the lane beside h5, then the own piece
+    b.hand("d5", "h5=p/50/0"); b.pause(0.8); b.hand("e4", "d5=P"); b.until(lambda: b.get("/game")["moves"] > b.moves, 5, "e4d5"); b.track("e4d5")
+    b.play("d8d5"); b.play("b1c3", "hand"); b.play("d5g2"); b.play("f1g2"); b.play("g8f6", "hand"); b.play("c3e4"); b.play("f6e4")
+    g = b.get("/game"); b.note(f"in the lane: {g['lane']}")
+    if sorted(g["lane"].values()) != sorted("pPPqN"): b.wrong(f"the taken pieces are not known: {g['lane']}")
+    b.post("/game/new"); t = b.now
+    if b.get("/game").get("sorting") != "running": b.wrong("it does not tidy up")
+    b.until(lambda: "sorting" not in b.get("/game"), 200, "the pieces to go back"); b.rest(); b.anew(); b.tray = []; b.off = {}; b.matches()
+    b.note(f"tidied up in {b.now - t:.0f} s"); b.check("everything back"); b.play("e2e4", "hand")
 
 def afresh(a):
     """in the middle of a game the person sets up the pieces: a new game begins"""
@@ -711,7 +725,7 @@ def obstacle(a):
     b.setup("4k3/8/8/8/R7/8/8/4K3 w - - 0 1"); blocked("with a piece", "a4h4", 40)
     b.play("e8e7"); b.play("h4a4")
 
-SCENARIOS = {f.__name__: f for f in (game, captures, castling, pawns, sides, turn, turnstop, beside, afresh, sign, king, clock, stop, unhomed, quick, centre, obstacle)}
+SCENARIOS = {f.__name__: f for f in (game, captures, castling, pawns, sides, turn, turnstop, beside, tidy, afresh, sign, king, clock, stop, unhomed, quick, centre, obstacle)}
 
 
 def run(a, key):

@@ -198,7 +198,7 @@ void RestAdapter::begin() {
     post("/api/v1/move",      [this](AsyncWebServerRequest* r, JsonObjectConst b) {
         Command c{}; c.type = CmdType::MoveSquare;
         int ff, fr, tf, tr;
-        if (!kinematics::parseAlgebraic(b["from"] | "", ff, fr) || !kinematics::parseAlgebraic(b["to"] | "", tf, tr)) { replyError(r, 400, "bad_square"); return; }
+        if (!parsePlace(b["from"] | "", ff, fr) || !parsePlace(b["to"] | "", tf, tr)) { replyError(r, 400, "bad_square"); return; }
         if (!speedOf(b["speed"], c.speed)) { replyError(r, 400, "bad_speed"); return; }
         c.fromFile = ff; c.fromRank = fr; c.toFile = tf; c.toRank = tr;
         submit(r, c);
@@ -227,7 +227,7 @@ void RestAdapter::begin() {
 
     // Game and engine
     post("/api/v1/game/new", [this](AsyncWebServerRequest* r, JsonObjectConst b) {
-        const char* e = game_.newGame(b["fen"].as<const char*>(), b["clock"].as<const char*>());
+        const char* e = game_.newGame(b["fen"].as<const char*>(), b["clock"].as<const char*>(), b["tidy"] | true);
         if (e) replyError(r, 400, e); else replyOk(r);
     });
     post("/api/v1/game/change_sides", [this](AsyncWebServerRequest* r, JsonObjectConst) {

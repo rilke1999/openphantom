@@ -101,6 +101,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0 0 12px}dd{m
    <label id="lvl">Simon's strength<select name="level"></select></label>
     <label>Clock<select name="clock"></select></label>
     <label>Position (FEN), if not the usual one<input name="fen" autocorrect="off"></label>
+    <label>The motors set up the pieces<input type="checkbox" name="tidy" checked></label>
     <div class="btns"><button class="main" id="start"></button><button type="button" onclick="openNew(false)">Cancel</button></div>
    </section></form>
    <section hidden><h2>Moves</h2><ol id="moves" tabindex="0" aria-label="Moves"></ol></section>
@@ -349,7 +350,7 @@ function notes(){
  const d=miss+'/'+extra,count=miss.length+extra.length,on=' on '+miss.join(', ');
  if(d!==diff){diff=d;diffShown=false;clearTimeout(diffTimer);if(count)diffTimer=setTimeout(()=>{diffShown=true;refresh(GAME);},3000);}
  if(diffShown){
-  if(count>8)add('Set up the pieces as shown: '+count+' squares differ.'+(can?' The board can do it, but cannot tell pieces apart.':''),0,can&&'Fill squares',()=>post('/setup',{target:game.fen}));
+  if(count>8||(miss.length>1&&extra.length>1))add('Set up the pieces as shown: '+count+' squares differ.'+(can?' The board can do it, but cannot tell pieces apart.':''),0,can&&'Let the board do it',()=>post('/setup',{target:game.fen}));
   else if(!extra.length)add('The board does not see the piece'+on+'. Put it in the middle of its square, or finish your move.',0,can&&'Centre pieces',()=>post('/centre'));
   else add((game.board_matches?'Not a legal move. ':'')+'There should be '+(miss.length?'a piece'+on+' and none':'no piece')+' on '+extra.join(', ')+'.');
  }
@@ -376,7 +377,7 @@ async function newGame(f){
  // Simon pauses, or it might still move in the old game
  if(!was||await post('/engine',{enabled:false})){
   localStorage.clock=f.clock.value;
-  if(await post('/game/new',{...(fen?{fen}:{}),clock:f.clock.value})){
+  if(await post('/game/new',{...(fen?{fen}:{}),clock:f.clock.value,tidy:f.tidy.checked})){
    if(you==='both'||await post('/engine',{enabled:true,side:you==='white'?'black':'white',settings:{level:+f.level.value}})){f.fen.value='';openNew(false);scrollTo(0,0);}
   }else if(was)await post('/engine',{enabled:true});
  }

@@ -97,6 +97,7 @@ void GameController::taskTrampoline(void* p) {
                 g->core_.enqueue(c);
             }
         } else if (g->repeat_) g->repeatMove();
+        else if (g->signLeft_ && m.homed) g->sortSign();
         else if (m.homed && g->showKing()) {}
         // Not homed, or no longer after a collision: Simon could not make its move.
         else if (m.homed || OPENPHANTOM_SAFE_MODE) {
@@ -119,7 +120,7 @@ void GameController::resetHistory() {
     detector_.reset();
 }
 
-const char* GameController::newGame(const char* fen, const char* clock) {
+const char* GameController::newGame(const char* fen, const char* clock, bool tidy) {
     chess::Board b;
     if (fen && !b.setFen(fen)) return "bad_fen";
     const simon_time_preset_t* timing = nullptr;
@@ -131,6 +132,17 @@ const char* GameController::newGame(const char* fen, const char* clock) {
         Lock l(lock_);
         // A finished game has been handed over with its last move.
         if (result_ == chess::Result::Ongoing && (game_.count >= WORTH_KEEPING || game_.flags)) archive_.add(snapshot(false));
+        // The motors put the pieces back, the taken ones too, if they stand as in the game that ends
+        const Matrix m = core_.board();
+        const MotionState now = core_.state();
+        const uint64_t want = onBoard();
+        pieces::Position p;
+        for (int s = 0; s < 64; s++) if (want >> s & 1) p.at[chess::rankOf(s) + 1][chess::fileOf(s) + 1] = board_.at(s);
+        lane_.addTo(p);
+        const bool moving = now.busy || now.queued;
+        tidy = tidy && !OPENPHANTOM_SAFE_MODE && now.homed && b.occupancy() != seen_ && sort_ == Sort::No
+            && (moving || (!(seen_ & ~want) && __builtin_popcountll(want & ~seen_) <= 2));
+        lane_.reset(m.cell);
         board_ = b;
         timing_ = timing; king_ = King::Calm;
         if (timing_) {
@@ -139,6 +151,7 @@ const char* GameController::newGame(const char* fen, const char* clock) {
         }
         mayRepeat_ = repeat_ = checkPlay_ = paused_ = false;
         sort_ = Sort::No;
+        if (tidy) { sortNow_ = sortBefore_ = p; sortTries_ = 0; sortLooked_ = false; sortOnlyIf_ = true; sort_ = Sort::Runs; }
         if (engineReady_) engineError_ = nullptr;
         resetHistory();
         gen_++;
@@ -181,6 +194,7 @@ void GameController::commit(const Move& m, const char* by, bool physical) {
     c.fromFile = chess::fileOf(m.from) + 1; c.fromRank = chess::rankOf(m.from) + 1;
     c.toFile   = chess::fileOf(m.to) + 1;   c.toRank   = chess::rankOf(m.to) + 1;
     const int cap = board_.captureSquare(m);
+    lane_.moved(cap >= 0 ? board_.at(cap) : 0, core_.board().cell);
     if (cap >= 0) { c.capFile = chess::fileOf(cap) + 1; c.capRank = chess::rankOf(cap) + 1; }
     if (board_.isCastling(m)) {
         const Move r = chess::Board::castlingRook(m);
@@ -261,6 +275,7 @@ void GameController::watchBoard() {
         Lock l(lock_);
         seen_ = occ;
         if (now.busy || now.queued || sort_ == Sort::Runs) { setUp_ = 0; return; }
+        lane_.look(m.cell);
         if (checkPlay_ && now.lastCmdId == lastPlay_.id) {  // our move is over
             checkPlay_ = false;
             if (!now.error) { mayRepeat_ = false; detector_.trust(); }
@@ -343,6 +358,7 @@ bool GameController::showKing() {
     const bool mate = king_ == King::Mate;
     const int s = kingSquare();
     king_ = mate && settings_.get(Set::KingShow) ? King::Gone : King::Calm;
+    if (king_ == King::Gone) lane_.moved(board_.at(s), core_.board().cell);
     if (!settings_.get(Set::KingShow) || s < 0) return false;
     Command c{};
     c.type = CmdType::King; c.id = nextId_++; c.mate = mate;
@@ -390,7 +406,8 @@ const char* GameController::changeSides() {
     settings_.set(Set::Turned, !settings_.get(Set::Turned));
     settings_.set(Set::EngineSide, !settings_.get(Set::EngineSide));
     sortNow_ = sortBefore_ = p.turned();
-    sortTries_ = 0; sortLooked_ = true; mayRepeat_ = repeat_ = false; paused_ = false;
+    lane_.turn();
+    sortTries_ = 0; sortLooked_ = true; sortOnlyIf_ = false; mayRepeat_ = repeat_ = false; paused_ = false;
     detector_.reset(); gen_++;
     sort_ = Sort::Runs;
     return nullptr;
@@ -398,8 +415,16 @@ const char* GameController::changeSides() {
 
 void GameController::sortFrom(const pieces::Position& now) {
     Lock l(lock_);
-    sortNow_ = sortBefore_ = now; sortTries_ = 0; sortLooked_ = false;
+    sortNow_ = sortBefore_ = now; sortTries_ = 0; sortLooked_ = false; sortOnlyIf_ = false;
     sort_ = Sort::Runs;
+}
+
+// After centring all pieces are seen: now it is clear which pawns stand in the middle
+void GameController::sortSign() {
+    signLeft_ = false;
+    vTaskDelay(pdMS_TO_TICKS(150));
+    pieces::Position now;
+    if (startSign(core_.board().cell) != StartSign::None && signPawns(core_.board().cell, now)) sortFrom(now);
 }
 
 // Game task, motors at rest and homed
@@ -421,6 +446,7 @@ void GameController::sortStep() {
                 core_.enqueue(look);
                 return;
             }
+            if (sortOnlyIf_) { sort_ = Sort::No; detector_.reset(); return; }          // set up by a hand already, or changed
             if (!fits(sortBefore_)) {                  // a person has to look; goes on when the board is right
                 if (!sortWaits_) { sortWaits_ = true; core_.publish("{\"type\":\"game\",\"event\":\"sort_waits\"}"); }
                 return;
@@ -428,12 +454,12 @@ void GameController::sortStep() {
             sortNow_ = sortBefore_;                    // the last piece has not moved
             if (++sortTries_ > 2) { sort_ = Sort::Stopped; core_.publish("{\"type\":\"game\",\"event\":\"sort_stopped\"}"); return; }
         } else if (memcmp(&sortNow_, &sortBefore_, sizeof sortNow_)) sortTries_ = 0;
-        sortWaits_ = false;
+        sortWaits_ = false; sortOnlyIf_ = false;
         pieces::Position goal;
         for (int s = 0; s < 64; s++) goal.at[chess::rankOf(s) + 1][chess::fileOf(s) + 1] = board_.at(s);
         int ff, fr, tf, tr;
         if (!pieces::nextCarry(sortNow_, goal, m.cell, ff, fr, tf, tr)) {
-            sort_ = Sort::No; detector_.reset();
+            sort_ = Sort::No; detector_.reset(); lane_.reset(m.cell);
             core_.publish("{\"type\":\"game\",\"event\":\"sorted\"}");
             return;
         }
@@ -562,6 +588,12 @@ void GameController::gameJson(JsonObject o) {
         }
     }
     if (paused_) o["paused"] = true;
+    JsonObject lane = o["lane"].to<JsonObject>();      // the taken pieces it knows: {"+3": "N"} stands beside h3, "a-" below a1, "-5" beside a5
+    for (int r = 0; r < 10; r++) for (int f = 0; f < 10; f++) if (const char p = r % 9 && f % 9 ? 0 : lane_.at(f, r)) {
+        char where[4] = { (char)(f == 0 ? '-' : f == 9 ? '+' : 'a' + f - 1), (char)(r == 0 ? '-' : r == 9 ? '+' : '0' + r), 0, 0 };
+        const char piece[2] = { p, 0 };
+        lane[String(where)] = String(piece);
+    }
     o["engine_thinking"] = thinking_.load();
 }
 void GameController::engineJson(JsonObject o) {

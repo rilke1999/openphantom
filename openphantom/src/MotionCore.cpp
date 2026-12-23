@@ -330,11 +330,20 @@ bool MotionCore::home() {
     if (!homeSide(0, -1, 4, -1, 0, false)) return false;     // bottom, magnet 4 below rank 1
     setPosition(x(), STOP_BOTTOM_MM);
     setTier(quick.setup);
-    // Right, with magnet 3 in the lane beside rank 2: that proves both stops. If a taken piece
-    // stands there, the sensor could not tell it from the magnet, so take the next free square.
-    int beside = 2;
-    const Matrix taken = scanBoard();
-    while (beside < 8 && taken.cell[beside][9]) beside++;
+    // Right, with magnet 3 in the lane beside a rank: that proves both stops. The iron of the
+    // magnets drags pieces along even without current: on rank 2, where the stock firmware goes,
+    // the board pulled its own rook from h1 to the lane. So take the rank with the fewest pieces on
+    // it (magnets 1 and 3) and beside it (2 and 4, 10 mm off the middle). If a taken piece stands in
+    // the lane there, the sensor could not tell it from the magnet.
+    int beside = 0, fewest = 1000;
+    const Matrix now = scanBoard();
+    for (int r = 2; r <= 7; r++) {
+        if (now.cell[r][9]) continue;
+        int n = 0;
+        for (int f = 0; f < BOARD_N; f++) n += 3 * now.cell[r][f] + now.cell[r - 1][f] + now.cell[r + 1][f];
+        if (n < fewest) { fewest = n; beside = r; }
+    }
+    if (!beside) return fail("lane_full");
     if (!shift(0, HOMING_LIFT_MM + (beside - 2) * magnets::SQUARE_MM, quick.setup_mm_s, GAIN_SETUP)) return false;
     setTier(slow.setup);
     if (!homeSide(1, 0, 3, 9, beside, true)) return false;

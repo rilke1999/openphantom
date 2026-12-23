@@ -149,7 +149,7 @@ static constexpr int   STALL_JUMP       = 80;  // change between two load readin
 static constexpr float HOMING_BACK_MM   = 20;  // off the stop before touching it again
 static constexpr float HOMING_TOLERANCE_MM = 9.6f;  // both touches must agree this well
 static constexpr float HOMING_BRAKE_MM  = 14;  // way it takes to brake from homing speed
-static constexpr float HOMING_LIFT_MM   = 74;  // height at which it goes to the right stop
+static constexpr float HOMING_LIFT_MM   = 74;  // from the bottom stop to rank 2
 
 // ----------------------------------------------------------------------------
 // 7. BATTERY  (docs/BATTERY.md; the calculation is in BatteryMeter.h)

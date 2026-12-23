@@ -12,8 +12,10 @@
 #include "ChessBoard.h"
 #include "GameArchive.h"
 #include "MotionCore.h"
+#include "Lane.h"
 #include "Position.h"
 #include "Sound.h"
+#include "StartSign.h"
 #include <simon_clock.h>
 #include "Settings.h"
 #include "simon.h"
@@ -29,13 +31,14 @@ public:
     void startTask();
 
     // These return nullptr if all is well, else a short error code. Any task.
-    const char* newGame(const char* fen, const char* clock = nullptr);     // nullptr = normal start; no clock
+    const char* newGame(const char* fen, const char* clock = nullptr, bool tidy = true);     // nullptr = normal start; no clock. tidy: the motors set up the pieces
     const char* play(const char* move, bool physical);
     const char* engineSet(const char* name, int32_t v, bool dryRun);
     // The motors carry every piece to the other end, and Simon takes the other colour: one
     // plays the other side without turning the board. Again after an interruption: goes on.
     const char* changeSides();
     void sortFrom(const pieces::Position& now);        // the pieces stand like this; put them where the game has them
+    void sortLater() { signLeft_ = true; }             // pawns chose the radio, but not every piece was seen: look again after centring
     void pause();                                      // Stop: Simon waits until something happens
     void wake();                                       // settings changed: think again
 
@@ -99,10 +102,14 @@ private:
     std::atomic<bool>     paused_{false};
     pieces::Position      sortNow_, sortBefore_;
     int                   sortTries_ = 0;
+    bool                  signLeft_ = false;
+    bool                  sortOnlyIf_ = false;        // give up quietly if the pieces do not stand as expected
+    Lane                  lane_;                       // where the taken pieces are
     bool                  sortLooked_ = false;         // unseen pieces have been searched for
 
     void commit(const chess::Move& m, const char* by, bool physical);   // holds lock_
     void sortStep();
+    void sortSign();
     void repeatMove();
     void runClock(const MotionState& m);
     void keepClock();

@@ -150,11 +150,20 @@ A piece too far off the middle is not seen by its sensor. The game then waits, b
 moves by hand are only recognised while board and game agree. Centring now also pulls at squares
 where the game expects a piece; in emulation it brought back pieces 19 to 22 mm off.
 
-## Under suspicion: the sensor of e5
+## Pieces that are not seen at the start
 
-On 2026-12-23 the board saw only three of four pawns on d4, e4, d5 and e5, although a photo shows all four near the
-middle. Moves to d4, e4 and d5 had been recognised that day, to e5 none. Whether it is the sensor, its wiring or
-the magnet in that pawn is not known yet: a pawn that is seen elsewhere, put on e5, will tell.
+On 2026-12-23 the board saw only three of four pawns on d4, e4, d5 and e5 after switching on, and on another start h1 and h2 were
+missing. The sensors are fine: after centring all 32 pieces were seen, the four in the middle in 20 of 20 readings.
+There are two reasons for pieces that go missing:
+
+- A piece put down by hand can stand too far off for its sensor although it looks well placed.
+- **Homing dragged pieces along.** On the way to the right stop the carriage passed slowly under ranks 1 and 2, as in the
+  stock firmware, and the iron of the switched-off magnets pulled at the pieces there. A photo shows the rook of h1 in the
+  lane; at other starts h2, g1 and f1 were missing, always on the right. Centring brings them back. Now the
+  carriage takes the rank with the fewest pieces, in the starting position rank 4: under none instead of 12.
+
+So whatever is
+decided from the pieces at the start has to do without one of them, or wait until they are centred.
 
 ## Two board versions
 

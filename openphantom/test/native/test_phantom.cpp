@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Desktop tests for the Bluetooth protocol of the original app. Run: test/native/run.sh
 #include "PhantomLink.h"
+#include "Lane.h"
 #include "StartSign.h"
 #include <vector>
 using namespace phantom;
@@ -440,6 +441,24 @@ static void menu() {
     b.link.written(Char::SelectMode, "2"); b.ticks(2); CHECK(b.state() == "Board Playing"); b.put("e2", "e4"); CHECK(b.has("GAME 3 M 1 e2-e4"));
 }
 
+static void taken() {
+    bool b[10][10] = {}; Lane l;
+    b[9][3] = true; l.reset(b); l.look(b); CHECK(l.at(3, 9) == 0);             // a spare piece from the start: unknown
+    l.moved('p', b); l.look(b); b[5][9] = true; l.look(b); CHECK(l.at(9, 5) == 'p');          // by the magnet, after the move
+    b[4][9] = true; l.look(b); CHECK(l.at(9, 4) == 0); l.moved('Q', b); l.look(b); CHECK(l.at(9, 4) == 'Q' && l.at(9, 5) == 'p');   // by a hand, before it
+    l.moved(0, b); l.moved('n', b); l.look(b); l.moved(0, b); l.moved('r', b); b[0][2] = true; l.look(b); CHECK(l.at(2, 0) == 'r');  // the knight stands beside the board
+    l.moved('b', b); b[0][4] = b[0][5] = true; l.look(b); CHECK(!l.at(4, 0) && !l.at(5, 0));  // two at once: not known
+    b[5][9] = false; l.look(b); CHECK(l.at(9, 5) == 0 && l.at(9, 4) == 'Q');   // taken away
+    l.turn(); CHECK(l.at(0, 5) == 'Q');
+    pieces::Position p; l.addTo(p); CHECK(p.at[5][0] == 'Q');
+}
+
+static void places() {
+    int f, r;
+    CHECK(parsePlace("e4", f, r) && f == 5 && r == 4 && parsePlace("+3", f, r) && f == 9 && r == 3);
+    CHECK(parsePlace("C+", f, r) && f == 3 && r == 9 && parsePlace("f-", f, r) && f == 6 && r == 0);
+    for (const char* bad : { "", "e", "e9", "i1", "--", "+-", "++", "e44", "e0" }) CHECK(!parsePlace(bad, f, r));
+}
 static void signPawnsGoBack() {
     auto seen = [](const char* fen, bool b[10][10]) { Position p; p.fromFen(fen); for (int r = 0; r < 10; r++) for (int f = 0; f < 10; f++) b[r][f] = p.at[r][f] != 0; };
     bool b[10][10]; Position now;
@@ -467,7 +486,7 @@ static void changeSides() {
 }
 
 int main() {
-    formats(); aGame(); tidying(); nonsense(); signs(); lastWord(); screenMoves(); promotion(); show(); menu(); signPawnsGoBack(); changeSides(); handMoves(); wrongThings();
+    formats(); aGame(); tidying(); nonsense(); signs(); lastWord(); screenMoves(); promotion(); show(); menu(); taken(); places(); signPawnsGoBack(); changeSides(); handMoves(); wrongThings();
     printf("%d checks of the Bluetooth protocol, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }
