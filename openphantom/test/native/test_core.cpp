@@ -172,6 +172,10 @@ static void stallDetection() {
     CHECK(stopAfter({0, 30, 90, 160, 185, 172, 190, 150, 175, 140, 168, 124, 190}) == 0);     // moving freely
     CHECK(stopAfter({0, 30, 90, 160, 185, 172, 190, 150, 175, 44}) == 10);                    // at the first jump
     CHECK(stopAfter({0, 30, 90, 160, 185, 172, 90, 175}) == 7);                               // whatever the level
+    // In a move: the readings of a false alarm on the real board, and those of real stops
+    auto move = [](int before, int after) { StallDetector d(80, StallDetector::Rule::Move); d.add(before, 10); return d.add(after, 11); };
+    CHECK(!move(336, 436)); CHECK(!move(436, 336)); CHECK(!move(20, 160));
+    CHECK(move(104, 2)); CHECK(move(112, 2)); CHECK(move(122, 4)); CHECK(move(436, 40));
     StallDetector corner(80); corner.add(170, 10); corner.restart();
     CHECK(!corner.add(60, 10)); CHECK(!corner.add(130, 10)); CHECK(corner.add(20, 10));
     CHECK(stopAfter({0, 200, 10, 200, 10}, 0.5f) == 0);                                       // still starting

@@ -64,7 +64,8 @@ late.
 **Outside homing** the stock firmware does not react to a collision. With an
 obstacle in the way while centring at speed 3 it sent all its steps, about 7 mm
 against the obstacle, and went on with a wrong position. Ours watches the load in
-every move at speeds 1 to 3 and stops with `blocked`. In emulation it pushed for
+every move at speeds 1 to 3 and stops with `blocked`. There a jump counts only
+if the load falls to less than half, as the readings swing more at speed. In emulation it pushed for
 less than 1 mm. It starts watching afresh at each corner, where the load changes
 because the motors change speed.
 

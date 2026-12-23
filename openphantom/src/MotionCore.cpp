@@ -160,7 +160,7 @@ bool MotionCore::hitSomething(const long from[2]) {
 }
 
 // Runs what line_ has been given, to the end or into something.
-MotionCore::End MotionCore::run() {
+MotionCore::End MotionCore::run(StallDetector::Rule rule) {
     static const uint8_t STEP[2] = { MOTOR_A_STEP_PIN, MOTOR_B_STEP_PIN }, DIR[2] = { MOTOR_A_DIR_PIN, MOTOR_B_DIR_PIN };
     const bool invert[2] = { settings_.get(Set::InvertA) != 0, settings_.get(Set::InvertB) != 0 };
     long from[2] = { pos_[0], pos_[1] };              // of this leg
@@ -168,7 +168,7 @@ MotionCore::End MotionCore::run() {
     int leg = -1;
     float mm_s = 0;
     bool forward[2] = { true, true }, hit = false, late = false;
-    for (StallDetector& d : stall_) d = StallDetector(settings_.get(Set::StallJump));
+    for (StallDetector& d : stall_) d = StallDetector(settings_.get(Set::StallJump), rule);
     loadSeq_ = tmc_.load().seq;
     power();
     tmc_.startWatch();
@@ -223,7 +223,7 @@ bool MotionCore::travel(float tx, float ty, float mm_s, float gain) {
 MotionCore::End MotionCore::seek(float dx, float dy, float mm_s) {
     const linemover::Leg l = leg(dx, dy);
     line_.beginTravel(&l, 1, mm_s, GAIN_HOMING * mm_s);
-    return run();
+    return run(StallDetector::Rule::Homing);
 }
 
 // ---------------------------------------------------------------------------

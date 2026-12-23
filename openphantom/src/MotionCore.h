@@ -97,7 +97,7 @@ private:
     bool travel(float x, float y, float mm_s, float gain);           // homed only
     bool shift(float dx, float dy, float mm_s, float gain);
     End  seek(float dx, float dy, float mm_s);
-    End  run();                                // what line_ has been given
+    End  run(StallDetector::Rule rule = StallDetector::Rule::Move);                                // what line_ has been given
     linemover::Leg leg(float dx, float dy) const;
     bool hitSomething(const long from[2]);     // called all the time while moving
     void setTier(const DriveTier& t);

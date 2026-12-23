@@ -57,6 +57,13 @@ is not known. The firmware now slows down at corners to what worked, and reports
 load readings that made it stop (`hit`). With that, the same move at speed 3 arrived
 on b1 without a stop.
 
+**False alarm in a capture, d3xe4 at speed 3.** The black pawn was carried from e4 to
+the lane at rank 4, and the sensor there saw it. The white pawn's diagonal stopped
+half way, with nothing in the way: the load of motor B, then at 250 mm/s, went from
+336 to 436. The readings are higher and swing more at speed, while at the real stops
+they fell to 2-4. In moves the firmware now stops only if the load falls to less than
+half. Homing keeps the stock rule. Not yet tried on the board.
+
 ## Two board versions
 
 The stock 3.x firmware holds two pin assignments and picks one at start:
@@ -87,7 +94,7 @@ Address map, auxiliary channels and a preliminary schematic: [MULTIPLEXERS.md](M
 ## Open
 
 - What GPIO 4 switches on version 2.
-- Captures, castling, centring and speeds 4 and 5 have not been tried on the real
+- A complete capture, castling, centring and speeds 4 and 5 have not been tried on the real
   board.
 - How can homing avoid moving pieces?
 
