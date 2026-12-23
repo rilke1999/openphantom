@@ -319,7 +319,8 @@ public:
     bool synced() const { return synced_; }
 
     // After feed(): the pieces have just come to rest in a way that no legal move leads to.
-    // Told once. A piece in the hand, or half of a castling, is not wrong.
+    // Told once. A piece in the hand, or half of a castling, is not wrong. Neither is a board
+    // that differs by more than one move: somebody is setting it up.
     bool wrong() const { return wrong_; }
 
     bool feed(const Board& b, uint64_t occ, Move& out) {
@@ -348,7 +349,8 @@ public:
         // cannot take it: an illegal capture.
         const uint64_t taken = lifted_ & ~missing;
         const bool capture = !extra && !found && taken && missing && !(missing & (missing - 1));
-        wrong_ = found == 0 && ((extra && !onTheWay) || capture);
+        const bool one = !(extra & (extra - 1)) && __builtin_popcountll(missing) <= 2;
+        wrong_ = found == 0 && one && ((extra && !onTheWay) || capture);
         return found == 1;
     }
 

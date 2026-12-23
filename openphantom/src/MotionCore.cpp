@@ -374,12 +374,26 @@ bool MotionCore::carry(int ff, int fr, int tf, int tr, SpeedClass s, bool game, 
         n = path::plan(m.cell, ff, fr, tf, tr, p, path::MAX_POINTS);
         if (!n) return fail("no_path");
     }
-    const bool ok = haul(ff, fr, p, n, s, game);
+    bool ok = haul(ff, fr, p, n, s, game);
     setMagnet(0);
     if (ok) rest();
     if (!ok || blind) return ok;
     delay(80);
     Matrix after = scanBoard();
+    // It is still on its square: the magnet has not taken it along, because it stood beside the
+    // middle, put down by hand. Pull it to the middle and try once more. Only at speeds at
+    // which a collision is felt: there was none, so the carriage knows where it is.
+    if (after.cell[fr][ff] && !after.cell[tr][tf] && !SPEEDS[s].setup.spreadcycle && !SPEEDS[s].game.spreadcycle) {
+        publish("{\"type\":\"again\",\"why\":\"left_behind\"}");
+        setTier(SPEEDS[speed()].setup);
+        if (!(ff % 9 && fr % 9 ? pullTo(magnets::mm(ff), magnets::mm(fr), false) : pullAlongLane(ff, fr))) return false;
+        ok = haul(ff, fr, p, n, s, game);
+        setMagnet(0);
+        if (!ok) return false;
+        rest();
+        delay(80);
+        after = scanBoard();
+    }
     // It left its square and arrived too far off the middle to be seen: pull once at the
     // new square before giving up. The stock firmware centres such squares too.
     if (!after.cell[fr][ff] && !after.cell[tr][tf] && tf % 9 && tr % 9) {
@@ -588,14 +602,15 @@ bool MotionCore::pullTo(float px, float py, bool seen) {
         if (!ok) return false;
     }
 
-    // As stock: a little to the upper left, then back past the middle. The piece trails the
-    // magnet, so it stops short of 1.5 mm. Stock starts half a millimetre up and left.
+    // As stock: a little to the upper left, then back past the middle, because the piece trails
+    // the magnet. Stock goes 1.5 mm to the right and 0.5 mm down. On the real board the pieces
+    // then stood 1 mm to the left and 2.6 mm up, so we go on to 2.5 mm both ways.
     if (!travel(cx - 0.5f, cy + 0.5f, v.setup_mm_s, GAIN_SETUP)) return false;
     rest();
     setMagnet(m + 1);
     bool ok = shift(-10, 10, v.setup_mm_s, GAIN_SETUP);
     rest();
-    ok = ok && shift(12, -11, v.setup_mm_s, GAIN_SETUP);
+    ok = ok && shift(13, -13, v.setup_mm_s, GAIN_SETUP);
     rest();
     setMagnet(0);
     return ok;

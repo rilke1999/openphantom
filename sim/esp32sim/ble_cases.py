@@ -318,6 +318,13 @@ CASES["app"] = [
         command GAME 02 "M d2-d4 E"
         ?see GAME ~ ^\x0c$ in 15
         sleep 1"""),
+    ("last_word", "the third word of a move may be anything, not only E", r"""
+        game START W 2
+        write GAME 02 "M e2-e4 S"
+        see GAME ~ ^\x0c in 12
+        sleep 1
+        piece e4 P
+    """),
 ]
 
 CASES["errors"] = [

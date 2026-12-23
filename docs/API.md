@@ -14,6 +14,7 @@ Each claim carries its source:
 |---|---|---|
 | **[FW]** | Manufacturer source, [phantomchessboard/Firmware](https://github.com/phantomchessboard/Firmware), version 0.1.6 | Read directly in code; applies to 0.1.6 only |
 | **[HA]** | [luketadams/phantom-chess-ha](https://github.com/luketadams/phantom-chess-ha), which cites manufacturer protocol documents (0.3.0, 0.3.2) and a radio capture of the official app on 0.3.3 | Used on real 0.3.x hardware |
+| **[EMU]** | The original 3.x firmware in the emulator ([method](../sim/esp32sim/README.md)); all of it in [BLE-BEHAVIOUR.md](BLE-BEHAVIOUR.md) | Measured by us, not on a real board |
 | **[PY]** | [hopkira/phantom_chessboard](https://github.com/hopkira/phantom_chessboard), standalone Python driver | Used on real hardware; firmware version not stated |
 
 The 0.3.x protocol below is confirmed against the stock 3.x firmware — see [STOCK-FIRMWARE-FINDINGS.md](STOCK-FIRMWARE-FINDINGS.md).
@@ -85,7 +86,7 @@ Start position:
 |---|---|---|---|
 | `00` | Game start / set position | `<matrix>,W` or `<matrix>,B` | to board |
 | `01` | Game end, go to HOME | none | to board |
-| `02` | Move a piece | `M e7-e5 E`, capture `M f6xe4 E` | to board |
+| `02` | Move a piece | `M e7-e5 E`, capture `M f6xe4 E`. The third word may be anything, but must be there [EMU] | to board |
 | `03` | Human move | `M 1 e2-e4` or `M 1 d5xe4` | from board |
 | `03` | Verdict on that move | `1` accept, `2` reject | to board |
 | `05` | Take back | `count,FEN,side`; side `1` board next, `0` app next | to board |
@@ -97,7 +98,7 @@ Start position:
 | `0B` | Assistance flags | `C,E,S,W,A,G,SD,JC`, each `0`/`1` | to board |
 | `0C` | Mechanical move finished | | from board |
 | `0D` | Centre all pieces | none | to board |
-| `0E` | Resynchronise to a position | FEN | to board |
+| `0E` | Resynchronise to a position; [PY] and [HA] call it "reset detection", and the app has a menu item of that name | FEN | to board |
 
 Assistance flags: castling, en passant, snap to centre, auto-correct wrong move, advanced capture, strict play, slide detection, jump to centre. [HA] recommends `1,1,1,0,0,0,1,0`, because auto-correct fights with an external program.
 
@@ -125,6 +126,7 @@ Other STATE texts: `Setting Up`, `Managing Mismatch`, `Snapping Pieces`, `Calibr
 | `0A` side | [PY] calls `1`/`2` white/black; [HA] says board/app to move, citing the manufacturer | Same result from the start position. Use board/app for other positions |
 | `09` | [PY] sends it before captures as a "preamble"; [HA] documents it as a sound | Likely just plays a sound. Test captures without it |
 | `02` | [PY] uses it for every program move; [HA] resends the whole position with `00` | Try `02` first: it is far simpler |
+| `02`, with a number | A comment in [HA] says that the maker's document wants `M 1 e2-e4 E` | Wrong for 3.x: with a number the board does not move [EMU] |
 | `0E` | [PY] sends a full FEN and expects pieces to move; [HA] sends only the placement and says they do not | Keep hands clear on first use |
 | `0C` | [HA] found it unreliable on 0.3.3 | Also accept a new playing state as completion |
 

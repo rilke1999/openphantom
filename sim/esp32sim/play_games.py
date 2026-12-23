@@ -140,6 +140,7 @@ class Board:
         self.name, self.problems, self.notes = name, [], []
         self.file = os.path.join(a.out, name)
         self.pos, self.moves, self.simon = Pos(fen), 0, None        # simon: None or "white"/"black"
+        self.misses = False                                         # a magnet without a piece is part of the test
         self.turned = False                                         # White sits at the far end
         self.flag = False                                           # somebody's time is up
         self.ended = False                                          # said once: a finished game is not compared
@@ -260,7 +261,7 @@ class Board:
             begun = float(l[10:].split()[0]) if l.startswith("move from=") else t      # logged when it is over
             if begun < self.judged: continue
             if l.startswith(("warning", "reset", "stop")) or re.search(r" lost=[1-9]", l): self.wrong(f"timeline at {t} s: {l}")
-            if l.startswith("magnet on=") and not any(x[1].startswith("grab") for x in lines[i + 1:i + 2]):
+            if l.startswith("magnet on=") and not self.misses and not any(x[1].startswith("grab") for x in lines[i + 1:i + 2]):
                 self.wrong(f"timeline at {t} s: no piece where the magnet is: {l}")
             if l.startswith("drop"):
                 near = float(l.rsplit("=", 1)[1])
@@ -499,6 +500,26 @@ def turnstop(a):
         b.hand("fen " + "/".join("".join(c if c != "." else "1" for c in there[8 * r:8 * r + 8]) for r in range(7, -1, -1))[::-1]); b.tray = []
     carried(b, "goes on after Stop"); b.play(b.rnd.choice(b.pos.moves()))
 
+def beside(a):
+    """a piece put down so far beside the middle that the magnet leaves it behind: the board tries again"""
+    b = Board(a, "beside", options=",grab=9"); b.misses = True; yield b
+    b.setup("4k3/8/8/3p4/8/8/8/R3K2R w - - 0 1")
+    def push(sq, dx, dy): b.hand(sq, f"{sq}={b.pos.b[number(sq)]}/{dx}/{dy}"); b.off[number(sq)] = (dx, dy); b.pause(1.5)
+    push("a1", 9, 9); b.play("a1a4")
+    push("d5", -9, 8); b.play("e8d7"); b.play("a4d4"); b.play("d7d6"); b.play("d4d5")       # and one to be taken
+    n = open(b.file + ".log", errors="replace").read().count("left_behind")
+    b.note(f"tried once more: {n} times")
+    if n != 2: b.wrong(f"tried once more {n} times, expected 2")
+
+def afresh(a):
+    """in the middle of a game the person sets up the pieces: a new game begins"""
+    b = Board(a, "afresh"); yield b
+    b.play("e2e4"); b.play("e7e5", "hand"); b.play("g1f3"); b.events(); b.look(); b.lines.clear()
+    for x, y, p in ("f3", "g1", "N"), ("e5", "e7", "p"), ("e4", "e2", "P"): b.hand(x); b.pause(1.2); b.hand(f"{y}={p}"); b.pause(1.2)
+    # The first and the last piece on their way back still look like one wrong move
+    if sum(l == "sound hz=440" for _, l in b.lines) > 2: b.wrong("it beeps while the pieces are set up")
+    b.until(lambda: b.get("/game")["moves"] == 0, 6, "a new game"); b.anew(); b.matches(); b.check("a new game by itself"); b.play("d2d4", "hand")
+
 def king(a):
     """check: the king trembles on its square; mate: it shakes and leaves the board. Simon on and off"""
     b = Board(a, "king"); yield b
@@ -690,7 +711,7 @@ def obstacle(a):
     b.setup("4k3/8/8/8/R7/8/8/4K3 w - - 0 1"); blocked("with a piece", "a4h4", 40)
     b.play("e8e7"); b.play("h4a4")
 
-SCENARIOS = {f.__name__: f for f in (game, captures, castling, pawns, sides, turn, turnstop, sign, king, clock, stop, unhomed, quick, centre, obstacle)}
+SCENARIOS = {f.__name__: f for f in (game, captures, castling, pawns, sides, turn, turnstop, beside, afresh, sign, king, clock, stop, unhomed, quick, centre, obstacle)}
 
 
 def run(a, key):

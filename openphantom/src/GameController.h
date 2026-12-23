@@ -89,6 +89,7 @@ private:
     uint64_t      before_ = 0;                         // pieces before it
     bool          mayRepeat_ = false, repeat_ = false, checkPlay_ = false;
     uint32_t      nextId_ = 0x40000000;                // of our commands; those of the API count from 1
+    int           setUp_ = 0;                          // how long the pieces have stood as at the start
     uint64_t      seen_ = 0;                           // what the sensors saw last
 
     // Sorting: one piece at a time from sortNow_ to the position of the game

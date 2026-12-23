@@ -103,8 +103,10 @@ every move. The other four points all come from our own way around other pieces.
 Centring one piece at speed 4 takes 1.51 s in the stock firmware and 1.50 s in ours.
 
 **Centring after homing** goes over every piece in both, also those in the outer lane, and
-takes about a minute. Both pull twice, from two sides, and leave every piece 1.5 mm to the right of
-the middle and 0.5 mm below it, no matter how it stood before (tried up to 18 mm off). Pieces in
+takes about a minute. Both pull twice, from two sides, and leave every piece in the same place, no matter how it stood before (tried up to
+18 mm off): the stock firmware 1.5 mm to the right of the middle and 0.5 mm below it, ours 2.5 mm both ways. Those
+are the places of the magnet; in emulation a piece sits exactly above it. On the real board pieces trail it:
+with the stock distances they stood 1 mm to the left of the middle and 2.6 mm above it. Pieces in
 the lane are pulled only along it. If a piece is missing on its square, ours also searches around
 the square; the stock firmware pulls once and goes on.
 

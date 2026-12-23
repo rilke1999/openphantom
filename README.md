@@ -27,6 +27,7 @@ No app, no account, no cloud. MIT licence.
 
 - **Against Simon**, the chess engine on the board itself. Move your pieces by hand or on the web
   page; the motors move his. Choose his strength, your colour and a chess clock under "New game".
+- **A new game** starts by itself when you put all pieces back in the starting position.
 - **Change sides** without turning the board: the motors carry every piece to the other end.
 - **The king** trembles in check. Mated, he shakes and leaves the board.
 - **Beeps** for a move that is not legal, and when the time is up.
@@ -43,12 +44,12 @@ take the pawns home afterwards.
 |---|---|
 | Homing, moves, captures, castling by the board's motors | works on one real board, each tried a few times |
 | Homes by itself at start | works on the real board, tried once |
-| Pulls every piece to the middle of its square after homing | works on the real board, tried once: 28 of 32 pieces seen before, all 32 after, about 1 mm off the middle |
+| Pulls every piece to the middle of its square after homing | works on the real board, tried once: 28 of 32 pieces seen before, all 32 after, up to 3 mm off the middle; a correction is not tried yet |
 | **Simon**, a chess engine on the board | plays on the real board; no complete game yet. Complete games in emulation |
 | Chess clock, beeps, king in check and mated, change of sides by the motors, games as PGN | tested in emulation only |
 | Choosing the mode with pawns on the middle squares | tested in emulation only |
 | Web page and [REST API](docs/REST.md) over WiFi | works on the real board |
-| [Bluetooth mode](docs/BLUETOOTH.md) for the original Phantom app | tested in emulation only, not with the app yet |
+| [Bluetooth mode](docs/BLUETOOTH.md) for the original Phantom app | the app connects and shows your moves; its own moves were not played yet, a correction waits for its test |
 | WiFi setup from the phone, reset without a cable | works, see [REST.md](docs/REST.md#wifi-and-reset) |
 
 > **The board moves by itself**: it homes about 7 seconds after it is switched on, then pulls

@@ -114,6 +114,8 @@ What is notified, in this order. Position already on the board, so nothing had t
 
 - **`03 2`, reject**: STATE `Managing Mismatch`, STATE `P e4-e2`, the magnet takes the piece back (2 s), STATE
   `Snapping Pieces`, GAME `08 CLEAN: Match.,,`, STATE `Board Playing`. No `06`, no `0C`. The hand can move again.
+- **The verdict is exactly `1`.** `1` with a space, `M 1`, the move itself or a byte `01` are not taken as a yes, and the
+  board goes on waiting. An app's move that came first is played after the `1`.
 - **A verdict that comes when nothing was asked is kept** and used for the next hand move. After an early `03 1` the
   board sends `03 M 1 e2-e4` and STATE `BLE Playing` in the same moment; after an early `03 2` it sends the move and
   takes the piece back at once. If several came early, the last one counts.
@@ -177,7 +179,10 @@ When the sensors do not fit and the board cannot repair it (or auto-correct, the
 | `02` with | Effect |
 |---|---|
 | a move from an empty square; `hello` | no motion. GAME `0C`, STATE `Board Playing` at once, without `08`: as if it had been played |
-| `M e2-e4` without ` E` | the same: **not played**. The ` E` is needed |
+| `M e2-e4`, also with only a space after it | the same: **not played**. A third word is needed |
+| `M e2-e4 E`, `e`, `S`, `P`, `1`, `Engine`, `E extra` | played. **The third word may be anything** |
+| `M 1 e2-e4 E` (also `0`, `12`, `M1`), `M P e2-e4 E`, `M Pe2-e4 E`, two spaces between the words | not played. The number belongs only to the board's own message `03` |
+| `e2-e4 E` without `M`; `M e2xe4 E` onto an empty square | not played |
 | nothing after the opcode | nothing at all; still `BLE Playing` |
 | `M b1-b9 E` | the piece is carried to the lane; ends like a normal move |
 

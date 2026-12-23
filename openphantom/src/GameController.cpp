@@ -256,16 +256,28 @@ void GameController::watchBoard() {
     const MotionState now = core_.state();
     uint64_t occ = 0;
     for (int s = 0; s < 64; s++) if (m.cell[chess::rankOf(s) + 1][chess::fileOf(s) + 1]) occ |= 1ULL << s;
-    Lock l(lock_);
-    seen_ = occ;
-    if (now.busy || now.queued || sort_ == Sort::Runs) return;
-    if (checkPlay_ && now.lastCmdId == lastPlay_.id) {  // our move is over
-        checkPlay_ = false;
-        if (!now.error) { mayRepeat_ = false; detector_.trust(); }
+    const char* clock = nullptr;
+    {
+        Lock l(lock_);
+        seen_ = occ;
+        if (now.busy || now.queued || sort_ == Sort::Runs) { setUp_ = 0; return; }
+        if (checkPlay_ && now.lastCmdId == lastPlay_.id) {  // our move is over
+            checkPlay_ = false;
+            if (!now.error) { mayRepeat_ = false; detector_.trust(); }
+        }
+        if (result_ == chess::Result::Ongoing) {
+            Move mv;
+            if (detector_.feed(board_, occ, mv)) commit(mv, "hand", false);
+            else if (detector_.wrong()) { sound_.play(Sound::WrongMove); core_.publish("{\"type\":\"game\",\"event\":\"wrong_move\"}"); }
+        }
+        // All pieces are back where a game starts, for 3 s, and this game is somewhere else
+        constexpr uint64_t START = 0xFFFF00000000FFFFULL;
+        setUp_ = occ == START && board_.occupancy() != START ? setUp_ + 1 : 0;
+        if (setUp_ < 60) return;
+        setUp_ = 0;
+        if (timing_) clock = timing_->name;
     }
-    Move mv;
-    if (result_ == chess::Result::Ongoing && detector_.feed(board_, occ, mv)) commit(mv, "hand", false);
-    if (detector_.wrong()) { sound_.play(Sound::WrongMove); core_.publish("{\"type\":\"game\",\"event\":\"wrong_move\"}"); }
+    newGame(nullptr, clock);
 }
 
 // Good enough for Simon to go on: no piece where none should be, the last move has arrived,

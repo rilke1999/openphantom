@@ -108,6 +108,8 @@ memory and whether the router answers.
 ## Game and engine
 
 - `GET /game`: fen, turn, check, result, last move, `board_matches`.
+- A new game begins by itself, with the same clock, when all pieces have stood in the starting
+  position for 3 seconds.
 - `POST /game/new` `{fen?, clock?}`: `clock` is a name from `clocks` in `GET /engine`, such as
   `"blitz-5"`; without it there is no clock.
 - **Chess clock.** `GET /game` then has `clock: {name, title, white_ms, black_ms, running}`. It
@@ -169,6 +171,6 @@ curl -OJ http://openphantom.local/api/v1/games/all.pgn
 ## Events
 
 WebSocket `/api/v1/events`, one JSON object per message: `board`, `motion`,
-`clock` (it has begun to run, or stands still), `home`, `seek` and `home_check` (steps of homing), `hit` (the load readings that
+`again` (a piece was left behind, the board centres it and tries once more), `clock` (it has begun to run, or stands still), `home`, `seek` and `home_check` (steps of homing), `hit` (the load readings that
 stopped a movement, also at every end stop), `game`, `engine`, `error` in
 `type`.

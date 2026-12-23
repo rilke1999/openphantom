@@ -20,7 +20,7 @@ static const SettingDef DEFS[] = {
     { "engine_side",   "Engine colour (0 white, 1 black)",    "engine", 0,   1,     1 },
     { "engine_ms",     "Engine time per move (ms)",           "engine", 50,  600000, 5000 },
     { "radio",         "Radio (0 WiFi, 1 Bluetooth for the original app)", "radio", 0, 1, 0 },
-    { "radio_log",     "Copy Bluetooth messages to the USB console",       "radio", 0, 1, 0 },
+    { "radio_log",     "Copy Bluetooth messages to the USB console",       "radio", 0, 1, 1 },
 };
 static constexpr uint32_t EXTRAS = 1u << 31;
 static_assert((int)Set::Count < 31, "one bit each in changed_");

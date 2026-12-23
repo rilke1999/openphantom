@@ -287,7 +287,7 @@ static void nonsense() {
             b.ticks((int)rnd(8));
             if (b.w.doneId != b.pending && rnd(2)) b.done(rnd(5) != 0);
         }
-        b.finish(); b.show(start);
+        b.finish(); b.show(start); b.ticks(1);                       // the link has to see that the pieces stand differently now
         b.game(END); b.finish(); b.game(RESYNC, START_FEN); b.show(start);
         for (int r = 0; r < 10; r++) for (int f = 0; f < 10; f++) if (!(r % 9 && f % 9)) b.w.seen[r][f] = false;
         b.ticks(3);
@@ -311,6 +311,19 @@ static void signs() {
     CHECK(sign("8/8/8/8/3P4/8/8/8") == none && sign("8/8/8/3PP3/3P4/8/8/8") == none);
     for (const char* game : { "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR", "rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR",
                               "rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR", "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R" }) CHECK(sign(game) == none);
+}
+
+// The third word of an app's move may be anything, but it has to be there (as in the original)
+static void lastWord() {
+    for (const char* t : { "\2M e2-e4 E", "\2M e2-e4 e", "\2M e2-e4 S", "\2M e2-e4 1", "\2M e2-e4 Engine more", "\2M e2-e4", "\2M e2-e4 ", "\2e2-e4 E", "\2M 1 e2-e4 E", "\2M", "\2" }) {
+        Bench l; l.w.homed = true; l.show(l.link.position()); l.ticks(); l.finish();
+        l.link.written(Char::Game, std::string(1, '\0') + l.link.position().matrix() + ",W"); l.ticks(40); l.finish(); l.ticks(40);
+        l.link.written(Char::Game, "\n2"); l.ticks(5); l.did.clear();
+        l.link.written(Char::Game, t); l.ticks(5);
+        const bool plays = strstr(t, "M e2-e4 ") && t[9];
+        CHECK((l.did.find("play") != std::string::npos) == plays);
+        if ((l.did.find("play") != std::string::npos) != plays) printf("  %s: %s, state %s\n", t + 1, l.did.c_str(), l.state().c_str());
+    }
 }
 
 static void signPawnsGoBack() {
@@ -338,7 +351,7 @@ static void changeSides() {
 }
 
 int main() {
-    formats(); aGame(); tidying(); nonsense(); signs(); signPawnsGoBack(); changeSides(); handMoves(); wrongThings();
+    formats(); aGame(); tidying(); nonsense(); signs(); lastWord(); signPawnsGoBack(); changeSides(); handMoves(); wrongThings();
     printf("%d checks of the Bluetooth protocol, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

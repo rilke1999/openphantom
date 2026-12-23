@@ -123,6 +123,8 @@ static void wrongMoves() {
     CHECK(beeps(d, b, o & ~bit("e2")) == 0 && beeps(d, b, o) == 0);   // and back
     CHECK(beeps(d, b, (o & ~bit("e7")) | bit("e5")) == 1);            // the other side's piece
     CHECK(beeps(d, b, o) == 0 && beeps(d, b, (o & ~bit("e2")) | bit("e4")) == 0);
+    CHECK(beeps(d, b, (o & ~bit("d2") & ~bit("d7")) | bit("d5") | bit("d3")) == 0);     // more than one move: being set up
+    beeps(d, b, o);
     // Castling, king first; without the right to castle it is wrong
     CHECK(b.setFen("4k3/8/8/8/8/8/8/4K2R w K - 0 1")); uint64_t c = b.occupancy(); d.reset(); beeps(d, b, c);
     CHECK(beeps(d, b, (c & ~bit("e1")) | bit("g1")) == 0);

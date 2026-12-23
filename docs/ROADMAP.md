@@ -12,7 +12,7 @@ have been **measured on a real board**, not when the code is written.
 | Simon plays, 4 moves in a row with motors | No complete game yet |
 | WiFi, web page, REST API | Free memory once fell to 9 KB during a game |
 | Recognising moves made by hand | Stops working when a piece stands too far off the middle |
-| Homing by itself at start, then centring: tried once, all 32 pieces about 1 mm off the middle | |
+| Homing by itself at start, then centring: tried once, all 32 pieces seen | Centring left the pieces up to 3 mm off; the correction is only tested in emulation |
 | | Bluetooth mode for the original app: built, only tested in emulation |
 | | Mainboard version 1: never tried |
 

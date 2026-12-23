@@ -137,6 +137,11 @@ recorded, but the likely cause is our stop rule: the load falls with the speed, 
 than half counted as a collision, also while braking. Now it may fall as much as the speed
 does, and `last_hit` in `/status` keeps the readings of the last stop.
 
+In the first game with the new version (2026-12-23) the motors made four answers. The fifth, f8xc5,
+ended with "not_verified", very likely because the queen on c5, put down by hand, was left behind by the magnet.
+After homing and centring the board made the move again by itself, and it worked. Since then
+it centres such a piece and tries once more at once; that is tested in emulation only.
+
 A piece too far off the middle is not seen by its sensor. The game then waits, because
 moves by hand are only recognised while board and game agree. Centring now also pulls at squares
 where the game expects a piece; in emulation it brought back pieces 19 to 22 mm off.
@@ -172,9 +177,9 @@ Address map, auxiliary channels and a preliminary schematic: [MULTIPLEXERS.md](M
 
 - What GPIO 4 switches on version 2.
 - Centring ran once on the real board (2026-12-23), by itself after homing: the sensors saw 28 of 32
-  pieces before and all 32 afterwards. No false stop. Measured from a photo taken from above, on
-  the bases of the pieces and to about 1 mm: White and Black both stand 1.3 mm off the middle, in the same
-  direction, towards Black. The eye is misled: from above the tall pieces seem to lean outwards.
+  pieces before and all 32 afterwards. No false stop. Measured from two photos, on the bases of the pieces: they
+  stood 1.3 to 2.6 mm off the middle towards Black, White by the sharper photo 2.6 mm, and about 1 mm to the left.
+  That is where the last pull comes from: the pieces trail the magnet by about 4 mm. We now pull further.
 - Corners at speeds 4 and 5 have not been tried on the real board.
 - How can homing avoid moving pieces?
 

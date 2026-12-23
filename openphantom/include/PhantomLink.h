@@ -424,7 +424,10 @@ private:
         for (size_t i = 1; i < moves_; i++) move_[i - 1] = move_[i];
         moves_--;
         Step s;
-        const bool complete = t.size() > 2 && t.find(" E") != std::string::npos;
+        // "M e7-e5 E": three words. The original takes any third word, not only E, but without
+        // one it does not play the move.
+        const size_t a = t.find_first_not_of(' ', 1), b = t.find(' ', a), c = t.find_first_not_of(' ', b);
+        const bool complete = t.compare(0, 2, "M ") == 0 && b != std::string::npos && c != std::string::npos;
         if (!complete || !parseStep(t.c_str(), pos_, s) || !pos_.at[s.fr][s.ff]) {     // counts as played, as in the original
             send(DONE); turn(true); return;
         }

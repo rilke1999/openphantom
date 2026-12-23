@@ -49,7 +49,7 @@ sim/esp32sim/timeline.py /tmp/ours.tl
 
 Options of the board, joined with commas: `rev=1`, `fen=PLACEMENT`, `at=X/Y` (where
 the carriage starts, mm), `wall=MM@SECONDS` (an obstacle in the way to the right from
-that time on), `see=MM` (range of the sensors), `off=e2/DX/DY` (a piece beside the middle of its square, may be repeated),
+that time on), `see=MM` (range of the sensors), `grab=MM` (from how far a magnet takes a piece), `off=e2/DX/DY` (a piece beside the middle of its square, may be repeated),
 `mute=SECONDS` (the drivers do not answer from then on), `log=FILE`,
 `hands=FILE` (moves by hand, below).
 
@@ -72,7 +72,7 @@ itself and compares game, rules and the real pieces after every move: position, 
 from the middle, clearance, collisions, driver warnings. `--list` names the scenarios:
 a complete game, castling, en passant, promotion, a full tray, changing sides, a new game,
 carrying all pieces to the other end, pawns that choose the mode, the king in check and mated, the chess
-clock with its beeps, Stop, badly placed pieces, an obstacle. All of them take about 15 minutes.
+clock with its beeps, Stop, badly placed pieces, a piece the magnet leaves behind, an obstacle. All of them take about 15 minutes.
 
 ```sh
 cd openphantom && PLATFORMIO_BUILD_DIR=/tmp/motion PLATFORMIO_BUILD_FLAGS="-DOPENPHANTOM_SAFE_MODE=0" pio run && cd ..
