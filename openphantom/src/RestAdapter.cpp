@@ -89,7 +89,7 @@ void RestAdapter::begin() {
         if (!speedOf(b["speed"], c.speed)) { replyError(r, 400, "bad_speed"); return; }
         submit(r, c);
     });
-    post("/api/v1/magnet",    [this](AsyncWebServerRequest* r, JsonObjectConst b) { Command c{}; c.type = CmdType::Magnet; c.magnetOn = b["on"] | false; submit(r, c); });
+    post("/api/v1/magnet",    [this](AsyncWebServerRequest* r, JsonObjectConst b) { Command c{}; c.type = CmdType::Magnet; c.magnet = (b["on"] | false) ? constrain(b["magnet"] | 1, 1, 4) : 0; submit(r, c); });
     post("/api/v1/speed",     [this](AsyncWebServerRequest* r, JsonObjectConst b) {
         Command c{}; c.type = CmdType::SetSpeed;
         if (!speedOf(b["class"], c.speed)) { replyError(r, 400, "bad_speed"); return; }

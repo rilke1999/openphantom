@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Desktop tests for the parts that need no hardware. Run: test/native/run.sh
+#include "BoardPins.h"
 #include "ChessBoard.h"
 #include "PathPlanner.h"
 #include "simon.h"
@@ -156,7 +157,18 @@ static void engine() {
     CHECK(simon_set("level", 21) < 0 && simon_set("level", 3) == 0);
 }
 
+// The board version decides which pins may be driven, so doubt must give 0.
+static void boardVersions() {
+    CHECK(boardVersion(1900, 1920) == 2);
+    CHECK(boardVersion(4095, 4095) == 1);
+    CHECK(boardVersion(0, 3) == 1);
+    CHECK(boardVersion(1748, 1748) == 0);      // just outside version 2
+    CHECK(boardVersion(2101, 2110) == 0);
+    CHECK(boardVersion(1800, 2000) == 0);      // not steady
+}
+
 int main() {
+    boardVersions();
     rules(); detector(); planner(); engine();
     printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

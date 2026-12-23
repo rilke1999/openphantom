@@ -7,7 +7,10 @@
 - `test/rest_smoke.py`: the REST API of a running firmware. Works against
   `sim/esp32sim/run-openphantom.sh`, which boots the real binary in emulation.
 
-Neither covers motors, StallGuard or the sensor wiring; those need the board.
+- `sim/esp32sim/`: both firmwares on an emulated board with drivers, carriage,
+  magnets, pieces and sensors, see [MOTION-COMPARISON.md](../../docs/MOTION-COMPARISON.md).
+
+Real forces, friction and the power supply still need the board.
 
 
 Fast, board-free tests that run OpenPhantom's own logic against a simulated board

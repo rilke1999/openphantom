@@ -40,6 +40,10 @@ public:
     // Read the full grid once (blocking; a scan is well under a millisecond).
     Matrix scan();
 
+    // Every select address with the four data lines, unmapped. For working out
+    // the wiring during bring-up.
+    void printRaw();
+
     // Compare two matrices; fills `out` (up to `max`) and returns the count.
     static int diff(const Matrix& a, const Matrix& b, CellChange* out, int max);
 

@@ -56,14 +56,14 @@ ESP32-WROOM (classic, 4 MB flash, WiFi+BT in silicon; firmware is BLE-only today
 |---|---|---|
 | Motor X (M0) STEP / DIR | 33 / 32 | TMC2209, AccelStepper DRIVER mode |
 | Motor Y (M1) STEP / DIR | 5 / 17 | TMC2209 |
-| Motor enable (shared) | 18 | active-LOW |
+| Held high at start | 4 (version 2) or 18 (version 1) | see [HARDWARE-FINDINGS.md](HARDWARE-FINDINGS.md); driving the wrong one shorts a sensor output |
 | TMC UART bus | `Serial1` | both drivers; addresses `0b00` (M0) and `0b11` (M1) |
-| Electromagnet | 19, 22, 21, 23 | active-LOW (HIGH=off); PWM-capable via LEDC |
+| Electromagnets 1 to 4 | 19, 22, 21, 23 | active-LOW, four separate magnets, only one on at a time; see [HARDWARE-FINDINGS.md](HARDWARE-FINDINGS.md) |
 | Buzzer | 25 | LEDC channel |
 | Sensor mux — 8-bit select | 12, 14, 16 | row/column select |
 | Sensor mux — 16-bit select | 2, 15, 13 | |
-| Sensor mux — data in | 35, 34, 39, 36 | input-only pins (ADC2/GPI) |
-| Battery sense mux | 16, 2, 15 | shared select lines |
+| Sensor mux — data in | 35, 34, 39 and 18 (version 2) or 36 (version 1) | |
+| Battery sense mux | select 16, 2, 15; output 36 (version 2) or 4 (version 1) | shared select lines |
 | USB-C data | via CH340 → UART0 (1/3) | serial console + esptool flashing |
 | Power in | barrel jack | separate from USB-C |
 

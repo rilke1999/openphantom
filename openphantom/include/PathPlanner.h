@@ -14,6 +14,7 @@
 //  Plain C++ without Arduino, so test/native runs it on a desktop.
 // ============================================================================
 #pragma once
+#include "Magnets.h"
 #include <math.h>
 #include <stdint.h>
 
@@ -54,7 +55,7 @@ inline int plan(const bool occ[N][N], int ff, int fr, int tf, int tr, Point* out
         const int x = u % G, y = u / G;
         for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
             const int nx = x + dx, ny = y + dy;
-            if ((!dx && !dy) || nx < 0 || ny < 0 || nx >= G || ny >= G) continue;
+            if ((!dx && !dy) || nx < 0 || ny < 0 || nx >= G || ny >= G || !magnets::reachable(nx / 2.0f, ny / 2.0f)) continue;
             float near = 9;
             for (int r = y / 2 - 1; r <= y / 2 + 2; r++) for (int f = x / 2 - 1; f <= x / 2 + 2; f++) {
                 if (!in(r) || !in(f) || !occ[r][f] || (r == fr && f == ff)) continue;

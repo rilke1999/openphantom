@@ -23,6 +23,7 @@ bool ConfigPortal::begin() {
 bool ConfigPortal::connectSTA(uint32_t timeoutMs) {
     WiFi.mode(WIFI_STA);
     WiFi.begin(ssid_.c_str(), pass_.c_str());
+    WiFi.setTxPower(WIFI_POWER_11dBm);
     uint32_t t0 = millis();
     while (WiFi.status() != WL_CONNECTED && millis() - t0 < timeoutMs) delay(200);
     return WiFi.status() == WL_CONNECTED;
@@ -32,6 +33,7 @@ void ConfigPortal::startAP() {
     // Open the setup AP; the web UI lets the user enter real credentials.
     WiFi.mode(WIFI_AP);
     WiFi.softAP("OpenPhantom-setup");
+    WiFi.setTxPower(WIFI_POWER_11dBm);     // enough for a room, spares the supply
     // (A captive-portal DNS redirect can be added here if desired.)
 }
 

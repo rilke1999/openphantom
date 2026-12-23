@@ -1,0 +1,567 @@
+diff --git a/esp32/src/board/mod.rs b/esp32/src/board/mod.rs
+index 11c12b0..27c867b 100644
+--- a/esp32/src/board/mod.rs
++++ b/esp32/src/board/mod.rs
+@@ -4,6 +4,7 @@
+ //! - `UlanziTc001` — the Ulanzi TC001 pixel clock: a 32×8 WS2812 matrix on RMT, three buttons
+ //! - `Wroom32` — the bare Espressif ESP32-WROOM-32 module (`wroom32`, `esp32-wroom-32`, ESP32-D0WDQ6, 4 MB flash, no PSRAM)
+ //! - `RosDriver` — Waveshare's ROS Driver for Robots (UGV Rover): motors, encoders, OLED, INA219, pan-tilt servos
++//! - `Phantom` — the Phantom chessboard: two TMC2209 drivers, a magnet carriage, 96 square sensors
+ //! - `NoBoard` — a bare module (`none`, `bare`, `esp32dev`): nothing on the pins, console only
+ //! - `esp32dev-loopback` — the SPI loopback fixture in `crate::spi`
+ pub mod tdisplay;
+@@ -12,12 +13,14 @@ pub mod ulanzi;
+ pub mod cyd;
+ pub mod ros_driver;
+ pub mod rover_sim;
++pub mod phantom;
+ 
+ pub use tdisplay::*;
+ 
+ /// The physics simulation's address in `waveshare-ros-driver,sim=HOST:PORT`: `None` for a board
+ /// name without options, or what is wrong with them.
+ pub fn sim_addr(name: &str) -> Result<Option<&str>, String> {
++    if name.starts_with("phantom") { return Ok(None); }
+     let Some((base, opts)) = name.split_once(',') else { return Ok(None) };
+     if !matches!(base, "waveshare-ros-driver" | "ros-driver" | "ugv-rover") { return Err(format!("'{base}' takes no options; only waveshare-ros-driver takes sim=HOST:PORT")); }
+     let Some(addr) = opts.strip_prefix("sim=") else { return Err(format!("unknown option '{opts}'; waveshare-ros-driver takes sim=HOST:PORT")) };
+@@ -37,6 +40,10 @@ impl esp_soc::BoardModel for Wroom32 {
+ 
+ pub fn make_board(name: &str) -> Option<esp_soc::Board> {
+     // `waveshare-ros-driver,sim=HOST:PORT`: the rover board linked to a physics simulation
++    // `phantom[,rev=1|2][,fen=PLACEMENT][,log=FILE]`: the chessboard, with a timeline of what its motors and magnets do
++    if let Some(options) = name.strip_prefix("phantom") {
++        return phantom::Phantom::with_options(options).map_err(|e| eprintln!("--board {name}: {e}")).ok().map(|b| Box::new(b) as esp_soc::Board);
++    }
+     if let Some(addr) = sim_addr(name).ok()? {
+         #[cfg(not(target_arch = "wasm32"))]
+         return Some(Box::new(ros_driver::RosDriver::with_sim(addr)));
+diff --git a/esp32/src/board/phantom.rs b/esp32/src/board/phantom.rs
+new file mode 100644
+index 0000000..18ba204
+--- /dev/null
++++ b/esp32/src/board/phantom.rs
+@@ -0,0 +1,523 @@
++//! The Phantom chessboard's mainboard (ESP32-D0WDQ6): a magnet carriage under the board on a
++//! CoreXY belt drive, which moves the pieces, and a magnetic sensor under every square.
++//!
++//! - Two TMC2209 stepper drivers: STEP/DIR on GPIO 33/32 and 5/17, and one UART line for both
++//!   (TX 27, RX 26, addresses 0 and 3). Registers, CRC and reply format follow the TMC2209
++//!   datasheet rev 1.09, sections 4 and 5.
++//! - Four electromagnets on GPIO 19, 22, 21 and 23, active low, at fixed offsets on the carriage.
++//!   The stock firmware drives them with PWM (LEDC), so the strength is the share of low time.
++//! - 96 square sensors, low = magnet above, behind multiplexers (selects 12/14/16 and 2/15/13)
++//!   on GPIO 35, 34, 39 and `Pins::data4`. A switched-on electromagnet triggers them as a piece does.
++//! - A third multiplexer (selects 16/2/15) on `Pins::aux`: channel 0 is high with mains power. Its
++//!   analog channels are not modelled; an ADC input on that pin puts one level on all of them.
++//!
++//! The stock firmware knows two pin assignments and tells them apart by the ADC count on GPIO 36
++//! with address 6 selected: 1750 to 2100 means version 2. `rev=1` or `rev=2` (default) picks one.
++//!
++//! The mechanics are a model, not a physics claim. A step is made or, against an end stop, lost.
++//! SG_RESULT is a constant with a small ripple at speed, falls towards 0 at low speed, and is near
++//! 0 against a stop. A magnet takes the nearest piece within `GRAB_MM`, which then follows exactly.
++//! Geometry and StallGuard level were measured on one real board; the radii are assumptions.
++//!
++//! `--board phantom[,rev=1|2][,fen=PLACEMENT][,log=FILE]`: `fen` sets the pieces, `log` writes a timeline: `seconds kind key=value ...`.
++use esp_soc::board::{BoardEdge, BoardModel};
++use esp_soc::uart::{UartInput, UartRoute};
++use std::collections::VecDeque;
++use std::io::Write;
++
++const CPU_HZ: u64 = crate::periph::CPU_HZ;
++const STEP: [u8; 2] = [33, 5];
++const DIR: [u8; 2] = [32, 17];
++const TX: u8 = 27;
++const RX: u8 = 26;
++const ADDRESS: [u8; 2] = [0, 3];
++const MAGNET: [u8; 4] = [19, 22, 21, 23];
++const SELECT: [[u8; 3]; 3] = [[12, 14, 16], [2, 15, 13], [16, 2, 15]];
++/// The three pins that differ between the two versions of the mainboard. The stock firmware drives
++/// `power` high at start-up; the other two are multiplexer outputs, so inputs of the ESP32.
++#[derive(Clone, Copy, Debug)]
++struct Pins { data4: u8, aux: u8, power: u8 }
++const REV1: Pins = Pins { data4: 36, aux: 4, power: 18 };
++const REV2: Pins = Pins { data4: 18, aux: 36, power: 4 };
++/// Magnet position = carriage position - offset, in mm.
++const OFFSET: [[f64; 2]; 4] = [[20.58, 0.0], [10.54, -39.96], [-25.42, 0.0], [10.54, 39.96]];
++/// Sensor of a square, [rank][file]: data line 1..4, then the 2/15/13 and the 12/14/16 address.
++const WIRING: [[u16; 10]; 10] = [
++    [164, 166, 167, 165, 162, 161, 160, 163, 100, 140],
++    [114, 116, 117, 115, 112, 111, 110, 113, 130, 170],
++    [154, 156, 157, 155, 152, 151, 150, 153, 120, 260],
++    [204, 206, 207, 205, 202, 201, 200, 203, 240, 250],
++    [214, 216, 217, 215, 212, 211, 210, 213, 230, 220],
++    [334, 336, 337, 335, 332, 331, 330, 333, 300, 350],
++    [344, 346, 347, 345, 342, 341, 340, 343, 360, 310],
++    [324, 326, 327, 325, 322, 321, 320, 323, 430, 400],
++    [414, 416, 417, 415, 412, 411, 410, 413, 470, 450],
++    [464, 466, 467, 465, 462, 461, 460, 463, 440, 420],
++];
++/// Step units (1/256 full step) per mm: 160 steps/mm at 32 microsteps.
++const UNITS_PER_MM: f64 = 1280.0;
++/// End stops of the carriage from the board's centre: left, right, bottom, top.
++const STOPS_MM: [f64; 4] = [-210.0, 208.5, -198.5, 199.0];
++const START_MM: [f64; 2] = [-60.0, -40.0];
++const GRAB_MM: f64 = 20.0;
++/// Below this share of on time a magnet does not hold a piece. An assumption.
++const HOLD_PERCENT: u8 = 10;
++const PIECE_SENSOR_MM: f64 = 17.0;
++const MAGNET_SENSOR_MM: f64 = 15.0;
++const SG_FREE: f64 = 170.0;
++/// Full steps per second from which SG_RESULT has its free-running value.
++const SG_FULL_SPEED: f64 = 150.0;
++/// A pause this long ends a logged movement.
++const PAUSE: u64 = CPU_HZ / 50;
++/// Time over which a logged movement's speed is averaged.
++const WINDOW: u64 = CPU_HZ / 100;
++
++fn mm(square: usize) -> f64 { (square as f64 - 4.5) * 50.0 }
++
++fn crc(bytes: &[u8]) -> u8 {
++    let mut crc = 0u8;
++    for &b in bytes {
++        let mut b = b;
++        for _ in 0..8 {
++            crc = if (crc >> 7) ^ (b & 1) != 0 { (crc << 1) ^ 7 } else { crc << 1 };
++            b >>= 1;
++        }
++    }
++    crc
++}
++
++struct Driver {
++    regs: [u32; 128],
++    writes: u8,
++    /// Rotor position in 1/256 full steps, and the steps the end stops swallowed.
++    units: i64,
++    lost: u64,
++    forward: bool,
++    last: u64,
++    period: u64,
++    blocked: bool,
++    sg: u32,
++}
++impl Driver {
++    fn new() -> Self {
++        let mut regs = [0; 128];
++        regs[0x00] = 0x0000_0041; // GCONF: I_scale_analog, multistep_filt
++        regs[0x01] = 1; // GSTAT: reset
++        regs[0x6c] = 0x1000_0053; // CHOPCONF
++        regs[0x70] = 0xc10d_0024; // PWMCONF
++        Driver { regs, writes: 0, units: 0, lost: 0, forward: false, last: 0, period: u64::MAX, blocked: false, sg: 0 }
++    }
++    /// Units of one step pulse. Without mstep_reg_select the MS1/MS2 pins choose, which are the
++    /// address pins too: 0 gives 8 microsteps, 3 gives 16.
++    fn step_units(&self, address: u8) -> i64 {
++        if self.regs[0] & 1 << 7 == 0 { return if address == 3 { 16 } else { 32 }; }
++        1 << (self.regs[0x6c] >> 24 & 15).min(8)
++    }
++    fn enabled(&self) -> bool { self.regs[0x6c] & 15 != 0 }
++    fn read(&mut self, reg: u8, cycle: u64, address: u8, pdn: bool) -> u32 {
++        let idle = cycle.saturating_sub(self.last);
++        match reg {
++            0x02 => u32::from(self.writes),
++            0x06 => 0x2100_0000 | u32::from(pdn) << 6 | u32::from(address & 1) << 2 | u32::from(address >> 1) << 3,
++            // TSTEP: time between 1/256 steps in clocks of the 12 MHz oscillator
++            0x12 => {
++                if self.period == u64::MAX || idle > CPU_HZ / 10 { return 0xf_ffff; }
++                ((self.period / 20) / self.step_units(address) as u64).min(0xf_ffff) as u32
++            }
++            0x41 => {
++                // StallGuard4 works in StealthChop only; in SpreadCycle the last value stays
++                if self.regs[0] & 4 == 0 {
++                    let rate = CPU_HZ as f64 / self.period.max(idle).max(1) as f64 * self.step_units(address) as f64 / 256.0;
++                    let ripple = (self.units >> 8 & 7) as f64 * 5.0 - 17.0;
++                    let free = (SG_FREE + ripple) * (rate / SG_FULL_SPEED).min(1.0);
++                    self.sg = if self.blocked { 8 } else { free as u32 & 0x1fe };
++                }
++                self.sg
++            }
++            0x6a => (self.units & 1023) as u32,
++            0x6f => u32::from(idle > CPU_HZ / 12) << 31 | u32::from(self.regs[0] & 4 == 0) << 30 | (self.regs[0x10] >> 8 & 31) << 16,
++            r => self.regs[usize::from(r & 127)],
++        }
++    }
++}
++
++const START_FEN: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR";
++/// The pieces of the first field of a FEN, each in the middle of its square.
++fn place(fen: &str) -> Result<Vec<Piece>, String> {
++    let mut pieces = Vec::new();
++    let rows: Vec<&str> = fen.split('/').collect();
++    if rows.len() != 8 { return Err(format!("fen={fen}: expected eight ranks")); }
++    for (i, row) in rows.iter().enumerate() {
++        let mut file = 1;
++        for c in row.chars() {
++            match c {
++                '1'..='8' => file += c as usize - '0' as usize,
++                _ if "KQRBNPkqrbnp".contains(c) => { pieces.push(Piece { name: c, x: mm(file), y: mm(8 - i) }); file += 1; }
++                _ => return Err(format!("fen={fen}: '{c}' is no piece")),
++            }
++        }
++        if file != 9 { return Err(format!("fen={fen}: rank {} does not have eight squares", 8 - i)); }
++    }
++    Ok(pieces)
++}
++
++struct Piece { name: char, x: f64, y: f64 }
++struct Held { piece: usize, from: [f64; 2], clearance: f64 }
++/// One logged movement: from the first step to a pause or a change of direction.
++/// The belts' peak speeds (mm/s) are means over `WINDOW`, `mark` being where the present one began.
++struct Move { start: u64, units: [i64; 2], count: [u64; 2], peak: [f64; 2], sent: [i64; 2], mark: (u64, [i64; 2]), from: [f64; 2], lost: u64 }
++
++pub struct Phantom {
++    pins: Pins,
++    /// Multiplexer outputs the firmware drives too: a short circuit between two outputs.
++    shorted: u64,
++    drivers: [Driver; 2],
++    output: u64,
++    packet: Vec<u8>,
++    last_byte: u64,
++    line_free: u64,
++    reply: VecDeque<(u64, u32, u8)>,
++    magnet: Option<usize>,
++    /// Percent of the time each magnet is on, by PWM where the pin has it, else by its level.
++    strength: [u8; 4],
++    enabled: u64,
++    next_look: u64,
++    pieces: Vec<Piece>,
++    held: Option<Held>,
++    levels: [bool; 5],
++    edges: Vec<BoardEdge>,
++    moving: Option<Move>,
++    next_sample: u64,
++    reads: u64,
++    log: Option<std::io::BufWriter<std::fs::File>>,
++}
++
++impl Phantom {
++    /// `options` is what follows the board's name: `,rev=1|2` and `,log=FILE`.
++    pub fn with_options(options: &str) -> Result<Self, String> {
++        let (mut pins, mut log, mut fen) = (REV2, None, START_FEN);
++        for o in options.split(',').skip(1) {
++            match o.split_once('=') {
++                Some(("rev", "1")) => pins = REV1,
++                Some(("rev", "2")) => pins = REV2,
++                Some(("fen", placement)) => fen = placement,
++                Some(("log", file)) if !file.is_empty() => log = Some(file),
++                _ => return Err(format!("unknown option '{o}'; phantom takes rev=1, rev=2, fen=PLACEMENT and log=FILE")),
++            }
++        }
++        let mut board = Self::new(pins, log).map_err(|e| format!("cannot write the log: {e}"))?;
++        board.pieces = place(fen)?;
++        Ok(board)
++    }
++    fn new(pins: Pins, log: Option<&str>) -> std::io::Result<Self> {
++        let mut drivers = [Driver::new(), Driver::new()];
++        drivers[0].units = ((START_MM[1] - START_MM[0]) * UNITS_PER_MM) as i64;
++        drivers[1].units = ((START_MM[1] + START_MM[0]) * UNITS_PER_MM) as i64;
++        Ok(Phantom {
++            pins, shorted: 0, drivers, output: 0, packet: Vec::new(), last_byte: 0, line_free: 0, reply: VecDeque::new(), magnet: None, strength: [0; 4], enabled: 0, next_look: 0, pieces: place(START_FEN).unwrap_or_default(), held: None,
++            levels: [true; 5], edges: Vec::new(), moving: None, next_sample: 0, reads: 0,
++            log: log.map(std::fs::File::create).transpose()?.map(std::io::BufWriter::new),
++        })
++    }
++    fn note(&mut self, cycle: u64, text: std::fmt::Arguments<'_>) {
++        if let Some(log) = &mut self.log { let _ = writeln!(log, "{:.6} {text}", cycle as f64 / CPU_HZ as f64); }
++    }
++    fn at(units: [i64; 2]) -> [f64; 2] {
++        let (a, b) = (units[0] as f64 / UNITS_PER_MM, units[1] as f64 / UNITS_PER_MM);
++        [(b - a) / 2.0, (a + b) / 2.0]
++    }
++    fn carriage(&self) -> [f64; 2] { Self::at([self.drivers[0].units, self.drivers[1].units]) }
++    fn magnet_at(&self, m: usize) -> [f64; 2] { let c = self.carriage(); [c[0] - OFFSET[m][0], c[1] - OFFSET[m][1]] }
++    fn inputs(&self) -> [u8; 5] { [35, 34, 39, self.pins.data4, self.pins.aux] }
++    fn high(&self, pin: u8) -> bool { self.output >> pin & 1 != 0 }
++    fn select(&self, pins: [u8; 3]) -> usize { pins.iter().enumerate().map(|(i, &p)| usize::from(self.high(p)) << i).sum() }
++
++    fn step(&mut self, m: usize, cycle: u64) {
++        let forward = self.high(DIR[m]) ^ (self.drivers[m].regs[0] & 8 != 0); // GCONF.shaft
++        let other = self.moving.as_ref().map_or(cycle, |_| self.drivers[0].last.max(self.drivers[1].last));
++        if cycle.saturating_sub(other) > PAUSE || (forward != self.drivers[m].forward && self.moving.as_ref().is_some_and(|v| v.count[m] > 0)) {
++            self.end_move(other);
++        }
++        let from = self.carriage();
++        let units = [self.drivers[0].units, self.drivers[1].units];
++        let lost = self.drivers[0].lost + self.drivers[1].lost;
++        if self.moving.is_none() {
++            self.next_sample = cycle;
++            self.moving = Some(Move { start: cycle, units, count: [0; 2], peak: [0.0; 2], sent: [0; 2], mark: (cycle, [0; 2]), from, lost });
++        }
++        let d = &mut self.drivers[m];
++        let first = d.forward != forward || self.moving.as_ref().is_some_and(|v| v.count[m] == 0);
++        d.forward = forward;
++        d.period = if first { u64::MAX } else { cycle - d.last };
++        d.last = cycle;
++        let size = d.step_units(ADDRESS[m]) * if forward { 1 } else { -1 };
++        if let Some(v) = &mut self.moving {
++            let time = cycle - v.mark.0;
++            if time >= WINDOW {
++                for i in 0..2 { v.peak[i] = v.peak[i].max((v.sent[i] - v.mark.1[i]).abs() as f64 / UNITS_PER_MM * CPU_HZ as f64 / time as f64); }
++                v.mark = (cycle, v.sent);
++            }
++            v.count[m] += 1;
++            v.sent[m] += size;
++        }
++        if !d.enabled() { d.lost += 1; return; }
++        let mut next = units;
++        next[m] += size;
++        let to = Self::at(next);
++        // a step further into an end stop is lost; one away from it is made
++        let into = |i: usize| (to[i] < STOPS_MM[2 * i] && to[i] < from[i]) || (to[i] > STOPS_MM[2 * i + 1] && to[i] > from[i]);
++        if into(0) || into(1) {
++            self.drivers[m].lost += 1;
++            let was = self.drivers.iter().any(|d| d.blocked);
++            for d in &mut self.drivers { d.blocked = true; }
++            if !was { self.note(cycle, format_args!("stop side={} x={:.2} y={:.2}", if into(0) { "x" } else { "y" }, from[0], from[1])); }
++        } else {
++            self.drivers[m].units = next[m];
++            // both motors must have moved on for the carriage to be free again
++            let clear = to[0] > STOPS_MM[0] + 0.3 && to[0] < STOPS_MM[1] - 0.3 && to[1] > STOPS_MM[2] + 0.3 && to[1] < STOPS_MM[3] - 0.3;
++            if clear { for d in &mut self.drivers { d.blocked = false; } }
++            self.drag();
++            if self.magnet.is_some() { self.sense(cycle); }
++        }
++        if cycle >= self.next_sample {
++            self.next_sample = cycle + CPU_HZ / 100;
++            self.note(cycle, format_args!("at x={:.2} y={:.2}", to[0], to[1]));
++        }
++    }
++    fn end_move(&mut self, cycle: u64) {
++        let Some(v) = self.moving.take() else { return };
++        let (to, lost) = (self.carriage(), self.drivers[0].lost + self.drivers[1].lost - v.lost);
++        let text = format!("move from={:.6} a={:+} b={:+} pulses={},{} belt={:.0},{:.0} x={:.2}>{:.2} y={:.2}>{:.2} lost={lost}", v.start as f64 / CPU_HZ as f64,
++            self.drivers[0].units - v.units[0], self.drivers[1].units - v.units[1], v.count[0], v.count[1], v.peak[0], v.peak[1], v.from[0], to[0], v.from[1], to[1]);
++        self.note(cycle, format_args!("{text}"));
++    }
++    /// The held piece follows its magnet; the closest it gets to another piece is kept.
++    fn drag(&mut self) {
++        let Some(m) = self.magnet else { return };
++        let [x, y] = self.magnet_at(m);
++        let Some(h) = &mut self.held else { return };
++        for (i, p) in self.pieces.iter().enumerate() { if i != h.piece { h.clearance = h.clearance.min((p.x - x).hypot(p.y - y)); } }
++        let p = &mut self.pieces[h.piece];
++        (p.x, p.y) = (x, y);
++    }
++    fn switch_magnets(&mut self, cycle: u64, strength: [u8; 4]) {
++        if strength == self.strength { return; }
++        self.strength = strength;
++        let on: Vec<usize> = (0..4).filter(|&i| strength[i] >= HOLD_PERCENT).collect();
++        let now = on.first().copied();
++        if let Some(m) = now.filter(|_| now == self.magnet) { self.note(cycle, format_args!("magnet strength={} on={}", strength[m], m + 1)); }
++        if on.len() > 1 { self.note(cycle, format_args!("warning several magnets on: {on:?}")); }
++        if now == self.magnet { return; }
++        self.magnet = now;
++        let c = self.carriage();
++        match now {
++            Some(m) => {
++                let [x, y] = self.magnet_at(m);
++                self.note(cycle, format_args!("magnet on={} strength={} x={x:.2} y={y:.2} carriage={:.2},{:.2}", m + 1, strength[m], c[0], c[1]));
++                let near = self.pieces.iter().map(|p| (p.x - x).hypot(p.y - y)).enumerate().min_by(|a, b| a.1.total_cmp(&b.1));
++                if let Some((piece, distance)) = near.filter(|n| n.1 <= GRAB_MM) {
++                    let p = &self.pieces[piece];
++                    let (name, from) = (p.name, [p.x, p.y]);
++                    self.held = Some(Held { piece, from, clearance: f64::MAX });
++                    self.note(cycle, format_args!("grab piece={name} x={:.2} y={:.2} off={distance:.2}", from[0], from[1]));
++                    self.drag();
++                }
++            }
++            None => {
++                self.note(cycle, format_args!("magnet off carriage={:.2},{:.2}", c[0], c[1]));
++                if let Some(h) = self.held.take() {
++                    let (name, x, y) = { let p = &self.pieces[h.piece]; (p.name, p.x, p.y) };
++                    self.note(cycle, format_args!("drop piece={name} x={:.2}>{x:.2} y={:.2}>{y:.2} clearance={:.1}", h.from[0], h.from[1], h.clearance));
++                }
++            }
++        }
++    }
++    /// The levels the multiplexers put on the data pins now.
++    fn sense(&mut self, cycle: u64) {
++        let (g8, g16) = (self.select(SELECT[0]), self.select(SELECT[1]));
++        let magnet = self.magnet.map(|m| self.magnet_at(m));
++        let mut levels = [true; 5];
++        for (rank, row) in WIRING.iter().enumerate() {
++            for (file, &w) in row.iter().enumerate() {
++                let w = usize::from(w);
++                if w % 10 != g8 || w / 10 % 10 != g16 { continue; }
++                let (x, y) = (mm(file), mm(rank));
++                let near = |px: f64, py: f64, r: f64| (px - x).hypot(py - y) < r;
++                if self.pieces.iter().any(|p| near(p.x, p.y, PIECE_SENSOR_MM)) || magnet.is_some_and(|m| near(m[0], m[1], MAGNET_SENSOR_MM)) {
++                    levels[w / 100 - 1] = false;
++                }
++            }
++        }
++        levels[4] = self.select(SELECT[2]) == 0;
++        for (i, pin) in self.inputs().into_iter().enumerate() {
++            if levels[i] != self.levels[i] { self.edges.push(BoardEdge { cycle, pin, level: levels[i] }); }
++        }
++        self.levels = levels;
++    }
++    /// One datagram byte that has left the ESP32 at `end`.
++    fn receive(&mut self, end: u64, bit: u64, baud: u32, byte: u8) {
++        // a pause of 63 bit times resets the interface (datasheet 4.1.1)
++        if end.saturating_sub(self.last_byte) > 73 * bit { self.packet.clear(); }
++        self.last_byte = end;
++        if self.packet.is_empty() && byte & 15 != 5 { return; }
++        self.packet.push(byte);
++        let want = match self.packet.get(2) { Some(r) if r & 0x80 != 0 => 8, _ => 4 };
++        if self.packet.len() < want { return; }
++        let packet = std::mem::take(&mut self.packet);
++        if crc(&packet[..want - 1]) != packet[want - 1] { self.note(end, format_args!("warning driver datagram with a bad CRC: {packet:02x?}")); return; }
++        let Some(i) = ADDRESS.iter().position(|&a| a == packet[1]) else { return };
++        let reg = packet[2] & 127;
++        if want == 8 {
++            let v = u32::from_be_bytes([packet[3], packet[4], packet[5], packet[6]]);
++            let d = &mut self.drivers[i];
++            d.writes = d.writes.wrapping_add(1);
++            if reg == 1 { d.regs[1] &= !v } else { d.regs[usize::from(reg)] = v }
++            self.note(end, format_args!("tmc m={} reg={reg:#04x} value={v:#010x}", i + 1));
++        } else {
++            self.reads += 1;
++            let v = self.drivers[i].read(reg, end, ADDRESS[i], true).to_be_bytes();
++            if reg == 0x41 { self.note(end, format_args!("sg m={} value={}", i + 1, u32::from_be_bytes(v))); }
++            let mut out = vec![5, 0xff, reg, v[0], v[1], v[2], v[3]];
++            out.push(crc(&out));
++            for (n, b) in out.into_iter().enumerate() { self.reply.push_back((end + (8 + 10 * (n as u64 + 1)) * bit, baud, b)); }
++        }
++    }
++}
++
++impl BoardModel for Phantom {
++    fn name(&self) -> &'static str { "phantom" }
++    fn input_levels(&self) -> Vec<(u8, bool)> { self.inputs().into_iter().zip(self.levels).collect() }
++    fn gpio_output_at(&mut self, cycle: u64, changes: &[(u8, bool)], enabled: u64, output: u64) {
++        for &(pin, level) in changes {
++            self.output = self.output & !(1 << pin) | u64::from(level) << pin;
++            if level { if let Some(m) = STEP.iter().position(|&p| p == pin) { self.step(m, cycle); } }
++            if pin == self.pins.power { self.note(cycle, format_args!("power pin={pin} level={}", u8::from(level))); }
++        }
++        self.output = output;
++        let shorted = enabled & (1 << self.pins.data4 | 1 << self.pins.aux);
++        if shorted != self.shorted {
++            for pin in self.inputs() {
++                if (shorted & !self.shorted) >> pin & 1 != 0 { self.note(cycle, format_args!("warning GPIO {pin} is driven as an output against a sensor multiplexer")); }
++            }
++            self.shorted = shorted;
++        }
++        // STEP pulses are by far the most common change and touch neither magnets nor sensors
++        if changes.iter().all(|c| STEP.contains(&c.0) || DIR.contains(&c.0)) && !changes.is_empty() { return; }
++        self.enabled = enabled;
++        self.next_look = 0;
++        self.sense(cycle);
++    }
++    fn advance_inputs_with_clock(&mut self, cycle: u64, clock: &dyn Fn(u8) -> Option<(f64, u32)>) {
++        // PWM changes arrive on no pin, so look at it every 100 us and after each GPIO change
++        if cycle < self.next_look { return; }
++        self.next_look = cycle + CPU_HZ / 10_000;
++        let strength = MAGNET.map(|pin| match clock(pin) {
++            Some((_, duty)) => (100 - duty.min(65535) * 100 / 65535) as u8,
++            None if self.enabled >> pin & 1 != 0 && !self.high(pin) => 100,
++            None => 0,
++        });
++        if strength != self.strength {
++            self.switch_magnets(cycle, strength);
++            self.sense(cycle);
++        }
++    }
++    fn take_edges(&mut self) -> Vec<BoardEdge> { std::mem::take(&mut self.edges) }
++    fn uses_uart_pins(&self) -> bool { true }
++    fn uart_tx(&mut self, cycle: u64, route: UartRoute, byte: u8) {
++        let Some(baud) = route.baud.filter(|_| route.transmits_on(TX)) else { return };
++        let bit = CPU_HZ / u64::from(baud.max(1));
++        self.line_free = self.line_free.max(cycle) + 10 * bit;
++        self.receive(self.line_free, bit, baud, byte);
++    }
++    fn uart_rx(&mut self, cycle: u64) -> Vec<UartInput> {
++        let mut out = Vec::new();
++        while self.reply.front().is_some_and(|r| r.0 <= cycle) {
++            if let Some((_, baud, byte)) = self.reply.pop_front() { out.push(UartInput::new(RX, baud, vec![byte])); }
++        }
++        out
++    }
++    fn next_deadline(&self) -> Option<u64> { self.reply.front().map(|r| r.0) }
++    fn guest_reset(&mut self, cycle: u64, cause: u32) { self.end_move(cycle); self.note(cycle, format_args!("reset cause={cause}")); }
++    fn report(&self) -> String {
++        let c = self.carriage();
++        let mut board = vec![['.'; 10]; 10];
++        for p in &self.pieces {
++            let i = |v: f64| (v / 50.0 + 4.5).round().clamp(0.0, 9.0) as usize;
++            board[i(p.y)][i(p.x)] = p.name;
++        }
++        let rows: Vec<String> = board.iter().rev().map(|r| r.iter().map(|c| format!(" {c}")).collect()).collect();
++        format!("[emu] phantom: carriage {:.1}, {:.1} mm; lost steps {}, {}; driver writes {}, {}, reads {}\n{}", c[0], c[1],
++            self.drivers[0].lost, self.drivers[1].lost, self.drivers[0].writes, self.drivers[1].writes, self.reads, rows.join("\n"))
++    }
++}
++impl Drop for Phantom {
++    fn drop(&mut self) { let last = self.drivers[0].last.max(self.drivers[1].last); self.end_move(last); }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn send(b: &mut Phantom, cycle: u64, bytes: &[u8]) -> Vec<u8> {
++        let mut p = bytes.to_vec();
++        p.push(crc(bytes));
++        for &x in &p { b.uart_tx(cycle, UartRoute::new(1, 1 << TX, Some(RX), Some(115_200)), x); }
++        b.uart_rx(cycle + CPU_HZ / 100).into_iter().flat_map(|i| i.data).collect()
++    }
++    fn pulse(b: &mut Phantom, m: usize, forward: bool, n: usize, cycle: &mut u64) {
++        let out = if forward { 1 << DIR[m] } else { 0 };
++        for _ in 0..n {
++            *cycle += CPU_HZ / 2000;
++            b.gpio_output_at(*cycle, &[(DIR[m], forward), (STEP[m], true)], 0, out | 1 << STEP[m]);
++            b.gpio_output_at(*cycle + 100, &[(STEP[m], false)], 0, out);
++        }
++    }
++
++    #[test]
++    fn a_driver_answers_reads_and_counts_writes() {
++        let mut b = Phantom::new(REV2, None).unwrap();
++        // the datasheet's reply form: 05 ff reg, data, CRC; IOIN carries version 0x21
++        let r = send(&mut b, 1000, &[5, 3, 6]);
++        assert_eq!((r.len(), &r[..4]), (8, &[5, 0xff, 6, 0x21][..]));
++        assert_eq!(r[7], crc(&r[..7]));
++        assert!(send(&mut b, CPU_HZ, &[5, 0, 0x90, 0, 0, 0x10, 5]).is_empty());
++        assert_eq!(send(&mut b, 2 * CPU_HZ, &[5, 0, 2])[6], 1);
++        assert_eq!(send(&mut b, 3 * CPU_HZ, &[5, 3, 2])[6], 0);
++        assert!(send(&mut b, 4 * CPU_HZ, &[5, 1, 2]).is_empty(), "no driver has address 1");
++    }
++
++    #[test]
++    fn the_left_stop_swallows_steps_and_stalls() {
++        let mut b = Phantom::new(REV2, None).unwrap();
++        for a in ADDRESS { send(&mut b, 1000, &[5, a, 0x80, 0, 0, 0, 0xc1]); send(&mut b, 1000, &[5, a, 0xec, 0x15, 0, 0, 0x53]); }
++        let mut t = CPU_HZ;
++        for _ in 0..7000 { pulse(&mut b, 0, true, 1, &mut t); pulse(&mut b, 1, false, 1, &mut t); }
++        let c = b.carriage();
++        assert!((c[0] - STOPS_MM[0]).abs() < 0.1, "{c:?} {} {}", b.drivers[0].step_units(0), b.drivers[0].lost);
++        assert!(b.drivers[0].lost > 0 && b.drivers[0].read(0x41, t, 0, true) < 20);
++        for _ in 0..200 { pulse(&mut b, 0, false, 1, &mut t); pulse(&mut b, 1, true, 1, &mut t); }
++        assert!(b.drivers[0].read(0x41, t, 0, true) > 100);
++    }
++
++    #[test]
++    fn sensors_see_pieces_and_a_magnet_carries_one() {
++        let mut b = Phantom::new(REV2, None).unwrap();
++        // e2 = file 5, rank 2: data line 1, 2/15/13 address 5, 12/14/16 address 1 -> GPIO 35 low
++        let address = 1u64 << 12 | 1 << 2 | 1 << 13;
++        let off = MAGNET.iter().fold(0, |o, &p| o | 1u64 << p);
++        let on = MAGNET.iter().fold(0, |o, &p| o | 1u64 << p);
++        b.gpio_output_at(1, &[(12, true)], on, off | address);
++        assert!(!b.levels[0]);
++        let p = b.pieces.iter().position(|p| p.name == 'P' && p.x == 25.0).unwrap();
++        let c = [25.0 + OFFSET[0][0], mm(2)];
++        b.drivers[0].units = ((c[1] - c[0]) * UNITS_PER_MM) as i64;
++        b.drivers[1].units = ((c[1] + c[0]) * UNITS_PER_MM) as i64;
++        b.gpio_output_at(2, &[(19, false)], on, (off & !(1 << 19)) | address);
++        b.advance_inputs_with_clock(3, &|_| None);
++        let mut t = CPU_HZ;
++        for _ in 0..4000 { for m in 0..2 { t += 60_000; let o = (off & !(1 << 19)) | address | 1 << DIR[m]; b.gpio_output_at(t, &[(DIR[m], true), (STEP[m], true)], on, o | 1 << STEP[m]); } }
++        // 4000 steps of 32 and 16 units: the piece went up and is off its sensor
++        assert!(b.pieces[p].y > mm(2) + 50.0, "{}", b.pieces[p].y);
++        assert!(b.levels[0]);
++    }
++}

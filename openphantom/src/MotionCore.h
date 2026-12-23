@@ -27,15 +27,17 @@
 
 using kinematics::BoardPos;
 
-enum class CmdType : uint8_t { Home, MoveSquare, Play, GotoXY, Magnet, SetSpeed, AutoSetup, Calibrate, Stop };
+enum class CmdType : uint8_t { Home, MoveSquare, Play, GotoXY, Magnet, SetSpeed, AutoSetup, Calibrate, Stop,
+                               Jog, DriverInfo, RawScan };   // bring-up, see Console.h
 
 struct Command {
     CmdType type;
     int8_t  fromFile, fromRank, toFile, toRank;   // MoveSquare, Play (0..9)
     int8_t  capFile, capRank;                     // Play: piece to clear first, 0 = none
     int8_t  rookFromFile, rookToFile;             // Play: castling, same rank, 0 = none
-    float   x, y;                                 // GotoXY (squares)
-    bool    magnetOn;                             // Magnet
+    float   x, y;                                 // GotoXY; Jog: how far (squares)
+    int8_t  magnet;                               // Magnet: 1..4, 0 = off
+    bool    blind;                                // MoveSquare: do not ask the sensors
     SpeedClass speed;                             // SetSpeed, moves
     char    target[92];                           // AutoSetup: "startpos" or a FEN
     uint32_t id;                                  // to match results over the API
@@ -66,24 +68,31 @@ public:
     // Event sink (WebSocket). publish() lets other modules use the same stream.
     using EventFn = std::function<void(const char* json)>;
     void onEvent(EventFn fn) { eventFn_ = fn; }
-    void publish(const char* json) { if (eventFn_) eventFn_(json); }
+    void onConsole(EventFn fn) { consoleFn_ = fn; }
+    void publish(const char* json) { if (eventFn_) eventFn_(json); if (consoleFn_) consoleFn_(json); }
 
 private:
-    struct Seek { bool stalled; long steps; int freeLoad; };   // steps in 1/32
+    struct Seek { bool stalled; float squares; int freeLoad; };
 
     // All of these run inside the motion task and report problems with fail().
     bool home();
     bool calibrate();
+    bool jog(float dx, float dy);
+    void driverInfo();
     bool playMove(const Command& c);
-    bool carry(int ff, int fr, int tf, int tr, SpeedClass s);
+    bool carry(int ff, int fr, int tf, int tr, SpeedClass s, bool blind = false);
+    bool haul(float x, float y, const path::Point* p, int n);
     bool clearToLane(int f, int r, SpeedClass s);
     bool autoSetup(const char* target);
     bool gotoBoard(const BoardPos& p);
     bool run();                                // to the targets already set
-    Seek seekToStall(int dirA, int dirB);
+    Seek seekToStall(int dx, int dy);
+    bool findStop(int dx, int dy);
+    bool shift(float dx, float dy);            // relative, homed or not
     void setTier(SpeedClass s);
     void halt();
-    void setMagnet(bool on);
+    bool cruising(float speed) { return max(fabsf(stepA_.speed()), fabsf(stepB_.speed())) > 0.97f * speed; }
+    void setMagnet(int m);                     // 1..4, 0 = all off
     void idle();
     Matrix scanBoard();
     void refreshBoard();
@@ -109,7 +118,7 @@ private:
 
     QueueHandle_t     queue_ = nullptr;
     SemaphoreHandle_t lock_  = nullptr;
-    EventFn           eventFn_;
+    EventFn           eventFn_, consoleFn_;
 
     static void taskTrampoline(void* self);
     void taskLoop();

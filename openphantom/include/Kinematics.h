@@ -39,15 +39,15 @@ struct MotorSteps { long a; long b; };
 // Convert continuous board coordinates to absolute motor step targets.
 // stepsPerSquare must be given for the microstepping in use at the moment.
 inline MotorSteps toMotors(const BoardPos& p, float stepsPerSquare) {
-    const float a = (p.x + p.y) * stepsPerSquare;
-    const float b = (p.x - p.y) * stepsPerSquare;
+    const float a = (p.y - p.x) * stepsPerSquare;
+    const float b = (p.x + p.y - 9.0f) * stepsPerSquare;     // both 0 at the board centre
     return { lroundf(a), lroundf(b) };
 }
 
 // Convert absolute motor steps back to board coordinates (useful for telemetry).
 inline BoardPos toBoard(const MotorSteps& m, float stepsPerSquare) {
-    const float x = (m.a + m.b) / (2.0f * stepsPerSquare);
-    const float y = (m.a - m.b) / (2.0f * stepsPerSquare);
+    const float x = 4.5f + (m.b - m.a) / (2.0f * stepsPerSquare);
+    const float y = 4.5f + (m.a + m.b) / (2.0f * stepsPerSquare);
     return { x, y };
 }
 

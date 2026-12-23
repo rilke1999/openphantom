@@ -14,11 +14,11 @@ The shipped firmware has **no serial command parser** — `Serial.read()` / `Ser
 | Motor X (M0) | TMC2209, STEP=GPIO33, DIR=GPIO32 |
 | Motor Y (M1) | TMC2209, STEP=GPIO5, DIR=GPIO17 |
 | Driver bus | `Serial1` UART to both TMC2209s; addresses `0b00` and `0b11`; R_SENSE 0.11Ω |
-| Motor enable | GPIO18 (active-LOW) |
-| Electromagnet | 4 pins GPIO19/22/21/23, active-LOW (HIGH = off), PWM-capable via LEDC |
-| Piece sensors | reed/hall 10×10 grid read through 8-bit + 16-bit muxes (sel GPIO12/14/16 and 2/15/13; data-in GPIO35/34/39/36) |
+| Held high at start | GPIO4 on version 2 boards, GPIO18 on version 1. **Do not drive the wrong one**: see [HARDWARE-FINDINGS.md](HARDWARE-FINDINGS.md) |
+| Electromagnets | four, on GPIO19/22/21/23, active-LOW, only one on at a time; see [HARDWARE-FINDINGS.md](HARDWARE-FINDINGS.md) |
+| Piece sensors | reed/hall 10×10 grid read through 8-bit + 16-bit muxes (sel GPIO12/14/16 and 2/15/13; data-in GPIO35/34/39 and 18 on version 2 boards, 36 on version 1) |
 | Buzzer | GPIO25 (LEDC ch5) |
-| Battery sense | muxed on GPIO16/2/15 |
+| Battery sense | GPIO36 on version 2 boards, GPIO4 on version 1; muxed with GPIO16/2/15 |
 
 The gantry is an **X/Y magnet under the board** (two steppers) that drags pieces by their magnetic base. The 10×10 matrix = the 8×8 play area plus the outer ring used as a captured-piece lane.
 
@@ -138,7 +138,7 @@ Both adapters marshal into **one command queue** feeding a single `MotionCore`, 
 
 ## Caveats
 
-- The open source is **0.1.6**; 0.3.x refined the sensor-matrix handling and (in 0.3.4) added motor-type identity. The **pins and motion model are unchanged**, so 0.1.6 is a sound base; you may want to re-tune calibration against your unit.
+- The open source is **0.1.6**; 0.3.x refined the sensor-matrix handling and (in 0.3.4) added motor-type identity. The motion model is unchanged, but **three pins differ on version 2 boards** ([HARDWARE-FINDINGS.md](HARDWARE-FINDINGS.md)); you may want to re-tune calibration against your unit.
 - **Homing** has no dedicated endstops — budget bench time to get re-zeroing reliable.
 - Several sensor inputs are input-only pins (34/35/36/39) and a few strapping pins (2/12/15) are in use; the vendor `config.h` already accounts for this, so reuse it rather than re-assigning.
 - You lose the vendor app, cloud, and engine assistance — which is the point.

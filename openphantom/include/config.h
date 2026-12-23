@@ -41,17 +41,14 @@ static constexpr uint8_t MOTOR_A_STEP_PIN = 33;   // M0 STEP
 static constexpr uint8_t MOTOR_A_DIR_PIN  = 32;   // M0 DIR
 static constexpr uint8_t MOTOR_B_STEP_PIN = 5;    // M1 STEP
 static constexpr uint8_t MOTOR_B_DIR_PIN  = 17;   // M1 DIR
-static constexpr uint8_t MOTOR_ENABLE_PIN = 18;   // shared /EN, ACTIVE-LOW (LOW=on)
 
 // TMC2209 UART bus. Both drivers share one UART (Serial1); they are addressed by
 // their MS1/MS2 strap pins. [VENDOR]
 #define TMC_SERIAL           Serial1
-// UNVERIFIED: no source tells us which pins carry this UART. 9/10 are what the
-// Arduino core uses for Serial1 when none are given; they are also flash pins,
-// usable only because this board runs its flash in DIO mode. A safe-mode boot
-// prints whether the drivers answered, which settles it without any motion.
-static constexpr int8_t  TMC_RX_PIN       = 9;
-static constexpr int8_t  TMC_TX_PIN       = 10;
+// The stock app opens Serial1 at 115200 on default pins; in emulation GPIO 27
+// pulses at that moment. [STOCK] GPIO 26 is its usual partner.
+static constexpr int8_t  TMC_RX_PIN       = 26;
+static constexpr int8_t  TMC_TX_PIN       = 27;
 static constexpr float   TMC_R_SENSE      = 0.11f; // sense resistor, ohms
 static constexpr uint8_t TMC_ADDR_A       = 0b00;  // driver A address
 static constexpr uint8_t TMC_ADDR_B       = 0b11;  // driver B address
@@ -71,11 +68,11 @@ static constexpr uint8_t MAGNET_PINS[4] = {19, 22, 21, 23};
 //    play area; the outer ring (row/col 0 and 9) is the captured-piece lane.
 //    8-bit mux selects pick the group; 16-bit mux selects pick the line; four
 //    data-in pins read four quadrants in parallel. The battery sense shares the
-//    low select lines (hence the overlap on 16/2/15).
+//    low select lines (hence the overlap on 16/2/15). The data-in pins depend on
+//    the board version: see BoardPins.h.
 // ----------------------------------------------------------------------------
 static constexpr uint8_t MUX8_SEL[3]   = {12, 14, 16};        // 8-bit mux select
 static constexpr uint8_t MUX16_SEL[3]  = {2, 15, 13};         // 16-bit mux select
-static constexpr uint8_t MUX_DATA_IN[4]= {35, 34, 39, 36};    // INPUT-ONLY pins
 static constexpr uint8_t BATTERY_SEL[3]= {16, 2, 15};         // battery mux select
 
 static constexpr uint8_t BOARD_N       = 10;  // full matrix is 10x10
@@ -83,18 +80,18 @@ static constexpr uint8_t PLAY_MIN      = 1;   // inclusive first play index
 static constexpr uint8_t PLAY_MAX      = 8;   // inclusive last play index
 
 // ----------------------------------------------------------------------------
-// 4. KINEMATICS — CoreXY  [LIVE]
-//    The serial log shows the two motors commanded +N/-N for one board axis and
-//    +N/+N for the other. That is a CoreXY/H-bot: the carriage moves are a mix
-//    of both belts. Convert desired board (dx,dy) to motor steps as:
-//        dA = dx + dy
-//        dB = dx - dy
-//    and back:  dx = (dA + dB)/2 ,  dy = (dA - dB)/2 .
-//    STEPS_PER_SQUARE is the belt travel for one square at the homing microstep
-//    setting; it must be measured on the unit (TUNE) — see Kinematics.h.
+// 4. KINEMATICS — CoreXY  [VENDOR, confirmed LIVE]
+//    With x towards the h-file and y towards rank 8:
+//        A = y - x        B = x + y
+//    160 steps per millimetre at 32 microsteps, squares of 50 mm. The positions
+//    the stock 3.x firmware prints while centring pieces are 8000 steps apart.
 // ----------------------------------------------------------------------------
-static constexpr float STEPS_PER_SQUARE = 1480.0f;  // TUNE: ~11840 steps / 8 squares
-                                                    // seen in the homing log @32x.
+static constexpr float STEPS_PER_SQUARE = 8000.0f;
+
+// Carriage centre at the left and bottom stops, mm from the board centre. [VENDOR]
+static constexpr float HOME_X_MM = -210.0f, HOME_Y_MM = -198.5f;
+// How far the carriage centre may go in normal moves (just short of the stops).
+static constexpr float CARRIAGE_X_MM = 206.0f, CARRIAGE_Y_MM = 197.5f;
 
 // ----------------------------------------------------------------------------
 // 5. DRIVE PROFILE (per motion tier)  [LIVE — printed by the stock driver]
@@ -130,14 +127,12 @@ static constexpr uint16_t TMC_HOLD_mA     = 400;  // hold current between moves 
 //    SGTHRS/TCOOLTHRS are load- and voltage-dependent — the stock firmware
 //    measures them; start mid-range and tune on the unit.
 // ----------------------------------------------------------------------------
-static constexpr uint8_t  HOMING_SGTHRS      = 80;   // TUNE: StallGuard sensitivity (0..255)
+static constexpr uint8_t  HOMING_SGTHRS      = 30;   // TUNE: StallGuard sensitivity (0..255)
 static constexpr uint32_t HOMING_TCOOLTHRS   = 0xFFFFF; // TUNE: speed below which SG is active
 static constexpr int32_t  HOMING_BACKOFF     = 75;   // 1/32 steps off the hard stop [STOCK]
 static constexpr int32_t  HOMING_TOLERANCE_M = 384;  // position-match tolerance    [LIVE]
-// The stock log shows a homing drive parameter of 210 in an unknown unit; as
-// steps/s it could not cross the board in time. TUNE: 1/32 steps per second.
-static constexpr int32_t  HOMING_SEEK_SPEED  = 2400;
-// Origin is the BOTTOM-LEFT corner after homing. [LIVE]
+// Stock crosses 119 mm in 2.4 s while homing: 50 mm/s. [LIVE] 1/32 steps per second.
+static constexpr int32_t  HOMING_SEEK_SPEED  = 8000;
 
 // ----------------------------------------------------------------------------
 // 7. BATTERY  [LIVE — "RAW VBAT" vs "Max Battery: 3200"]

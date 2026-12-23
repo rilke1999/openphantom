@@ -17,41 +17,46 @@ OpenPhantom side by side, and diff what reaches the motors.
 - **Stock-app / BLE** — esp32sim models a BLE LE controller with the same
   one-link / MTU-23 / no-pairing limits the real board has.
 
-## The gap we close: a TMC2209 device model
+## The board model
 
-esp32sim models the SoC, not the devices on our board. With no TMC2209 on the
-driver UART, the stock firmware's `test_connection()` and StallGuard reads get no
-answer and driver init can stall. We add a **TMC2209 UART peripheral** (design in
-[TMC2209-MODEL.md](TMC2209-MODEL.md)) that answers those reads, and later reports
-StallGuard load from the step stream so sensorless homing completes. It is
-generically useful, so we upstream it to esp32sim (MIT, welcomes peripherals).
+esp32sim models the chip, not what is around it. `phantom-board.patch` adds the
+Phantom's mainboard (`--board phantom`): TMC2209 drivers with their registers,
+the CoreXY carriage and its stops, magnets, pieces, sensors, both board versions.
+Its limits are listed at the top of `phantom.rs`. The register design is in
+[TMC2209-MODEL.md](TMC2209-MODEL.md).
 
 ## Setup
 
 ```sh
-# 1. Build esp32sim (cloned outside this repo — it is a separate project)
-git clone https://github.com/mikroverk/esp32sim
-cd esp32sim && cargo build --release
-tools/fetch-demo-assets.sh            # downloads the mask ROMs (not in the repo)
-
-# 2. Extract the three images esp32sim needs from our stock backup
-#    (writes to sim/esp32sim/stock/, which is gitignored — vendor binaries)
-cd /path/to/openPhantom
-sim/esp32sim/extract-stock-images.sh
-
-# 3. Boot the stock firmware (classic ESP32)
-esp32sim --chip esp32 \
-    --bootloader sim/esp32sim/stock/bootloader.bin \
-    --ptable     sim/esp32sim/stock/ptable.bin \
-    --app        sim/esp32sim/stock/app.bin \
-    --buslog stock-bus.txt --vcd stock.vcd --max-seconds 10
+git clone https://github.com/mikroverk/esp32sim      # next to this repository
+cd esp32sim && git checkout df873fe
+git apply ../openPhantom/sim/esp32sim/phantom-board.patch
+cargo build --release && cargo test -p esp32 --lib phantom
+tools/fetch-demo-assets.sh                           # the mask ROMs
 ```
 
-`stock/` holds vendor binaries sliced from the backup and is **never committed**.
+## Use
 
-## Status / next steps
+```sh
+# stock firmware from your own backup: a knight move, or a speed setting
+sim/esp32sim/run-stock.sh /tmp/knight 29 b1-c3
+sim/esp32sim/run-stock.sh /tmp/slow 22 --speed 1
 
-1. ⏳ Build esp32sim, confirm the classic-ESP32 path boots a known-good image.
-2. ⏳ Boot stock `0.3.4`; find exactly where driver init stalls without a TMC2209.
-3. ⏳ Implement the TMC2209 peripheral ([TMC2209-MODEL.md](TMC2209-MODEL.md)).
-4. ⏳ Capture stock's motor bus; run OpenPhantom the same way; build the diff.
+# our firmware with its web page on http://127.0.0.1:8080/ ; BUILD= a motion build to move
+BOARD=phantom,log=/tmp/ours.tl SIM_ARGS="--adc-raw 36=1900" sim/esp32sim/run-openphantom.sh
+sim/esp32sim/timeline.py /tmp/ours.tl
+```
+
+One emulated second takes two to three real ones; several runs side by side are
+fine. The backup and everything taken from it stay on your computer.
+
+| File | Purpose |
+|---|---|
+| `run-stock.sh`, `run-openphantom.sh` | run one of the two firmwares |
+| `ble_script.py` | Bluetooth commands for a speed and a move |
+| `stock_symbols.py` | names the emulator needs to provide Bluetooth |
+| `timeline.py` | readable log of motors, drivers, magnets, pieces |
+
+## Next
+
+Offer the board model to esp32sim.

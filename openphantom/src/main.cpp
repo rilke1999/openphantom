@@ -14,7 +14,9 @@
 #include <ESPmDNS.h>
 #include <SPIFFS.h>
 #include <WiFi.h>
+#include "BoardPins.h"
 #include "ConfigPortal.h"
+#include "Console.h"
 #include "GameController.h"
 #include "MotionCore.h"
 #include "RestAdapter.h"
@@ -25,12 +27,19 @@ static ConfigPortal   net;
 static MotionCore     core(settings);
 static GameController game(core, settings);
 static RestAdapter    rest(core, game, settings, net);
+static Console        console(core, settings);
 
 void setup() {
     Serial.begin(115200);
     delay(200);
     Serial.printf("\nOpenPhantom %s starting%s\n", OPENPHANTOM_VERSION, OPENPHANTOM_SAFE_MODE ? " in SAFE MODE (no motion)" : "");
 
+    // 1 = power on or reset line, 9 = supply dipped too low (brownout)
+    Serial.printf("Restart reason: %d\n", (int)esp_reset_reason());
+    pinMode(BUZZER_PIN, OUTPUT);
+    digitalWrite(BUZZER_PIN, LOW);         // quiet, and no current through it
+
+    Serial.printf("Board version: %d%s\n", boardPins().version, boardPins().version ? "" : " (not recognised)");   // before any other pin is used
     settings.begin();
     if (!SPIFFS.begin(true)) Serial.println("SPIFFS mount failed");
     Serial.printf("TMC drivers: %s\n", core.begin() ? "both answered" : "NO ANSWER (check TMC_RX_PIN / TMC_TX_PIN)");
@@ -41,6 +50,7 @@ void setup() {
     if (online && MDNS.begin(net.hostname().c_str())) MDNS.addService("http", "tcp", 80);
 
     rest.begin();                          // connects the event stream...
+    console.begin();
     core.startTask();                      // ...before anything can send events
     game.startTask();
     Serial.printf("Ready on port 80, %u bytes of heap free\n", (unsigned)ESP.getFreeHeap());
@@ -50,5 +60,6 @@ void setup() {
 // analogRead() on a guess (GPIO35) would take a hall-sensor line out of service.
 void loop() {
     rest.tick();
-    delay(100);
+    console.tick();
+    delay(20);
 }
