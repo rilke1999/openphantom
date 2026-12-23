@@ -7,8 +7,14 @@ Board: ESP32-D0WDQ6 rev 1.0, 4 MB flash, no PSRAM. Software: Arduino-ESP32 2.0.1
 > without it (10.3); a move also stops when the load readings stop; settings are written to
 > flash only at rest (10.2); fewer WiFi buffers, smaller stack and queues, limits for request
 > size and largest block (step 1, with 4 static receive buffers and limits of 12 instead of 8).
-> In emulation six clients without pause now leave 28 KB instead of 17 KB. Not yet
-> measured on the real board. The new flash layout (step 2) is in use. **Decided:** two modes, and Bluetooth mode runs
+> In emulation six clients without pause now leave 32 KB instead of 17 KB.
+>
+> **On the real board** it was less good than emulated. Four clients without pause, 12 s each,
+> before the last change: only the page 6.8 KB left, only `/config` 33 KB, only `/status` 35 KB.
+> The page was the reason: each browser cost 9 KB of copies and up to 20 KB in all. It is now
+> sent straight from program memory. That change is not yet measured on the real board.
+>
+> The new flash layout (step 2) is in use. **Decided:** two modes, and Bluetooth mode runs
 > without Simon, because the original app brings its own opponents; that frees another 64 KB.
 > **Open:** Bluetooth itself, the switch between the modes, and the
 > step pulses from a timer (10.1).

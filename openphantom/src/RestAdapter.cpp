@@ -24,6 +24,46 @@ static void replyError(AsyncWebServerRequest* r, int code, const char* error, co
     if (detail) d["detail"] = detail;
     reply(r, code, d);
 }
+// The page, sent straight from the program memory. The library's own responses copy it to
+// a buffer and from there into the network's queue: 9 KB for each browser that loads it.
+class PageResponse : public AsyncWebServerResponse {
+public:
+    PageResponse(const uint8_t* data, size_t size) : data_(reinterpret_cast<const char*>(data)) {
+        _code = 200; _contentType = "text/html"; _contentLength = size;
+        addHeader("Connection", "close");
+        addHeader("Content-Encoding", "gzip");
+        addHeader("Cache-Control", "no-cache");         // a new firmware may bring a new page
+    }
+    bool _sourceValid() const override { return true; }
+    void _respond(AsyncWebServerRequest* r) override {
+        _assembleHead(head_, r->version());
+        _state = RESPONSE_HEADERS;
+        _ack(r, 0, 0);
+    }
+    // Called again whenever the other side has confirmed something, until all is queued.
+    size_t _ack(AsyncWebServerRequest* r, size_t len, uint32_t) override {
+        _ackedLength += len;
+        AsyncClient* c = r->client();
+        size_t queued = 0;
+        if (_state == RESPONSE_HEADERS) {
+            const size_t n = c->add(head_.c_str() + headSent_, head_.length() - headSent_);
+            headSent_ += n; queued += n;
+            if (headSent_ == head_.length()) { head_ = String(); _state = RESPONSE_CONTENT; }
+        }
+        if (_state == RESPONSE_CONTENT) {
+            const size_t n = c->add(data_ + _sentLength, _contentLength - _sentLength, 0);     // 0: do not copy
+            _sentLength += n; queued += n;
+            if (_sentLength == _contentLength) _state = RESPONSE_END;
+        }
+        _writtenLength += queued;
+        if (queued) c->send();
+        return queued;
+    }
+private:
+    const char* data_;
+    String      head_;
+    size_t      headSent_ = 0;
+};
 // Too much at once: a browser tries again by itself.
 static void replyBusy(AsyncWebServerRequest* r) {
     if (r->url().startsWith("/api/")) { replyError(r, 503, "busy"); return; }
@@ -167,10 +207,7 @@ void RestAdapter::begin() {
         if (pages_ >= MAX_PAGES) { replyBusy(r); return; }
         pages_++;
         r->onDisconnect([this]() { pages_--; });
-        AsyncWebServerResponse* a = r->beginResponse(200, "text/html", PAGE_GZ, sizeof PAGE_GZ);
-        a->addHeader("Content-Encoding", "gzip");
-        a->addHeader("Cache-Control", "no-cache");      // a new firmware may bring a new page
-        r->send(a);
+        r->send(new PageResponse(PAGE_GZ, sizeof PAGE_GZ));
     };
     server_.on("/", HTTP_GET, page);
     server_.on("/index.html", HTTP_GET, page);
