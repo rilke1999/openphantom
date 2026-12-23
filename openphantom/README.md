@@ -89,7 +89,7 @@ post /setup '{"target":"startpos"}'
 
 **The board moves by itself:** 7 seconds after switching on it finds its zero point, then it
 pulls every piece to the middle of its square, which takes about a minute. Keep your hands off, or
-press Stop before. Both can be turned off in the settings (`home_start`, `centre_home`).
+choose "Stop the motors" in the board menu before. Both can be turned off in the settings (`home_start`, `centre_home`).
 
 A WebSocket at `/api/v1/events` streams live board changes and motion phases, and
 the built-in web UI (served at `/`) wraps all of this.

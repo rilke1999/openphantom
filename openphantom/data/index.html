@@ -17,12 +17,12 @@ header{display:flex;align-items:center;gap:8px;padding:8px 16px;position:sticky;
 button,input,select,summary{min-height:44px;font:inherit;color:inherit}
 button,input,select{border:1px solid var(--edge);border-radius:8px;padding:8px 12px;background:var(--bg)}
 button,summary{cursor:pointer}
-.main{background:var(--acc);color:var(--bg);font-weight:600}.stop,#toast.bad{background:#b02a2a;color:#fff}header .stop{margin-left:auto;font-weight:600}
+.main{background:var(--acc);color:var(--bg);font-weight:600}.stop,#toast.bad{background:#b02a2a;color:#fff}
 :disabled{opacity:.5;cursor:default}
 :focus-visible{outline:3px solid var(--acc);outline-offset:2px}h2:focus{outline:0}
 input,select{width:100%;padding:8px;background:var(--panel)}
 input[type=checkbox]{width:22px;height:22px;min-height:0;margin:0}
-#mode{width:112px}#gear{display:grid;place-items:center;padding:0;flex:0 0 44px}#gear[aria-expanded=true]{color:var(--acc)}
+#mode{width:112px;margin-left:auto}#bat{display:flex;align-items:center;gap:5px;color:var(--mut);padding:0 4px}#bat b{font-size:13px;font-variant-numeric:tabular-nums}#fill{fill:#2a9d5f}#bat.low #fill{fill:#d9453f}#gear{display:grid;place-items:center;padding:0;flex:0 0 44px}#gear[aria-expanded=true]{color:var(--acc)}
 section,details{background:var(--panel);border-radius:10px;padding:12px 16px}
 details{padding:0 16px}section details{padding:0}details[open]{padding-bottom:12px}summary{font-weight:600;padding:10px 0}
 label{display:grid;grid-template-columns:1fr 140px;gap:10px;align-items:center;min-height:44px;margin:6px 0}
@@ -58,7 +58,7 @@ dialog{max-width:min(420px,90vw);border:1px solid var(--edge);border-radius:12px
 #sens{display:grid;grid-template-columns:repeat(10,1fr);gap:3px;max-width:380px;margin:10px 0}#sens span{aspect-ratio:1;display:grid;place-items:center;border:1px solid var(--edge);border-radius:4px;font-size:11px;color:var(--mut)}#sens .in{background:#7a879f33}#sens .was{background:#2a9d5f55;color:var(--txt)}#sens .on{background:#2a9d5f;color:#fff}#sens .no{visibility:hidden}
 #promo{position:absolute;inset:auto 3% 45%}
 #moves{margin:0;max-height:300px;overflow:auto;padding:0;list-style:none;counter-reset:n;font-variant-numeric:tabular-nums}#moves li{display:grid;grid-template-columns:34px 1fr 1fr;padding:4px 0;border-bottom:1px solid var(--bg)}#moves li::before{counter-increment:n;content:counter(n)".";color:var(--mut)}#moves .new{font-weight:700;color:var(--acc)}
-#games a{display:block;padding:11px 0}
+#games{width:min(560px,92vw)}#games div{max-height:55vh;overflow:auto;margin:0 0 14px}#games a{display:block;padding:11px 0;border-bottom:1px solid var(--bg)}
 #log{white-space:pre-wrap;font-size:12px;height:180px;overflow:auto;margin:0}
 #settings{grid-template-columns:repeat(2,minmax(0,1fr))}
 .bar,.first{grid-column:1/-1}.first{outline:2px solid var(--acc)}.bar{display:flex;justify-content:space-between;align-items:center}
@@ -73,10 +73,10 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0 0 12px}dd{m
 <body>
 <header>
  <div id="dot"></div><h1>Open<span>Phantom</span></h1>
- <button class="stop" onclick="stop()">Stop</button>
  <select id="mode" aria-label="Who moves the pieces" onchange="setMode(this.value)">
   <option value="bluetooth">Bluetooth (original app)</option><option value="wifi">WiFi</option><option value="simon">Simon</option>
  </select>
+ <span id="bat" role="img" hidden><svg width="30" height="16" viewBox="0 0 30 16" aria-hidden="true"><rect x="1" y="1" width="25" height="14" rx="3.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M28 5.5v5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><rect id="fill" x="3.4" y="3.4" height="9.2" rx="1.6"/><path id="bolt" d="M15.5 2.2 9.6 8.9h4.2l-1.3 4.9 6-6.8h-4.3z" stroke="var(--panel)" stroke-width="1" fill="currentColor"/></svg><b id="pct"></b></span>
  <button id="gear" aria-label="Settings" aria-expanded="false" onclick="location.hash=location.hash==='#settings'?'':'settings'">
   <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="11" cy="11" r="8" stroke-width="3.4" stroke-dasharray="3.14 3.14"/><circle cx="11" cy="11" r="5" stroke-width="3"/></svg>
  </button>
@@ -98,6 +98,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0 0 12px}dd{m
      <button id="swap" aria-expanded="false" onclick="openSides()" hidden>Change sides</button>
      <button id="resign" onclick="resign()" hidden>Resign</button>
      <button onclick="turned=!turned;draw()">Turn the view</button>
+     <button id="gamesbtn" onclick="$('games').showModal()" hidden>Download games (PGN)</button>
     </div></details>
     <details class="menu"><summary aria-label="Board menu"><svg width="20" height="20" viewBox="0 0 20 20" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M2 4h16M2 10h16M2 16h16"/></svg></summary><div>
      <button class="mot" onclick="post('/home')">Calibrate: find the zero point</button>
@@ -105,6 +106,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0 0 12px}dd{m
      <button class="mot" onclick="post('/setup',{target:game.fen})">Set up the pieces as shown</button>
      <button onclick="openTest()">Sensor test</button>
      <button onclick="restart()">Restart the board</button>
+     <button onclick="stop()">Stop the motors</button>
      <button onclick="location.hash='settings'">All settings</button>
     </div></details>
     <form id="say" onsubmit="sayMove(this.move);return false"><input name="move" aria-label="Move in chess notation" placeholder="Move, like Nf3" maxlength="12" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"><button class="main">Play</button></form>
@@ -128,8 +130,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0 0 12px}dd{m
     <label>The motors set up the pieces<input type="checkbox" name="tidy" checked></label>
     <div class="btns"><button class="main" id="start"></button><button type="button" onclick="openNew(false)">Cancel</button></div>
    </section></form>
-   <details id="games" hidden><summary>Games (download as PGN)</summary><div></div></details>
-   <details><summary>Events</summary><pre id="log" tabindex="0" aria-label="Events"></pre></details>
+   <details id="events" hidden><summary>Events</summary><pre id="log" tabindex="0" aria-label="Events"></pre></details>
   </div>
  </div>
  <div id="settings" hidden>
@@ -185,6 +186,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0 0 12px}dd{m
    <div class="btns"><button onclick="sensSeen={};drawSensors()">Start again</button></div>
    <p class="mut">Meanwhile the board ignores moves, and Simon waits. The motors stay off.</p>
   </details>
+  <section><label>Debug view: show events beside the board<input type="checkbox" id="debug" onchange="setDebug(this.checked)"></label></section>
   <details><summary>Reset</summary>
    <p class="mut">Erases all settings, the WiFi network and the password. The board restarts; join its network "OpenPhantom-setup" and open http://192.168.4.1. Without this page: unplug the cable, switch the board on and off four times, two seconds each, then switch it on and leave it on.</p>
    <div class="btns"><button class="stop" onclick="resetAll()">Reset</button></div>
@@ -192,6 +194,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0 0 12px}dd{m
   </div>
  </div>
 </main>
+<dialog id="games" aria-labelledby="gamesh"><h2 id="gamesh">Download games (PGN)</h2><div></div><button onclick="this.parentNode.close()">Close</button></dialog>
 <div id="toast" role="alert"></div>
 <script>
 // Served by the board. For development: open the file with ?host=<address>
@@ -259,6 +262,12 @@ async function refresh(what=STATUS|GAME){
 }
 function showStatus(){
  const s=st,bat=s.battery_pct;
+ $('bat').hidden=!(bat>=0);
+ if(bat>=0){
+  const t='Battery '+bat+' %'+(s.charging?', charging':s.external_power?', on mains':'');
+  $('bat').title=t;$('bat').setAttribute('aria-label',t);$('bat').className=bat<20?'low':'';
+  text('pct',bat+' %');$('fill').setAttribute('width',(20.2*bat/100).toFixed(1));$('bolt').style.display=s.charging?'':'none';
+ }
  document.querySelectorAll('.mot').forEach(b=>b.disabled=s.safe_mode);
  $('status').replaceChildren(...Object.entries({Now:PHASE[s.state]||(s.homed?'Ready':'Not homed'),Motors:s.drivers_answered?'answering':'no answer','Pieces seen':s.pieces_detected,
   Battery:bat==null?'unknown':bat+' %'+(s.charging?', charging':''),Address:s.hostname+'.local, '+s.ip,Firmware:s.firmware}).flatMap(([k,v])=>[el('dt',{},k),el('dd',{},v)]));
@@ -309,10 +318,20 @@ async function sayMove(i){
 }
 async function resign(){if(await sure(simon()?'Resign this game?':side(game.turn==='white')+' resigns?','Resign'))await post('/game/resign');}
 async function restart(){if(await sure('The board starts again, looks for its zero point and centres the pieces. Keep your hands off meanwhile.','Restart')&&await post('/restart'))toast('The board restarts.');}
+// Kept in this browser only
+function setDebug(on){
+ $('debug').checked=on;$('events').hidden=!on;
+ try{localStorage.debug=on?1:'';}catch(e){}
+}
 function openTest(){location.hash='settings';setTimeout(()=>{$('sensors').open=true;$('sensors').scrollIntoView();},300);}
 // A menu closes after a choice, on a click elsewhere and on Escape
 addEventListener('click',e=>document.querySelectorAll('.menu[open]').forEach(m=>{if(!m.contains(e.target)||e.target.closest('.menu>div button'))m.open=false;}));
-addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelectorAll('.menu[open]').forEach(m=>{m.open=false;m.firstElementChild.focus();});});
+addEventListener('keydown',e=>{
+ if(e.key!=='Escape'||document.querySelector('dialog[open]'))return;
+ const open=document.querySelectorAll('.menu[open]');
+ if(open.length)open.forEach(m=>{m.open=false;m.firstElementChild.focus();});
+ else if(location.hash==='#settings')location.hash='';                // back to the board
+});
 function draw(){
  const on=!locked&&!misses&&game.fen,W=game.turn==='white',S=simon(),his=S===game.turn,over=game.result!=='ongoing',l=game.last_move,byS=game.last_by==='engine';
  $('dot').className=on?'on':'';$('wrap').className=on?'':'off';
@@ -325,7 +344,7 @@ function draw(){
  const m=san.length===rec.m.length?san:rec.m.map(pretty),k=$('moves');
  $('resign').hidden=over||!game.moves;
  if(k.title!==''+m){k.title=''+m;$('movebox').hidden=!m[0];k.replaceChildren(...m.flatMap((x,i)=>i%2?[]:[el('li',{},el('span',{className:i===m.length-1?'new':''},x),el('span',{className:i+1===m.length-1?'new':''},m[i+1]||''))]));k.scrollTop=1e6;}
- text('facts',st.pieces_detected===undefined?'':[st.pieces_detected+' pieces seen',game.lane&&Object.keys(game.lane).length?Object.keys(game.lane).length+' taken, places known':'',st.battery_pct>=0?'battery '+st.battery_pct+' %'+(st.charging?', charging':''):''].filter(x=>x).join(' \u00b7 '));
+ text('facts',st.pieces_detected===undefined?'':[st.pieces_detected+' pieces seen',game.lane&&Object.keys(game.lane).length?Object.keys(game.lane).length+' taken, places known':''].filter(x=>x).join(' \u00b7 '));
  drawBoard();notes();drawSensors();
 }
 function players(p){
@@ -472,7 +491,7 @@ function openSides(on=$('sides').hidden){
  $('sides').querySelector('h2').focus();
 }
 async function changeSides(){
- sel=null;if(await post('/game/change_sides')){openSides(false);toast('The pieces change ends. Stop ends it.');}
+ sel=null;if(await post('/game/change_sides')){openSides(false);toast('The pieces change ends. The board menu can stop it.');}
  refresh(ENGINE);
 }
 async function swapSides(){
@@ -485,8 +504,9 @@ async function swapSides(){
 async function loadGames(){
  try{
   const g=(await get('/games')).games;
-  $('games').lastChild.replaceChildren(...g.map(x=>el('a',{href:BASE+'/games/'+x.id+'.pgn',download:x.id+'.pgn'},x.date+'  '+x.white+' \u2013 '+x.black+'  '+x.result+', '+x.moves+' moves')));
-  $('games').hidden=!g.length;
+  const link=(id,t)=>el('a',{href:BASE+'/games/'+id+'.pgn',download:id+'.pgn'},t);
+  $('games').querySelector('div').replaceChildren(...(g.length>1?[link('all','All games in one file')]:[]),...g.map(x=>link(x.id,x.date+'  '+x.white+' \u2013 '+x.black+'  '+x.result+', '+x.moves+' moves')));
+  $('gamesbtn').hidden=!g.length;
  }catch(e){}
 }
 // The board describes its settings itself
@@ -612,6 +632,7 @@ async function openWs(){
 }
 document.onvisibilitychange=()=>{openWs();refresh(ALL);};
 addEventListener('hashchange',view);
+try{setDebug(!!localStorage.debug);}catch(e){}
 draw();view();refresh(ALL);openWs();loadGames();
 </script>
 </body>
