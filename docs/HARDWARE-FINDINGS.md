@@ -78,10 +78,15 @@ f1-g2 and g1-f3, and then castled: king e1-g1, rook h1-f1. No false stop, and th
 sensors showed the expected squares after every move. That makes seven moves in a row
 since the third homing.
 
-**Speeds 4 and 5.** At each speed the queen went d8-d3 and back, five squares straight each way, and the
-sensors showed the expected squares after both moves. Only straight moves so far, no
-corners with a piece. The load cannot be read at these speeds, so an obstacle would not
-be felt.
+**Speeds 4 and 5.** At each speed the queen went d8-d3 and back, five squares straight
+each way, and the sensors showed the expected squares after both moves. Only straight
+moves so far, no corners with a piece. The load cannot be read at these speeds, so an
+obstacle would not be felt.
+
+**Speed 1, silent.** The knight went b8-c6 and back, with corners and between other
+pieces, in 8.7 s and 5.9 s including the way to the piece. No false stop, and the
+sensors showed the expected squares after both moves. Each of the five speeds has now
+moved pieces on the real board.
 
 ## Two board versions
 
