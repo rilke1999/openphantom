@@ -172,8 +172,9 @@ Address map, auxiliary channels and a preliminary schematic: [MULTIPLEXERS.md](M
 
 - What GPIO 4 switches on version 2.
 - Centring ran once on the real board (2026-12-23), by itself after homing: the sensors saw 28 of 32
-  pieces before and all 32 afterwards. But only the black pieces, which come first, ended in the
-  middle; the white ones stood about 5 mm off, towards the middle of the board. No collision was reported. Cause not found yet.
+  pieces before and all 32 afterwards. No false stop. Measured from a photo taken from above, on
+  the bases of the pieces and to about 1 mm: White and Black both stand 1.3 mm off the middle, in the same
+  direction, towards Black. The eye is misled: from above the tall pieces seem to lean outwards.
 - Corners at speeds 4 and 5 have not been tried on the real board.
 - How can homing avoid moving pieces?
 
