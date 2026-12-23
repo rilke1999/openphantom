@@ -45,7 +45,7 @@ take the pawns home afterwards.
 |---|---|
 | Homing, moves, captures, castling by the board's motors | works on one real board, each tried a few times |
 | Homes by itself at start | works on the real board, tried once |
-| Pulls every piece to the middle of its square after homing | works on the real board, tried once: 28 of 32 pieces seen before, all 32 after, up to 3 mm off the middle; a correction is not tried yet |
+| Pulls every piece to the middle of its square after homing | works on the real board, tried once: 28 of 32 pieces seen before, all 32 after, on average 1.7 mm off the middle |
 | **Simon**, a chess engine on the board | plays on the real board; no complete game yet. Complete games in emulation |
 | Chess clock, beeps, king in check and mated, change of sides by the motors, games as PGN | tested in emulation only |
 | Choosing the mode with pawns on the middle squares | tested in emulation only |

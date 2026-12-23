@@ -209,6 +209,8 @@ Address map, auxiliary channels and a preliminary schematic: [MULTIPLEXERS.md](M
   pieces before and all 32 afterwards. No false stop. Measured from two photos, on the bases of the pieces: they
   stood 1.3 to 2.6 mm off the middle towards Black, White by the sharper photo 2.6 mm, and about 1 mm to the left.
   That is where the last pull comes from: the pieces trail the magnet by about 4 mm. We now pull further.
+  **Checked afterwards** on a photo of the starting position, 15 pawns, to about 1 mm: they stand 1.7 mm off the middle on average, at
+  most 3 mm, White a little to the right, Black a little to the left and down. Good enough, nothing to correct.
 - Corners at speeds 4 and 5 have not been tried on the real board.
 - How can homing avoid moving pieces?
 
