@@ -39,6 +39,8 @@ two touches at the bottom agree within 2.6 mm.
 
 **First piece moved** by this firmware on a real board, right after that: a pawn from
 d2 to d3 at speed 2. The sensors saw d2 empty and d3 occupied afterwards.
+Then the knight from b1 to c3 at speed 2, between the pawns on b2 and c2: it arrived,
+both pawns were still seen on their squares, and the corners caused no false stop.
 
 ## Two board versions
 
@@ -70,8 +72,8 @@ Address map, auxiliary channels and a preliminary schematic: [MULTIPLEXERS.md](M
 ## Open
 
 - What GPIO 4 switches on version 2.
-- Moves around other pieces, captures, castling and speeds 3 to 5 have not been
-  tried on the real board.
+- Captures, castling, centring and speeds 3 to 5 have not been tried on the real
+  board.
 
 ## Trying it
 
