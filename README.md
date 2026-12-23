@@ -28,6 +28,8 @@ No app, no account, no cloud. MIT licence.
 - **Against [Simon](https://github.com/Markus-Apfelbeck/retro-software/tree/main/simon)**, the chess engine on the board itself. Move your pieces by hand, with a tap on the web
   page or typed in, `Nf3` or `Sf3`; the motors move his. Choose his strength, your colour and a chess clock under "New game".
 - **A new game:** the motors put all pieces back, the taken ones too. If you do it by hand, the new game starts by itself.
+- **Two players**, both at the board, or one of them on the web page, in another room for example: the motors make
+  the moves of whoever plays on the page, and the page shows what is moved by hand.
 - **Chess clock** with your own time: minutes for each side and seconds for every move.
 - **Take back** a move: the motors put the pieces back, the taken ones too.
 - **Replay a game:** drop a PGN file on the page, or choose one of eleven famous games or one of your own. The motors play it, as

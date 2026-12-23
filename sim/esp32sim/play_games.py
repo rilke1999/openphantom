@@ -645,9 +645,10 @@ def clock(a):
     if w2 - w3 > 0.3 or s0 - s3 > 0.3: b.wrong("the clock runs while the motors run")
     m = b.reply(); b.settle(f"g1f3, Simon {m}", m)
     b.events(); b.look(); b.lines.clear()
-    b.hand("d2", "d5=P"); b.pause(2.5)
-    if heard("d2d5, not a legal move") < 1: b.wrong("no beep for a wrong move")
-    b.lines.clear(); b.hand("d5"); b.pause(1.5); b.hand("d2=P"); b.pause(2)
+    far = next(q for q in ("d5", "c5", "h5", "a5") if b.pos.b[number(q)] == ".")
+    b.hand("d2", far + "=P"); b.pause(2.5)
+    if heard(f"d2{far}, not a legal move") < 1: b.wrong("no beep for a wrong move")
+    b.lines.clear(); b.hand(far); b.pause(1.5); b.hand("d2=P"); b.pause(2)
     if heard("the pawn is back"): b.wrong("a beep although nothing is wrong")
     b.until(lambda: b.get("/game")["result"] != "ongoing", 70, "White's time to be up"); b.flag = True
     if b.get("/game").get("winner") != "black": b.wrong("Black has won on time, the game says " + str(b.get("/game").get("winner")))

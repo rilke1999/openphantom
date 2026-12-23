@@ -88,7 +88,7 @@ the original app. The goals of stage 3 still hold.
 
 ## Later
 
-Famous games on the web page and in the REST API, thinking on the person's time, a show mode with famous games, online
+Two players over the internet (needs encryption and a way in from outside), thinking on the person's time, a show mode with famous games, online
 play, encrypted connections.
 
 ## Smaller code, assembler?
