@@ -39,7 +39,10 @@ void setup() {
     pinMode(BUZZER_PIN, OUTPUT);
     digitalWrite(BUZZER_PIN, LOW);         // quiet, and no current through it
 
-    Serial.printf("Board version: %d%s\n", boardPins().version, boardPins().version ? "" : " (not recognised)");   // before any other pin is used
+    // Before any other pin is used
+    Serial.printf("Board version: %d%s\n", boardPins().version, boardPins().version ? "" : " (not recognised)");
+    if (boardPins().version != TESTED_BOARD_VERSION)
+        Serial.printf("WARNING: untested board version. This firmware has only been tested on version %d.\n", TESTED_BOARD_VERSION);
     settings.begin();
     if (!SPIFFS.begin(true)) Serial.println("SPIFFS mount failed");
     Serial.printf("TMC drivers: %s\n", core.begin() ? "both answered" : "NO ANSWER (check TMC_RX_PIN / TMC_TX_PIN)");
@@ -56,8 +59,6 @@ void setup() {
     Serial.printf("Ready on port 80, %u bytes of heap free\n", (unsigned)ESP.getFreeHeap());
 }
 
-// The battery is not sampled: which input carries it is not known, and
-// analogRead() on a guess (GPIO35) would take a hall-sensor line out of service.
 void loop() {
     rest.tick();
     console.tick();

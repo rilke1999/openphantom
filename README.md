@@ -12,6 +12,13 @@
 > that still hasn't arrived in any usable form. So we built it ourselves.
 > **Free your Phantom.** 🔓♟️
 
+> **Tested on one board only: mainboard version 2.** The Phantom exists with at
+> least two mainboard versions that use some pins differently, and the wrong
+> assignment can short an output. OpenPhantom recognises the version when it
+> starts. On any other version it shows an **"untested"** warning on the web
+> page, in the API status and on the USB console.
+> Details: [docs/HARDWARE-FINDINGS.md](docs/HARDWARE-FINDINGS.md).
+
 Status 2026-12-23. Protocol reference: [docs/API.md](docs/API.md). Findings from the stock 3.x firmware: [docs/STOCK-FIRMWARE-FINDINGS.md](docs/STOCK-FIRMWARE-FINDINGS.md). **Custom-firmware plan (WiFi REST): [docs/CUSTOM-FIRMWARE.md](docs/CUSTOM-FIRMWARE.md).** Bring-up & testing vs stock: [docs/BRINGUP-AND-TESTING.md](docs/BRINGUP-AND-TESTING.md). Read-only probe: [tools/phantom_probe.py](tools/phantom_probe.py). Firmware images: [firmware/](firmware/).
 
 **You very likely do not need the app, new firmware or a screwdriver.** The board is controlled over unprotected Bluetooth LE, the protocol is largely known, and two open-source projects already drive it. None of this has been tried on your board yet.

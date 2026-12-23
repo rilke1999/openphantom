@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "RestAdapter.h"
+#include "BoardPins.h"
 #include <AsyncJson.h>
 #include <SPIFFS.h>
 #include <WiFi.h>
@@ -14,9 +15,12 @@ static void replyError(AsyncWebServerRequest* r, int code, const char* error, co
     if (detail) d["detail"] = detail;
     reply(r, code, d);
 }
+// A name or a number from 1 to 5; nothing at all: 0, the one in the settings.
 static bool speedOf(JsonVariantConst v, SpeedClass& s) {
-    const char* n = v | "mid";
-    for (int i = 0; i < 3; i++) if (!strcmp(n, DRIVE_TIERS[i].name)) { s = (SpeedClass)i; return true; }
+    s = 0;
+    if (v.isNull()) return true;
+    for (int i = SPEED_MIN; i <= SPEED_MAX; i++)
+        if (v.is<const char*>() ? !strcmp(v.as<const char*>(), SPEEDS[i].name) : v.as<int>() == i) { s = i; return true; }
     return false;
 }
 
@@ -65,7 +69,7 @@ void RestAdapter::begin() {
 
     // Motion
     post("/api/v1/home",      [this](AsyncWebServerRequest* r, JsonObjectConst) { Command c{}; c.type = CmdType::Home; submit(r, c); });
-    post("/api/v1/calibrate", [this](AsyncWebServerRequest* r, JsonObjectConst) { Command c{}; c.type = CmdType::Calibrate; submit(r, c); });
+    post("/api/v1/centre", [this](AsyncWebServerRequest* r, JsonObjectConst) { Command c{}; c.type = CmdType::Centre; submit(r, c); });
     post("/api/v1/stop",      [this](AsyncWebServerRequest* r, JsonObjectConst) { Command c{}; c.type = CmdType::Stop; submit(r, c); });
     post("/api/v1/setup",     [this](AsyncWebServerRequest* r, JsonObjectConst b) {
         Command c{}; c.type = CmdType::AutoSetup;
@@ -92,7 +96,7 @@ void RestAdapter::begin() {
     post("/api/v1/magnet",    [this](AsyncWebServerRequest* r, JsonObjectConst b) { Command c{}; c.type = CmdType::Magnet; c.magnet = (b["on"] | false) ? constrain(b["magnet"] | 1, 1, 4) : 0; submit(r, c); });
     post("/api/v1/speed",     [this](AsyncWebServerRequest* r, JsonObjectConst b) {
         Command c{}; c.type = CmdType::SetSpeed;
-        if (!speedOf(b["class"], c.speed)) { replyError(r, 400, "bad_speed"); return; }
+        if (!speedOf(b["speed"], c.speed) || !c.speed) { replyError(r, 400, "bad_speed"); return; }
         submit(r, c);
     });
 
@@ -126,13 +130,16 @@ void RestAdapter::getStatus(AsyncWebServerRequest* r) {
     JsonDocument d;
     d["firmware"] = OPENPHANTOM_VERSION;
     d["safe_mode"] = OPENPHANTOM_SAFE_MODE != 0;
+    d["board_version"] = boardPins().version;             // 0 = not recognised
+    d["board_tested"] = boardPins().version == TESTED_BOARD_VERSION;
     d["state"] = s.phase; d["homed"] = s.homed; d["busy"] = s.busy;
     d["x"] = s.pos.x; d["y"] = s.pos.y;
     if (s.error) d["last_error"] = s.error;
     d["queue_len"] = s.queued;
     d["drivers_answered"] = core_.driversAnswered();
     d["pieces_detected"] = core_.board().count();
-    d["battery_pct"] = nullptr;      // the battery input is not known yet
+    if (s.battery >= 0) d["battery_pct"] = s.battery; else d["battery_pct"] = nullptr;
+    d["external_power"] = s.wall; d["charging"] = s.charging; d["charged"] = s.charged;
     d["setup_ap"] = net_.isAccessPoint();
     d["hostname"] = net_.hostname();
     d["ip"] = (net_.isAccessPoint() ? WiFi.softAPIP() : WiFi.localIP()).toString();

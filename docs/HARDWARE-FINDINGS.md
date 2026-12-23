@@ -13,7 +13,10 @@ means what the stock 3.x firmware prints while it starts.
 | Reach | No magnet reaches the lane corners; see `include/Magnets.h` | published |
 | Sensors | One address per square; see the table in `src/Sensors.cpp` | published, identical in the stock 3.x firmware; rank 8 read correctly once GPIO 18 was used |
 | Board version | Two pin assignments exist, see below. Ours is version 2 | stock firmware, measured |
-| Motor load | StallGuard reads 134 to 214 at 50 mm/s and 428 mA, lower while the speed changes | measured |
+| Motor load, moving freely | StallGuard at 428 mA, motor A / B: 134-212 / 124-242 at 50 mm/s, 74-128 / 66-146 at 22 mm/s, 46-96 / 36-112 at 15 mm/s | measured |
+| Motor load at a stop | 172 / 44 at 50 mm/s; at 22 mm/s never below 32. The value jumps because the motor slips, so a fixed limit does not work | measured |
+| Homing check | the stock log of our board shows `SENSOR INIT: 0 SENSOR END: 97`. In emulation it prints that only if the lane sensor beside rank 2 really sees magnet 3 | measured, emulation |
+| Sensor range | a carriage magnet is seen from somewhere between 6 and 9.5 mm away | measured |
 
 ## Two board versions
 
@@ -37,17 +40,18 @@ on rank 8. Now `include/BoardPins.h` finds the version first, and drives neither
 pin if it is not recognised.
 
 After the correction all of rank 8 is read, and the board ran 11 minutes at rest
-without losing power; the longest run before was 50 s. Motion with the corrected
-pins is still to be tested.
+without losing power; the longest run before was 50 s. It also made dozens of short
+moves and one of 40 cm without a restart.
 
 Address map, auxiliary channels and a preliminary schematic: [MULTIPLEXERS.md](MULTIPLEXERS.md).
 
 ## Open
 
-- Does the supply hold while the motors run, with the corrected pins?
 - What GPIO 4 switches on version 2.
-- Homing has not completed on the real board yet, and no piece has been moved by
-  this firmware there. Both work in emulation.
+- Homing has not completed on the real board yet. Our first version noticed the
+  left stop too late and pushed against it. It now follows the stock firmware
+  ([MOTION-COMPARISON.md](MOTION-COMPARISON.md)) and has only run in emulation.
+- No piece has been moved by this firmware on a real board.
 
 ## Trying it
 

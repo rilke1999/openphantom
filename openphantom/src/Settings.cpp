@@ -5,15 +5,9 @@
 // Same order as enum Set. Keys: at most 15 characters (NVS limit), never renamed.
 static const SettingDef DEFS[] = {
     { "steps_per_sq",  "Steps per square (at 32 microsteps)", "motion", 1000, 16000, (int32_t)STEPS_PER_SQUARE },
-    { "max_speed",     "Top speed (1/32 steps per second)",   "motion", 200, 24000, 10000 },
-    { "accel",         "Acceleration (1/32 steps per s2)",    "motion", 500, 80000, 20000 },
-    { "current_slow",  "Current, slow tier (mA)",             "motion", 100, 1000,  DRIVE_TIERS[SPEED_SLOW].rms_mA },
-    { "current_mid",   "Current, mid tier (mA)",              "motion", 100, 1000,  DRIVE_TIERS[SPEED_MID].rms_mA },
-    { "current_fast",  "Current, fast tier (mA)",             "motion", 100, 1000,  DRIVE_TIERS[SPEED_FAST].rms_mA },
-    { "hold_current",  "Holding current (mA)",                "motion", 50,  600,   TMC_HOLD_mA },
-    { "home_speed",    "Homing speed (1/32 steps per second)","homing", 400, 16000, HOMING_SEEK_SPEED },
-    { "sgthrs",        "StallGuard threshold",                "homing", 1,   255,   HOMING_SGTHRS },
-    { "backoff_steps", "Back-off from the stop (1/32 steps)", "homing", 0,   2000,  HOMING_BACKOFF },
+    { "speed",         "Speed (1 silent to 5 blitz)",           "motion", SPEED_MIN, SPEED_MAX, SPEED_DEFAULT },
+    { "hold_current",  "Current between moves (mA)",            "motion", 50,  600,   TMC_REST_mA },
+    { "stall_jump",    "Load change that means a collision",    "motion", 20,  500,   STALL_JUMP },
     { "invert_a",      "Reverse motor A",                     "wiring", 0,   1,     0 },
     { "invert_b",      "Reverse motor B",                     "wiring", 0,   1,     0 },
     { "flip_ranks",    "Sensor row 1 is rank 8",              "wiring", 0,   1,     0 },

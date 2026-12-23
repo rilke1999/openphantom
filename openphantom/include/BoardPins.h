@@ -29,6 +29,10 @@ struct BoardPins {
     int8_t  power;          // held high by the stock firmware; -1 = drive nothing
 };
 
+// The only version this firmware has run on. On any other it warns: on the USB
+// console, in GET /status and at the top of the web page.
+constexpr uint8_t TESTED_BOARD_VERSION = 2;
+
 // Reads the version on the first call (about 10 ms), then returns the same
 // result. Call it before anything else uses these pins or the multiplexers.
 const BoardPins& boardPins();

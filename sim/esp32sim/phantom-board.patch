@@ -38,10 +38,10 @@ index 11c12b0..27c867b 100644
          return Some(Box::new(ros_driver::RosDriver::with_sim(addr)));
 diff --git a/esp32/src/board/phantom.rs b/esp32/src/board/phantom.rs
 new file mode 100644
-index 0000000..18ba204
+index 0000000..4f70934
 --- /dev/null
 +++ b/esp32/src/board/phantom.rs
-@@ -0,0 +1,523 @@
+@@ -0,0 +1,563 @@
 +//! The Phantom chessboard's mainboard (ESP32-D0WDQ6): a magnet carriage under the board on a
 +//! CoreXY belt drive, which moves the pieces, and a magnetic sensor under every square.
 +//!
@@ -59,11 +59,14 @@ index 0000000..18ba204
 +//! with address 6 selected: 1750 to 2100 means version 2. `rev=1` or `rev=2` (default) picks one.
 +//!
 +//! The mechanics are a model, not a physics claim. A step is made or, against an end stop, lost.
-+//! SG_RESULT is a constant with a small ripple at speed, falls towards 0 at low speed, and is near
-+//! 0 against a stop. A magnet takes the nearest piece within `GRAB_MM`, which then follows exactly.
++//! SG_RESULT is a constant with a small ripple at speed and falls towards 0 at low speed. Against a
++//! stop it jumps between about a fifth of that and all of it: on the real board the motor slips and
++//! the readings do not stay near 0. A magnet takes the nearest piece within `GRAB_MM`, which then follows exactly.
 +//! Geometry and StallGuard level were measured on one real board; the radii are assumptions.
 +//!
-+//! `--board phantom[,rev=1|2][,fen=PLACEMENT][,log=FILE]`: `fen` sets the pieces, `log` writes a timeline: `seconds kind key=value ...`.
++//! `--board phantom[,rev=1|2][,fen=PLACEMENT][,wall=MM@SECONDS][,log=FILE]`: `fen` sets the pieces,
++//! `wall` puts an obstacle at x = MM from that time on, met when moving right, `at=X/Y` is where the
++//! carriage starts, `see=MM` how far a sensor sees its magnets, `log` writes a timeline: `seconds kind key=value ...`.
 +use esp_soc::board::{BoardEdge, BoardModel};
 +use esp_soc::uart::{UartInput, UartRoute};
 +use std::collections::VecDeque;
@@ -171,10 +174,15 @@ index 0000000..18ba204
 +            0x41 => {
 +                // StallGuard4 works in StealthChop only; in SpreadCycle the last value stays
 +                if self.regs[0] & 4 == 0 {
-+                    let rate = CPU_HZ as f64 / self.period.max(idle).max(1) as f64 * self.step_units(address) as f64 / 256.0;
++                    // The other core may be a little ahead of the last step: a pause counts only from 2 ms on
++                    let period = if idle > CPU_HZ / 500 { self.period.max(idle) } else { self.period };
++                    let rate = CPU_HZ as f64 / period.max(1) as f64 * self.step_units(address) as f64 / 256.0;
 +                    let ripple = (self.units >> 8 & 7) as f64 * 5.0 - 17.0;
 +                    let free = (SG_FREE + ripple) * (rate / SG_FULL_SPEED).min(1.0);
-+                    self.sg = if self.blocked { 8 } else { free as u32 & 0x1fe };
++                    // One new value per four full steps, as in the chip; 0.2 to 1 times the free one
++                    let slip = (self.lost / (1024 / self.step_units(address)).max(1) as u64).wrapping_mul(2_654_435_761) >> 24 & 255;
++                    let share = if self.blocked { 0.2 + slip as f64 / 320.0 } else { 1.0 };
++                    self.sg = (free * share) as u32 & 0x1fe;
 +                }
 +                self.sg
 +            }
@@ -212,6 +220,10 @@ index 0000000..18ba204
 +struct Move { start: u64, units: [i64; 2], count: [u64; 2], peak: [f64; 2], sent: [i64; 2], mark: (u64, [i64; 2]), from: [f64; 2], lost: u64 }
 +
 +pub struct Phantom {
++    /// An obstacle for the carriage: millimetres and the cycle from which it is there.
++    wall: Option<(f64, u64)>,
++    /// How far from its middle a sensor sees one of the carriage's magnets.
++    see: f64,
 +    pins: Pins,
 +    /// Multiplexer outputs the firmware drives too: a short circuit between two outputs.
 +    shorted: u64,
@@ -240,17 +252,36 @@ index 0000000..18ba204
 +    /// `options` is what follows the board's name: `,rev=1|2` and `,log=FILE`.
 +    pub fn with_options(options: &str) -> Result<Self, String> {
 +        let (mut pins, mut log, mut fen) = (REV2, None, START_FEN);
++        let mut wall = None;
++        let (mut at, mut see) = (None, MAGNET_SENSOR_MM);
 +        for o in options.split(',').skip(1) {
 +            match o.split_once('=') {
 +                Some(("rev", "1")) => pins = REV1,
 +                Some(("rev", "2")) => pins = REV2,
 +                Some(("fen", placement)) => fen = placement,
 +                Some(("log", file)) if !file.is_empty() => log = Some(file),
-+                _ => return Err(format!("unknown option '{o}'; phantom takes rev=1, rev=2, fen=PLACEMENT and log=FILE")),
++                Some(("at", p)) => {
++                    let (x, y) = p.split_once('/').and_then(|(x, y)| Some((x.parse::<f64>().ok()?, y.parse::<f64>().ok()?)))
++                        .ok_or_else(|| format!("at={p}: expected X/Y in millimetres"))?;
++                    at = Some((x, y));
++                }
++                Some(("see", r)) => see = r.parse::<f64>().map_err(|_| format!("see={r}: expected millimetres"))?,
++                Some(("wall", w)) => {
++                    let (at, from) = w.split_once('@').unwrap_or((w, "0"));
++                    let number = |t: &str| t.parse::<f64>().map_err(|_| format!("wall={w}: expected MM@SECONDS"));
++                    wall = Some((number(at)?, (number(from)? * CPU_HZ as f64) as u64));
++                }
++                _ => return Err(format!("unknown option '{o}'; phantom takes rev=1, rev=2, fen=PLACEMENT, wall=MM@SECONDS, at=X/Y, see=MM and log=FILE")),
 +            }
 +        }
 +        let mut board = Self::new(pins, log).map_err(|e| format!("cannot write the log: {e}"))?;
 +        board.pieces = place(fen)?;
++        board.wall = wall;
++        board.see = see;
++        if let Some((x, y)) = at {
++            board.drivers[0].units = ((y - x) * UNITS_PER_MM) as i64;
++            board.drivers[1].units = ((y + x) * UNITS_PER_MM) as i64;
++        }
 +        Ok(board)
 +    }
 +    fn new(pins: Pins, log: Option<&str>) -> std::io::Result<Self> {
@@ -258,7 +289,7 @@ index 0000000..18ba204
 +        drivers[0].units = ((START_MM[1] - START_MM[0]) * UNITS_PER_MM) as i64;
 +        drivers[1].units = ((START_MM[1] + START_MM[0]) * UNITS_PER_MM) as i64;
 +        Ok(Phantom {
-+            pins, shorted: 0, drivers, output: 0, packet: Vec::new(), last_byte: 0, line_free: 0, reply: VecDeque::new(), magnet: None, strength: [0; 4], enabled: 0, next_look: 0, pieces: place(START_FEN).unwrap_or_default(), held: None,
++            pins, wall: None, see: MAGNET_SENSOR_MM, shorted: 0, drivers, output: 0, packet: Vec::new(), last_byte: 0, line_free: 0, reply: VecDeque::new(), magnet: None, strength: [0; 4], enabled: 0, next_look: 0, pieces: place(START_FEN).unwrap_or_default(), held: None,
 +            levels: [true; 5], edges: Vec::new(), moving: None, next_sample: 0, reads: 0,
 +            log: log.map(std::fs::File::create).transpose()?.map(std::io::BufWriter::new),
 +        })
@@ -292,7 +323,9 @@ index 0000000..18ba204
 +        let d = &mut self.drivers[m];
 +        let first = d.forward != forward || self.moving.as_ref().is_some_and(|v| v.count[m] == 0);
 +        d.forward = forward;
-+        d.period = if first { u64::MAX } else { cycle - d.last };
++        // Averaged: two motors in proportion make the slower one step unevenly
++        let since = cycle - d.last;
++        d.period = if first { u64::MAX } else if d.period > CPU_HZ / 50 { since } else { (15 * d.period + since) / 16 };
 +        d.last = cycle;
 +        let size = d.step_units(ADDRESS[m]) * if forward { 1 } else { -1 };
 +        if let Some(v) = &mut self.moving {
@@ -309,7 +342,8 @@ index 0000000..18ba204
 +        next[m] += size;
 +        let to = Self::at(next);
 +        // a step further into an end stop is lost; one away from it is made
-+        let into = |i: usize| (to[i] < STOPS_MM[2 * i] && to[i] < from[i]) || (to[i] > STOPS_MM[2 * i + 1] && to[i] > from[i]);
++        let into = |i: usize| (to[i] < STOPS_MM[2 * i] && to[i] < from[i]) || (to[i] > STOPS_MM[2 * i + 1] && to[i] > from[i])
++            || i == 0 && self.wall.is_some_and(|(x, t)| cycle >= t && from[0] <= x && to[0] > x && to[0] > from[0]);
 +        if into(0) || into(1) {
 +            self.drivers[m].lost += 1;
 +            let was = self.drivers.iter().any(|d| d.blocked);
@@ -387,7 +421,7 @@ index 0000000..18ba204
 +                if w % 10 != g8 || w / 10 % 10 != g16 { continue; }
 +                let (x, y) = (mm(file), mm(rank));
 +                let near = |px: f64, py: f64, r: f64| (px - x).hypot(py - y) < r;
-+                if self.pieces.iter().any(|p| near(p.x, p.y, PIECE_SENSOR_MM)) || magnet.is_some_and(|m| near(m[0], m[1], MAGNET_SENSOR_MM)) {
++                if self.pieces.iter().any(|p| near(p.x, p.y, PIECE_SENSOR_MM)) || magnet.is_some_and(|m| near(m[0], m[1], self.see)) {
 +                    levels[w / 100 - 1] = false;
 +                }
 +            }
@@ -538,7 +572,13 @@ index 0000000..18ba204
 +        for _ in 0..7000 { pulse(&mut b, 0, true, 1, &mut t); pulse(&mut b, 1, false, 1, &mut t); }
 +        let c = b.carriage();
 +        assert!((c[0] - STOPS_MM[0]).abs() < 0.1, "{c:?} {} {}", b.drivers[0].step_units(0), b.drivers[0].lost);
-+        assert!(b.drivers[0].lost > 0 && b.drivers[0].read(0x41, t, 0, true) < 20);
++        assert!(b.drivers[0].lost > 0);
++        let mut seen = Vec::new();
++        for _ in 0..400 {
++            pulse(&mut b, 0, true, 1, &mut t); pulse(&mut b, 1, false, 1, &mut t);
++            seen.push(b.drivers[0].read(0x41, t, 0, true));
++        }
++        assert!(seen.iter().any(|&v| v < 60) && seen.iter().any(|&v| v > 100), "{seen:?}");
 +        for _ in 0..200 { pulse(&mut b, 0, false, 1, &mut t); pulse(&mut b, 1, true, 1, &mut t); }
 +        assert!(b.drivers[0].read(0x41, t, 0, true) > 100);
 +    }

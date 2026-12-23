@@ -17,17 +17,19 @@
 #pragma once
 #include "config.h"
 #include "HardwareTMC.h"
+#include "BatteryMeter.h"
+#include "LineMover.h"
+#include "StallDetector.h"
 #include "Kinematics.h"
 #include "PathPlanner.h"
 #include "Sensors.h"
 #include "Settings.h"
-#include <AccelStepper.h>
 #include <atomic>
 #include <functional>
 
 using kinematics::BoardPos;
 
-enum class CmdType : uint8_t { Home, MoveSquare, Play, GotoXY, Magnet, SetSpeed, AutoSetup, Calibrate, Stop,
+enum class CmdType : uint8_t { Home, MoveSquare, Play, GotoXY, Magnet, SetSpeed, AutoSetup, Centre, Stop,
                                Jog, DriverInfo, RawScan };   // bring-up, see Console.h
 
 struct Command {
@@ -47,10 +49,12 @@ struct MotionState {
     bool      homed = false;
     bool      busy  = false;
     BoardPos  pos   = {0, 0};
-    const char* phase = "idle";    // idle, homing, moving, snapping, calibrating
+    const char* phase = "idle";    // idle, homing, moving, snapping, centring
     const char* error = nullptr;   // why the last command failed
     uint32_t  lastCmdId = 0;
     int       queued = 0;
+    int       battery = -1;        // percent, -1 = unknown
+    bool      wall = false, charging = false, charged = false;   // external power, and the charger
 };
 
 class MotionCore {
@@ -72,48 +76,63 @@ public:
     void publish(const char* json) { if (eventFn_) eventFn_(json); if (consoleFn_) consoleFn_(json); }
 
 private:
-    struct Seek { bool stalled; float squares; int freeLoad; };
-
     // All of these run inside the motion task and report problems with fail().
+    // Distances are in mm from the board centre unless they say squares.
+    enum class End : uint8_t { Arrived, Hit, Failed };
+
     bool home();
-    bool calibrate();
+    bool homeSide(int dx, int dy, int magnet, int file, int rank, bool sure);
+    bool magnetSeen(int magnet, int file, int rank);
     bool jog(float dx, float dy);
     void driverInfo();
     bool playMove(const Command& c);
-    bool carry(int ff, int fr, int tf, int tr, SpeedClass s, bool blind = false);
-    bool haul(float x, float y, const path::Point* p, int n);
-    bool clearToLane(int f, int r, SpeedClass s);
+    bool centrePieces();
+    bool carry(int ff, int fr, int tf, int tr, SpeedClass s, bool game, bool blind = false);
+    bool haul(float x, float y, const path::Point* p, int n, SpeedClass s, bool game);
+    bool clearToLane(int f, int r, SpeedClass s, bool game);
     bool autoSetup(const char* target);
-    bool gotoBoard(const BoardPos& p);
-    bool run();                                // to the targets already set
-    Seek seekToStall(int dx, int dy);
-    bool findStop(int dx, int dy);
-    bool shift(float dx, float dy);            // relative, homed or not
-    void setTier(SpeedClass s);
-    void halt();
-    bool cruising(float speed) { return max(fabsf(stepA_.speed()), fabsf(stepB_.speed())) > 0.97f * speed; }
+
+    // Moving. travel() and shift() stop at an obstacle and report "blocked";
+    // seek() expects one. Each raises the current first; rest() lowers it.
+    bool travel(float x, float y, float mm_s, float gain);           // homed only
+    bool shift(float dx, float dy, float mm_s, float gain);
+    End  seek(float dx, float dy, float mm_s);
+    End  run();                                // what line_ has been given
+    linemover::Leg leg(float dx, float dy) const;
+    bool hitSomething(const long from[2]);     // called all the time while moving
+    void setTier(const DriveTier& t);
+    void power();                              // full current of the tier
+    void rest();                               // low current, for standing still
+    void setPosition(float x, float y);
+    float x() const { return (pos_[1] - pos_[0]) / 2.0f / perMm(); }
+    float y() const { return (pos_[1] + pos_[0]) / 2.0f / perMm(); }
     void setMagnet(int m);                     // 1..4, 0 = all off
     void idle();
     Matrix scanBoard();
     void refreshBoard();
+    void readPower();
     void setPhase(const char* p);
     bool fail(const char* why) { if (!error_) error_ = why; return false; }
 
-    float stepsPerSquare() const { return settings_.get(Set::StepsPerSquare) * (float)microsteps_ / 32.0f; }
+    float stepsPerSquare() const { return settings_.get(Set::StepsPerSquare) * (float)tier_.microsteps / 32.0f; }
+    float perMm() const { return stepsPerSquare() / magnets::SQUARE_MM; }
+    SpeedClass speed() const { return (SpeedClass)settings_.get(Set::Speed); }
 
     Settings&    settings_;
     HardwareTMC  tmc_;
-    AccelStepper stepA_{AccelStepper::DRIVER, MOTOR_A_STEP_PIN, MOTOR_A_DIR_PIN};
-    AccelStepper stepB_{AccelStepper::DRIVER, MOTOR_B_STEP_PIN, MOTOR_B_DIR_PIN};
+    linemover::LineMover line_;
+    long         pos_[2] = {0, 0};             // steps of motors A and B, 0 at the board centre
     Sensors      sensors_;
 
     MotionState  state_;                       // guarded by lock_
     Matrix       board_;                       // guarded by lock_
     const char*  error_ = nullptr;
-    int          microsteps_ = 32;             // step positions count these
-    SpeedClass   speed_ = SPEED_MID;
-    uint32_t     lastActivityMs_ = 0, lastScanMs_ = 0;
-    bool         holding_ = false;
+    DriveTier    tier_ = SPEEDS[SPEED_HOMING].setup;   // as set in the drivers
+    bool         resting_ = true;
+    StallDetector stall_[2] = { StallDetector(STALL_JUMP), StallDetector(STALL_JUMP) };
+    uint32_t     loadSeq_ = 0;
+    uint32_t     lastActivityMs_ = 0, lastScanMs_ = 0, lastPowerMs_ = 0;
+    BatteryMeter battery_;
     std::atomic<bool> abort_{false};
 
     QueueHandle_t     queue_ = nullptr;

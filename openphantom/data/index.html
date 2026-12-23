@@ -17,7 +17,7 @@
   .col{display:grid;gap:16px}
   section,details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
   summary{cursor:pointer;font-weight:600}details[open] summary{margin-bottom:10px}
-  #safe{display:none;background:#33290f;color:var(--warn);padding:10px 18px;font-size:14px}
+  #safe,#untested{display:none;background:#33290f;color:var(--warn);padding:10px 18px;font-size:14px}
   label{display:grid;grid-template-columns:1fr 130px;gap:10px;align-items:center;margin:8px 0;font-size:14px}
   input,select{width:100%;padding:8px;background:#0e1118;border:1px solid var(--line);border-radius:6px;color:var(--txt);font:inherit}
   input[type=checkbox]{width:20px;height:20px;justify-self:start}
@@ -46,6 +46,7 @@
   <div id="dot"></div><h1>Open<span>Phantom</span></h1><span id="fw" class="mut">connecting</span>
   <button class="stop" onclick="post('/stop')">Stop</button>
 </header>
+<div id="untested"></div>
 <div id="safe">Safe mode: motors and magnet are locked in this firmware build. Sensors, game and settings work; make the engine's moves by hand.</div>
 <main>
   <div class="col">
@@ -75,9 +76,8 @@
       <dl id="status"></dl>
       <div class="btns">
         <button class="mot main" onclick="post('/home')">Home</button>
-        <button class="mot" onclick="post('/calibrate')">Measure travel</button>
+        <button class="mot" onclick="post('/centre')">Centre the pieces</button>
       </div>
-      <div id="cal"></div>
     </section>
     <details><summary>Motion settings</summary><form id="config" onsubmit="saveConfig(event)"></form></details>
     <details><summary>WiFi</summary>
@@ -99,8 +99,8 @@ let game={},matrix=null,sel=null,safe=false,eng=null;
 const log=m=>{const l=$('log');l.textContent=(new Date().toLocaleTimeString()+'  '+m+'\n'+l.textContent).slice(0,8000);};
 
 const ERR={safe_mode:'motion is locked in safe mode',not_homed:'home the board first',driver_silent:'a motor driver does not answer',
-  no_end_stop:'the end stop was not felt; adjust the StallGuard threshold',no_piece:'the sensor sees no piece there',occupied:'the target square is occupied',
-  no_path:'no way through between the pieces',not_verified:'the piece did not arrive',stopped:'stopped; home the board again',illegal_move:'not a legal move',
+  no_end_stop:'the end stop was not found; see the motion settings',magnet_not_seen:'something is in the way of the carriage, or a sensor is covered; clear the way and home again',no_piece:'the sensor sees no piece there',occupied:'the target square is occupied',
+  no_path:'no way through between the pieces',not_verified:'the piece did not arrive',blocked:'the carriage hit something; clear the way and home the board again',driver_fault:'a motor driver reports a short circuit or overheating; switch the board off',stopped:'stopped; home the board again',illegal_move:'not a legal move',
   engine_turn:"it is the engine's turn",game_over:'the game is over',bad_fen:'not a usable FEN',out_of_range:'value out of range',pieces_missing:'not enough pieces on the board'};
 const say=j=>(ERR[j.error]||j.error)+(j.detail?' ('+j.detail+')':'');
 
@@ -121,10 +121,12 @@ async function refresh(){
   try{
     const s=await get('/status');game=await get('/game');matrix=(await get('/board')).matrix;
     $('dot').className='on';$('fw').textContent='firmware '+s.firmware;
+    $('untested').style.display=s.board_tested?'none':'block';
+    $('untested').textContent='Untested board: '+(s.board_version?'this is mainboard version '+s.board_version:'the mainboard version was not recognised')+'. This firmware has only been tested on version 2. Pins may differ; keep the power switch within reach.';
     safe=s.safe_mode;$('safe').style.display=safe?'block':'none';
     document.querySelectorAll('.mot').forEach(b=>b.disabled=safe);
     $('status').replaceChildren(...[['State',s.state],['Homed',s.homed?'yes':'no'],['Motor drivers',s.drivers_answered?'answering':'no answer'],
-      ['Pieces seen',s.pieces_detected],['Address',s.hostname+'.local, '+s.ip]].flatMap(([k,v])=>[el('dt',{textContent:k}),el('dd',{textContent:v})]));
+      ['Pieces seen',s.pieces_detected],['Battery',s.battery_pct==null?'unknown':s.battery_pct+' %'+(s.charging?', charging':s.charged?', charged':s.external_power?', plugged in':'')],['Address',s.hostname+'.local, '+s.ip]].flatMap(([k,v])=>[el('dt',{textContent:k}),el('dd',{textContent:v})]));
     if(!$('hn').value)$('hn').value=s.hostname;
     draw();
   }catch(e){$('dot').className='';$('fw').textContent='not connected';}
@@ -196,10 +198,7 @@ function onEvent(m){
   else if(m.type==='home')log(m.result==='ok'?'Homed':'Homing');
   else if(m.type==='game')log(m.event==='new'?'New game':m.move+' by '+m.by+(m.swap_piece?'. Replace the pawn by hand':'')+(m.result?', '+m.result:''));
   else if(m.type==='engine')log(m.event==='error'?'Engine error: '+say(m):'Engine is thinking');
-  else if(m.type==='calibration'){
-    const b=el('button',{textContent:'Use threshold '+m.suggested_sgthrs,onclick:()=>post('/config',{sgthrs:m.suggested_sgthrs}).then(ok=>ok&&loadForms())});
-    $('cal').replaceChildren(el('p',{textContent:`Travel ${m.travel_x_squares.toFixed(2)} by ${m.travel_y_squares.toFixed(2)} squares at the current steps per square. Free load ${m.free_load}.`}),b);
-  }else log(JSON.stringify(m));
+  else if(m.type!=='seek'&&m.type!=='home_check')log(JSON.stringify(m));
   refresh();
 }
 function openWs(){

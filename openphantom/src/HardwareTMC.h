@@ -30,13 +30,13 @@ public:
 
     // Apply a DriveTier (microsteps + chopper) with the given current. This
     // changes the microstepping: the caller must rescale its step positions.
-    void applyTier(SpeedClass cls, uint16_t rms_mA);
+    void applyTier(const DriveTier& t);
+
+    // Only the current, for standing still. applyTier() raises it again.
+    void setCurrent(uint16_t rms_mA);
 
     // Switch both output stages off; applyTier() switches them on again.
     void release();
-
-    // Configure StallGuard for sensorless homing (call before a homing seek).
-    void enableStallGuard(uint8_t sgthrs, uint32_t tcoolthrs);
 
     // StallGuard load result (higher = less load), or -1 if the driver did not
     // answer. The library reports a missing reply as 0, which would look
@@ -49,6 +49,10 @@ public:
     void stopWatch();
     Load load();
 
+    // Set by the same task: a driver reports a short circuit or overheating
+    // (DRV_STATUS bits 0 to 5). Stays set until startWatch().
+    uint8_t fault() const { return fault_; }
+
     uint16_t activeMicrosteps() const { return microsteps_; }
 
 private:
@@ -57,10 +61,12 @@ private:
     uint16_t microsteps_ = 0;
     bool     answered_ = false;
     volatile bool     watch_ = false;
+    volatile uint8_t  fault_ = 0;
     volatile uint32_t load_ = 0;                   // seq:10 | a+1:11 | b+1:11
     SemaphoreHandle_t bus_ = nullptr;
     static void watchTask(void* self);
 
-    void configOne(TMC2209Stepper& d, const DriveTier& t, uint16_t rms_mA);
+    void configOne(TMC2209Stepper& d, const DriveTier& t);
+    static uint8_t trouble(TMC2209Stepper& d) { const uint32_t v = d.DRV_STATUS(); return d.CRCerror ? 0 : v & 0x3F; }
     static int stall(TMC2209Stepper& d) { const uint16_t v = d.SG_RESULT(); return d.CRCerror ? -1 : v; }
 };

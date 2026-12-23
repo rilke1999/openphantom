@@ -11,58 +11,128 @@ log of our real board: the same currents and microsteps in the same order, the
 same target positions while centring, and the same homing result (`SENSOR INIT: 0
 SENSOR END: 97`). Mechanics are modelled without friction, belt stretch or real
 magnet forces, so the emulation says what the firmware commands, not what a piece
-does. Currents are calculated from the register values.
+does. Our speeds and curves were fitted to these runs, so agreement here shows
+that we copied the behaviour, not that it works on a real board.
 
-## What the Bluetooth speed setting changes
+## Speeds
 
-Characteristic SPEED (`acb646cc-…`), written while the board starts. The time is
-that of the same 300 mm move across the board. Not stored: 4 is what the backup had.
+Characteristic SPEED (`acb646cc-…`) of the stock firmware, setting `speed` of ours.
+4 is what our board had stored. Speeds are those of the carriage.
 
-| Value | Chopper | Microsteps | Interpolation | Run / hold current | Belt speed, peak | Time |
-|---|---|---|---|---|---|---|
-| 1 silent | StealthChop | 64 | on | 428 / 214 mA | 32 mm/s | over 7 s |
-| 2 slow | StealthChop | 64 | on | 428 / 214 mA | 80 mm/s | 4.4 s |
-| 3 medium | StealthChop | 64 | on | 520 / 275 mA | 184 mm/s | 2.2 s |
-| 4 fast | SpreadCycle | 32 | off | 673 / 337 mA | 272 mm/s | 1.7 s |
-| 5 blitz | SpreadCycle | 16 | off | 734 / 367 mA | 321 mm/s | 1.5 s |
+| Value | Centring and setting up | | Moves of a game | |
+|---|---|---|---|---|
+| 1 silent | StealthChop, 64 microsteps, 428 mA | 31 mm/s | the same | 31 mm/s |
+| 2 slow | StealthChop, 64, 428 mA | 77 mm/s | the same | 77 mm/s |
+| 3 medium | StealthChop, 64, 520 mA | 176 mm/s | the same | 183 mm/s |
+| 4 fast | SpreadCycle, 32, 673 mA | 260 mm/s | the same | 189 mm/s |
+| 5 blitz | SpreadCycle, 16, 734 mA | 307 mm/s | SpreadCycle, 8, 887 mA | 262 mm/s |
 
-Whatever the speed, both drivers go down to 184 / 92 mA about 10 ms after each
-move and back up about 40 ms before the next. They are never switched off.
-Homing always uses StealthChop, 8 microsteps and 428 mA.
+StealthChop runs with interpolation, SpreadCycle without. Homing always uses
+StealthChop, 8 microsteps, 428 mA and 60 mm/s.
 
-## The same moves
+**Without a piece** the carriage moves in a straight line at constant
+acceleration: the top speed is reached after about half a second when setting up,
+a third of a second in a game.
 
-Stock at speed 4, started over Bluetooth (GAME `00`, `0A`, `02`); ours at its
-default `slow`, started over USB or the REST API. All end in the same position,
-with the captured pawn on the same lane square.
+**With a piece** the speed follows an S-curve in time, mirrored at the end. At
+speed 4 it starts with 28 mm/s, passes half speed after 0.22 s and reaches full
+speed after 32 mm. Corners are taken without slowing down. A single diagonal line,
+which one motor drives alone, starts at 20 mm/s instead.
 
-| Move | Stock | OpenPhantom | Closest to another piece, stock / ours |
+**Standing still**, both drivers go down to 184 / 92 mA (run / hold) about 10 ms
+after each move and back up about 40 ms before the next. The stock firmware did
+not switch them off within 38 s of rest.
+
+## Homing
+
+1. 30 mm right and back, so that StealthChop can adjust itself.
+2. Down to the bottom stop. Low current, magnet 4 on for 0.3 s: does the sensor
+   below see it?
+3. If not, 20 mm back and down again, at the same speed. The two positions must
+   agree within 9.6 mm.
+4. 74 mm up, then right to the stop. Magnet 3 on for 0.3 s: the sensor in the
+   lane beside rank 2 must see it.
+
+**How it feels the stop.** The stock firmware reads the motor load (StallGuard) of
+both drivers in turn, as fast as the UART allows, about every 4 ms each. Once a
+motor has moved 4 mm, a change of more than 80 from one reading to the next stops
+both motors at once. There is no fixed limit: the load differs between boards and
+speeds, the sudden change does not. Our first version compared with a fixed
+limit. It passed in emulation, but on the real board it noticed the stop much too
+late.
+
+**Outside homing** the stock firmware does not react to a collision. With an
+obstacle in the way while centring at speed 3 it sent all its steps, about 7 mm
+against the obstacle, and went on with a wrong position. Ours watches the load in
+every move at speeds 1 to 3 and stops with `blocked`. In emulation it pushed for
+less than 1 mm. It starts watching afresh at each corner, where the load changes
+because the motors change speed.
+
+**Neither can feel anything at speeds 4 and 5:** StallGuard4 works only in
+StealthChop. That is why our default is 3. If a piece does not arrive, our
+firmware no longer trusts its position and asks for homing.
+
+## Side by side
+
+The same positions, commands and speeds in both, compared by
+[compare.py](../sim/esp32sim/compare.py). **60 of 64 points agree.** Driver
+settings (mode, microsteps, interpolation, chopper) and currents are identical in
+every move. The other four points all come from our own way around other pieces.
+
+| Move | Speed | Time with the piece, stock / ours | Closest to another piece, stock / ours |
 |---|---|---|---|
-| e2-e4 | straight, 0.9 s | straight, 2.3 s | 49.5 / 50.0 mm |
-| b1-c3 | b1, between the pawns, c3; 1.0 s | same way, 4.1 s | 24.5 / 24.6 mm |
-| e4xd5 | pawn to the lane first, then the capture | same | 71 / 71 mm |
-| e1-g1 | king, then rook around the king | same | 24.5 / 35 mm (rook) |
+| e2-e4 | 1 | 3.55 / 3.51 s | 49.5 / 50.0 mm |
+| e2-e4 | 2 | 1.66 / 1.63 s | same |
+| e2-e4 | 3 | 1.31 / 1.30 s | same |
+| e2-e4 | 4 | 0.91 / 0.91 s | same |
+| e2-e4 | 5 | 0.46 / 0.49 s | same |
+| b1-c3 | 4 | 1.02 / 1.02 s | 24.5 / 25.0 mm |
+| e4xd5, the taken pawn | 4 | 1.42 / 1.42 s | 71.4 / 70.7 mm |
+| e4xd5, the capture | 4 | 0.90 / 0.90 s | 108 / 109 mm |
+| e1-g1, king | 4 | 0.91 / 0.91 s | 47.5 / 47.0 mm |
+| e1-g1, rook | 4 | 1.02 / 1.13 s | 24.5 / 33.2 mm |
 
-The times are from grabbing to releasing the piece.
+Centring one piece at speed 4 takes 1.51 s in the stock firmware and 1.50 s in ours.
 
-## Differences
+**Homing** from six starting positions ends at the right place in both. How far the
+motors pushed against a stop before they halted, in mm for each contact:
 
-| | Stock | OpenPhantom | Worth taking over? |
+| Start (x, y) | Stock | OpenPhantom |
+|---|---|---|
+| -60, -40 | 0.3, 0.3, 0.4 | 0.3, 0.3 |
+| -209, 25, near the left stop | **24.0**, 1.6, 2.3 | 0.4, 0.3 |
+| 150, 150 | 0.7, 0.3, 1.7 | 0.5, 0.4, 1.9 |
+| 207, 198, near the top right corner | 0.2, 0.7 | 2.5, 2.6, 1.6, 1.6 |
+| -209, -198, near the bottom left corner | **24.0**, 6.1, 0.8 | 5.0, 1.8 |
+| 0, -197, near the bottom stop | 2.8, 2.2, 1.7 | 2.6, 2.8, 0.5 |
+
+Up to 5 mm remain when a movement starts right at a stop, as neither firmware
+watches the first 4 mm. How the load jumps at a stop is chance, in the model as on
+the board.
+
+## Different on purpose
+
+| | Stock | OpenPhantom | Why |
 |---|---|---|---|
-| Speed | up to 272 mm/s at speed 4 | 62 mm/s | later, step by step |
-| Target | about 3 mm too far in the direction of travel | exact centre | yes: a piece trails its magnet. To be measured |
-| After release | moves about 10 mm away | stays | yes: the magnet's core still attracts |
-| Grabbing | sets off at once | waits 150 ms | no |
-| Between moves | 184 / 92 mA | drivers off | open: ours saves power, but the carriage can be pushed |
-| Homing order | bottom, then right | left, then bottom | no |
-| Homing, second touch | 15 mm/s | 50 mm/s | **yes**: a softer stop |
-| Homing check | magnet 3 on at the right stop; the sensor below must see it | none | **yes** |
-| Homing current after a stop | reduced within 10 ms | unchanged | **yes** |
+| Something in the way while homing | takes it for the end stop. With an obstacle at x = 100 mm it was wrong by 108 mm and went on centring | reports `magnet_not_seen` and does not move on | the next moves would run into a stop |
+| Something in the way of a move | keeps pushing | stops at once at speeds 1 to 3 | protects belts and gears |
+| Default speed | 4 (stored on our board) | 3 | a collision can be felt |
+| First step of homing | 25 mm to the left, without feeling for the stop | left out | grinds if the carriage stands at the left stop |
+| At power on | homes and centres all pieces | stays still until told to move | nothing should move unasked |
+| Short circuit or overheating of a driver | not seen to react | stops and switches the drivers off | protects the drivers |
+| Way around other pieces | own route | our route, see the table | keeps at least as much distance |
+| Magnet, if several reach the piece | random choice | the one with the shortest way | repeatable |
+| Taking a piece | 0.5 mm beside the centre | at the centre | no reason found for the offset |
 
-## The homing check
+## Not there yet
 
-The mainboard has no end switch we found in use. At the right stop the stock
-firmware switches on magnet 3 for 0.3 s and reads one piece sensor (lane, rank
-2). If that sensor sees the magnet, the position is right. There is also code for
-two infrared sensors on version 2 boards. On our board they are marked as not
-working in its settings, so it does not use them.
+| Function of the stock firmware | OpenPhantom |
+|---|---|
+| Play over Bluetooth with the maker's app | planned as a mode |
+| Sounds | missing |
+| Homing with infrared sensors | not planned; marked as not working on our board |
+| Firmware update over Bluetooth | missing; over USB only |
+| Battery percentage on version 1 boards (estimated from time) | reported as unknown |
+| Factory test | not planned |
+
+Battery and charging: [BATTERY.md](BATTERY.md).

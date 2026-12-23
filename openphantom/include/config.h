@@ -13,7 +13,7 @@
 //  The pin map is hardware and must match the board exactly — do not change it.
 //  The motion/calibration constants are *starting points*; a few are inherently
 //  per-unit and are marked TUNE. They can be overridden at runtime and persisted
-//  to NVS via the REST /config + /calibrate endpoints (see RestAdapter).
+//  to NVS via the REST /config endpoint (see RestAdapter).
 // ============================================================================
 #pragma once
 #include <Arduino.h>
@@ -67,8 +67,8 @@ static constexpr uint8_t MAGNET_PINS[4] = {19, 22, 21, 23};
 //    A 10x10 reed/hall grid read through multiplexers. The inner 8x8 is the
 //    play area; the outer ring (row/col 0 and 9) is the captured-piece lane.
 //    8-bit mux selects pick the group; 16-bit mux selects pick the line; four
-//    data-in pins read four quadrants in parallel. The battery sense shares the
-//    low select lines (hence the overlap on 16/2/15). The data-in pins depend on
+//    data-in pins each carry a quarter of the board. The auxiliary multiplexer
+//    (battery and charger) shares the select lines 16, 2 and 15. The data-in pins depend on
 //    the board version: see BoardPins.h.
 // ----------------------------------------------------------------------------
 static constexpr uint8_t MUX8_SEL[3]   = {12, 14, 16};        // 8-bit mux select
@@ -88,8 +88,8 @@ static constexpr uint8_t PLAY_MAX      = 8;   // inclusive last play index
 // ----------------------------------------------------------------------------
 static constexpr float STEPS_PER_SQUARE = 8000.0f;
 
-// Carriage centre at the left and bottom stops, mm from the board centre. [VENDOR]
-static constexpr float HOME_X_MM = -210.0f, HOME_Y_MM = -198.5f;
+// Carriage centre at the stops, mm from the board centre. [VENDOR]
+static constexpr float STOP_RIGHT_MM = 208.5f, STOP_BOTTOM_MM = -198.5f;
 // How far the carriage centre may go in normal moves (just short of the stops).
 static constexpr float CARRIAGE_X_MM = 206.0f, CARRIAGE_Y_MM = 197.5f;
 
@@ -101,51 +101,61 @@ static constexpr float CARRIAGE_X_MM = 206.0f, CARRIAGE_Y_MM = 197.5f;
 //    TOFF was 5 and interpolation on for the quiet tiers. [LIVE]
 // ----------------------------------------------------------------------------
 struct DriveTier {
+    uint16_t microsteps;
+    uint16_t rms_mA;          // coil current while moving; the driver halves it at rest
+    bool     spreadcycle;     // true = SpreadCycle (strong), false = StealthChop (quiet, StallGuard works)
+    bool     interpolate;     // to 256 microsteps, inside the driver
+};
+// One speed setting, as the stock firmware's Bluetooth characteristic SPEED has
+// them. Setting up and centring uses one tier, moves in a game may use another.
+struct Speed {
     const char* name;
-    uint16_t    microsteps;   // 8 / 16 / 32 / 64 ...
-    uint16_t    rms_mA;       // RMS coil current
-    bool        spreadcycle;  // true = SpreadCycle (fast/strong), false = StealthChop (quiet)
-    bool        interpolate;  // TMC microstep interpolation to 256
+    DriveTier   setup;  float setup_mm_s;     // acceleration is twice this per second
+    DriveTier   game;   float game_mm_s;
+    float carry_start, carry_rate, carry_mid; // gentle start with a piece, see LineMover.h
 };
 
-// Index with SpeedClass below.
-static constexpr DriveTier DRIVE_TIERS[] = {
-    // name      micro  mA    spread  interp
-    {  "slow",     8,   428,  false,  true  },  // quiet transport / homing      [LIVE]
-    {  "mid",     32,   673,  true,   false },  // normal play (tolerance phase) [LIVE]
-    {  "fast",    64,   520,  true,   false },  // rapid repositioning           [LIVE]
+// 0 is for homing and tests only. Measured on the stock firmware in emulation,
+// docs/MOTION-COMPARISON.md.
+static constexpr Speed SPEEDS[] = {
+    // name      setup: microsteps, mA, spread, interpolate; mm/s   game: the same            start  rate  middle
+    { "homing", {  8, 428, false, true  },  60, {  8, 428, false, true  },  60,  14, 21, .42f },
+    { "silent", { 64, 428, false, true  },  31, { 64, 428, false, true  },  31,  14, 60, .17f },
+    { "slow",   { 64, 428, false, true  },  77, { 64, 428, false, true  },  77,  14, 24, .18f },
+    { "medium", { 64, 520, false, true  }, 176, { 64, 520, false, true  }, 183,  14, 21, .42f },
+    { "fast",   { 32, 673, true,  false }, 260, { 32, 673, true,  false }, 189,  28, 24, .22f },
+    { "blitz",  { 16, 734, true,  false }, 307, {  8, 887, true,  false }, 262, 100, 20, .08f },
 };
-enum SpeedClass : uint8_t { SPEED_SLOW = 0, SPEED_MID = 1, SPEED_FAST = 2 };
+using SpeedClass = uint8_t;                    // index into SPEEDS
+// Default 3 and not 4 as in the stock firmware: 3 is the fastest in StealthChop,
+// where a collision can be felt.
+static constexpr SpeedClass SPEED_HOMING = 0, SPEED_MIN = 1, SPEED_DEFAULT = 3, SPEED_MAX = 5;
+
+// Placing a piece as the stock firmware does. [LIVE, in emulation]
+static constexpr float OVERSHOOT_MM = 3;       // the piece trails its magnet, so go this far beyond
+static constexpr float RETREAT_MM   = 10;      // then away from it, towards the board centre: iron still attracts
 
 static constexpr uint8_t  TMC_TOFF        = 5;    // chopper off-time            [LIVE]
-static constexpr uint16_t TMC_HOLD_mA     = 400;  // hold current between moves  [VENDOR/STOCK]
+static constexpr int8_t   TMC_HSTRT       = 3, TMC_HEND = 3;   // chopper hysteresis [LIVE, register 0x6C]
+static constexpr uint8_t  TMC_BLANK       = 36;   // comparator blank time, clocks [LIVE, register 0x6C]
+static constexpr uint16_t TMC_REST_mA     = 184;  // between moves; standing still the driver halves it [LIVE]
 
 // ----------------------------------------------------------------------------
-// 6. HOMING (sensorless StallGuard + sensor cross-check)  [LIVE/STOCK]
-//    Routine: drive into the bottom stop, then the left stop, detect TMC stall,
-//    back off, then refine against the sensor grid, then zero.
-//    SGTHRS/TCOOLTHRS are load- and voltage-dependent — the stock firmware
-//    measures them; start mid-range and tune on the unit.
+// 6. HOMING  (as the stock 3.x firmware does it, MotionCore.cpp)
 // ----------------------------------------------------------------------------
-static constexpr uint8_t  HOMING_SGTHRS      = 30;   // TUNE: StallGuard sensitivity (0..255)
-static constexpr uint32_t HOMING_TCOOLTHRS   = 0xFFFFF; // TUNE: speed below which SG is active
-static constexpr int32_t  HOMING_BACKOFF     = 75;   // 1/32 steps off the hard stop [STOCK]
-static constexpr int32_t  HOMING_TOLERANCE_M = 384;  // position-match tolerance    [LIVE]
-// Stock crosses 119 mm in 2.4 s while homing: 50 mm/s. [LIVE] 1/32 steps per second.
-static constexpr int32_t  HOMING_SEEK_SPEED  = 8000;
+static constexpr int   STALL_JUMP       = 80;  // change between two load readings that means: stop
+static constexpr float HOMING_BACK_MM   = 20;  // off the stop before touching it again
+static constexpr float HOMING_TOLERANCE_MM = 9.6f;  // both touches must agree this well
+static constexpr float HOMING_LIFT_MM   = 74;  // height at which it goes to the right stop
 
 // ----------------------------------------------------------------------------
-// 7. BATTERY  [LIVE — "RAW VBAT" vs "Max Battery: 3200"]
-//    12-bit ADC read via the battery mux; percent = raw / BATTERY_FULL_RAW.
-//    Reads are rate-limited/smoothed by the firmware; we do the same.
+// 7. BATTERY  (docs/BATTERY.md; the calculation is in BatteryMeter.h)
 // ----------------------------------------------------------------------------
-static constexpr uint16_t BATTERY_FULL_RAW   = 3200;  // raw counts at full charge   [LIVE]
-static constexpr uint16_t BATTERY_EMPTY_RAW  = 2100;  // TUNE: raw counts at empty
-static constexpr uint16_t BATTERY_MIN_MOVE_PCT = 10;  // refuse motion below this %
+static constexpr uint32_t BATTERY_EVERY_MS   = 5000;
 
 // ----------------------------------------------------------------------------
 // 8. MISC
 // ----------------------------------------------------------------------------
 static constexpr uint8_t  BUZZER_PIN         = 25;    // LEDC                        [VENDOR]
-static constexpr uint32_t SAFETY_IDLE_MS     = 30000; // disable magnet+motors idle  [STOCK]
+static constexpr uint32_t SAFETY_IDLE_MS     = 30000; // switch a forgotten magnet off
 static constexpr float    TRAJ_POINT_SPACING = 0.5f;  // squares between path points [STOCK]

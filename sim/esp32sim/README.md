@@ -47,6 +47,16 @@ BOARD=phantom,log=/tmp/ours.tl SIM_ARGS="--adc-raw 36=1900" sim/esp32sim/run-ope
 sim/esp32sim/timeline.py /tmp/ours.tl
 ```
 
+Options of the board, joined with commas: `rev=1`, `fen=PLACEMENT`, `at=X/Y` (where
+the carriage starts, mm), `wall=MM@SECONDS` (an obstacle in the way to the right from
+that time on), `see=MM` (range of the sensors), `log=FILE`.
+
+To compare, name the second at which the same action starts in each log:
+
+```sh
+sim/esp32sim/compare.py /tmp/knight.tl@24 /tmp/ours.tl@17
+```
+
 One emulated second takes two to three real ones; several runs side by side are
 fine. The backup and everything taken from it stay on your computer.
 
@@ -56,6 +66,7 @@ fine. The backup and everything taken from it stay on your computer.
 | `ble_script.py` | Bluetooth commands for a speed and a move |
 | `stock_symbols.py` | names the emulator needs to provide Bluetooth |
 | `timeline.py` | readable log of motors, drivers, magnets, pieces |
+| `compare.py` | the same action in two logs: settings, currents, times, speeds, positions |
 
 ## Next
 

@@ -38,7 +38,11 @@ public:
     void begin();
 
     // Read the full grid once (blocking; a scan is well under a millisecond).
-    Matrix scan();
+    Matrix scan(bool corners = false);   // corners: only homing uses them
+
+    // Battery and charger, through the auxiliary multiplexer (docs/BATTERY.md).
+    struct Power { int lowest; bool wall, charging, charged; };   // lowest: ADC count, -1 = cannot be read
+    Power readPower();
 
     // Every select address with the four data lines, unmapped. For working out
     // the wiring during bring-up.

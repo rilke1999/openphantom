@@ -12,8 +12,7 @@
 #include <Preferences.h>
 
 enum class Set : uint8_t {
-    StepsPerSquare, MaxSpeed, Accel, CurrentSlow, CurrentMid, CurrentFast, HoldCurrent,
-    HomeSpeed, SgThrs, Backoff, InvertA, InvertB, FlipRanks,
+    StepsPerSquare, Speed, HoldCurrent, StallJump, InvertA, InvertB, FlipRanks,
     EngineOn, EngineSide, EngineMillis,
     Count
 };

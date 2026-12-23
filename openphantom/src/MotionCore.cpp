@@ -4,7 +4,9 @@
 #include <ArduinoJson.h>
 
 static constexpr uint32_t SCAN_EVERY_MS = 100;    // sensor polling while idle
-static constexpr float    MAX_TRAVEL_SQ = 9.5f;   // a seek longer than this missed the stop
+static constexpr float    MAX_TRAVEL_MM = 450;    // a seek longer than this missed the stop
+// Acceleration per second as a multiple of the speed, as in the stock firmware
+static constexpr float    GAIN_SETUP = 2.0f, GAIN_GAME = 3.1f, GAIN_HOMING = 2.17f;
 
 namespace {
 struct Lock {
@@ -24,7 +26,7 @@ bool MotionCore::begin() {
     for (uint8_t p : MAGNET_PINS) { digitalWrite(p, HIGH); pinMode(p, OUTPUT); }
     const bool ok = tmc_.begin();
     sensors_.begin();
-    microsteps_ = tmc_.activeMicrosteps();
+    for (uint8_t p : { MOTOR_A_STEP_PIN, MOTOR_A_DIR_PIN, MOTOR_B_STEP_PIN, MOTOR_B_DIR_PIN }) { digitalWrite(p, LOW); pinMode(p, OUTPUT); }
     refreshBoard();
     lastActivityMs_ = millis();
     return ok;
@@ -69,25 +71,32 @@ void MotionCore::execute(const Command& c) {
     if (abort_ && c.type != CmdType::Stop) ok = fail("stopped");
     else switch (c.type) {
         case CmdType::Home:       ok = home(); break;
-        case CmdType::MoveSquare: ok = carry(c.fromFile, c.fromRank, c.toFile, c.toRank, c.speed, c.blind); break;
+        case CmdType::MoveSquare: ok = carry(c.fromFile, c.fromRank, c.toFile, c.toRank, c.speed ? c.speed : speed(), true, c.blind); break;
         case CmdType::Play:       ok = playMove(c); break;
-        case CmdType::GotoXY:     setTier(c.speed); setPhase("moving"); ok = gotoBoard({c.x, c.y}); break;
+        case CmdType::GotoXY: {
+            const Speed& v = SPEEDS[c.speed ? c.speed : speed()];
+            setPhase("moving"); setTier(v.setup);
+            ok = travel(magnets::mm(c.x), magnets::mm(c.y), v.setup_mm_s, GAIN_SETUP);
+            break;
+        }
         case CmdType::Magnet:     setMagnet(c.magnet); break;
-        case CmdType::SetSpeed:   speed_ = c.speed; break;
+        case CmdType::SetSpeed:   settings_.set(Set::Speed, c.speed); break;
         case CmdType::AutoSetup:  ok = autoSetup(c.target); break;
-        case CmdType::Calibrate:  ok = calibrate(); break;
+        case CmdType::Centre:     ok = centrePieces(); break;
         case CmdType::Stop:       setMagnet(0); abort_ = false; break;
         case CmdType::Jog:        ok = jog(c.x, c.y); break;
         case CmdType::DriverInfo: driverInfo(); break;
         case CmdType::RawScan:    sensors_.printRaw(); break;
     }
     if (!ok) setMagnet(0);
-    holding_ = false;
+#if !OPENPHANTOM_SAFE_MODE
+    if (!tmc_.fault()) rest();          // the drivers stay on and hold the carriage, as in the stock firmware
+#endif
     refreshBoard();
     {
         Lock l(lock_);
         state_.busy = false; state_.phase = "idle"; state_.error = error_;
-        state_.pos = kinematics::toBoard({stepA_.currentPosition(), stepB_.currentPosition()}, stepsPerSquare());
+        state_.pos = kinematics::toBoard({pos_[0], pos_[1]}, stepsPerSquare());
     }
     JsonDocument d;
     d["type"] = "motion"; d["phase"] = "finished"; d["id"] = c.id; d["ok"] = ok;
@@ -97,122 +106,157 @@ void MotionCore::execute(const Command& c) {
 
 void MotionCore::idle() {
     if (millis() - lastScanMs_ >= SCAN_EVERY_MS) refreshBoard();
-    if (!holding_ && millis() - lastActivityMs_ > SAFETY_IDLE_MS) {
-        setMagnet(0);
-        tmc_.release();                 // the belts keep the carriage in place
-        holding_ = true;
-    }
+    if (!lastPowerMs_ || millis() - lastPowerMs_ >= BATTERY_EVERY_MS) readPower();
+    // A magnet forgotten under a piece gets warm. The motors keep their low
+    // current, as in the stock firmware: a carriage that can be pushed is no
+    // longer where we think it is, and would run into a stop.
+    if (millis() - lastActivityMs_ > SAFETY_IDLE_MS) { setMagnet(0); lastActivityMs_ = millis(); }
 }
 
 // ---------------------------------------------------------------------------
-// Steppers
+// Movement
 // ---------------------------------------------------------------------------
-void MotionCore::setTier(SpeedClass s) {
-    // The tiers use different microstepping. The step counters must be converted
-    // or the carriage would end up somewhere else entirely.
-    static const Set CURRENT[] = { Set::CurrentSlow, Set::CurrentMid, Set::CurrentFast };
-    const int before = microsteps_;
-    tmc_.applyTier(s, (uint16_t)settings_.get(CURRENT[s]));
-    microsteps_ = tmc_.activeMicrosteps();
-    const float unit = microsteps_ / 32.0f;
-    const Set inv[] = { Set::InvertA, Set::InvertB };
-    AccelStepper* m[] = { &stepA_, &stepB_ };
-    for (int i = 0; i < 2; i++) {
-        m[i]->setCurrentPosition(lroundf((float)m[i]->currentPosition() * microsteps_ / before));
-        m[i]->setPinsInverted(settings_.get(inv[i]) != 0);
-        m[i]->setMaxSpeed(settings_.get(Set::MaxSpeed) * unit);
-        m[i]->setAcceleration(settings_.get(Set::Accel) * unit);
-    }
+void MotionCore::setTier(const DriveTier& t) {
+    // Another microstepping: convert the step counters, or the carriage would
+    // believe to be somewhere else entirely.
+    for (long& p : pos_) p = lroundf((float)p * t.microsteps / tier_.microsteps);
+    tier_ = t;
+    tmc_.applyTier(t);
+    resting_ = false;
+}
+void MotionCore::power() {
+    if (!resting_) return;
+    tmc_.setCurrent(tier_.rms_mA);
+    resting_ = false;
+    delay(30);                                       // let the field build up before the first step
+}
+void MotionCore::rest() {
+    if (resting_) return;
+    tmc_.setCurrent((uint16_t)settings_.get(Set::HoldCurrent));
+    resting_ = true;
+}
+void MotionCore::setPosition(float x, float y) {
+    pos_[0] = lroundf((y - x) * perMm()); pos_[1] = lroundf((x + y) * perMm());
 }
 
-// Stand still at once; the current position becomes the target.
-void MotionCore::halt() {
-    stepA_.setCurrentPosition(stepA_.currentPosition());
-    stepB_.setCurrentPosition(stepB_.currentPosition());
+// A straight line. The rounded steps of both motors, and its real length.
+linemover::Leg MotionCore::leg(float dx, float dy) const {
+    return { lroundf((dy - dx) * perMm()), lroundf((dx + dy) * perMm()), hypotf(dx, dy) };
 }
 
-bool MotionCore::run() {
+// Something in the way: a stop, a hand, a cable. The drivers keep the current
+// constant, so a collision does not show as current but as load, and only in
+// StealthChop. A short circuit or overheating is reported in every mode.
+bool MotionCore::hitSomething(const long from[2]) {
+    if (tmc_.fault()) return true;
+    const HardwareTMC::Load l = tmc_.load();
+    if (l.seq == loadSeq_ || tier_.spreadcycle) return false;
+    loadSeq_ = l.seq;
+    const int reading[2] = { l.a, l.b };
+    bool hit = false;
+    for (int i = 0; i < 2; i++)
+        if (reading[i] >= 0) hit |= stall_[i].add(reading[i], labs(pos_[i] - from[i]) / perMm());
+    return hit;
+}
+
+// Runs what line_ has been given, to the end or into something.
+MotionCore::End MotionCore::run() {
+    static const uint8_t STEP[2] = { MOTOR_A_STEP_PIN, MOTOR_B_STEP_PIN }, DIR[2] = { MOTOR_A_DIR_PIN, MOTOR_B_DIR_PIN };
+    const bool invert[2] = { settings_.get(Set::InvertA) != 0, settings_.get(Set::InvertB) != 0 };
+    long from[2] = { pos_[0], pos_[1] };              // of this leg
     const uint32_t t0 = millis();
-    while (stepA_.distanceToGo() || stepB_.distanceToGo()) {
-        stepA_.run(); stepB_.run();
-        const bool late = millis() - t0 > 30000;
-        if (abort_ || late) {
-            halt();                                  // may lose steps
-            Lock l(lock_); state_.homed = false;
-            return fail(late ? "timeout" : "stopped");
-        }
-    }
-    lastActivityMs_ = millis();
-    return true;
-}
-
-bool MotionCore::gotoBoard(const BoardPos& p) {
-    if (!state_.homed) return fail("not_homed");
-    if (fabsf(magnets::mm(p.x)) > CARRIAGE_X_MM || fabsf(magnets::mm(p.y)) > CARRIAGE_Y_MM) return fail("out_of_range");
-    const kinematics::MotorSteps t = kinematics::toMotors(p, stepsPerSquare());
-    stepA_.moveTo(t.a); stepB_.moveTo(t.b);
-    return run();
-}
-
-// ---------------------------------------------------------------------------
-// Homing and calibration (docs/OpenPhantom-Spec.md §4.2)
-// ---------------------------------------------------------------------------
-bool MotionCore::shift(float dx, float dy) {
-    const float sq = stepsPerSquare();
-    stepA_.move(lroundf((dy - dx) * sq)); stepB_.move(lroundf((dx + dy) * sq));
-    return run();
-}
-
-// Run towards a stop (dx, dy: one is 0, the other +1 or -1) until a motor stalls.
-MotionCore::Seek MotionCore::seekToStall(int dx, int dy) {
-    Seek r = { false, 0, 1023 };
-    int atA = -1, atB = -1;
-    setTier(SPEED_SLOW);                             // StallGuard needs StealthChop
-    tmc_.enableStallGuard((uint8_t)settings_.get(Set::SgThrs), HOMING_TCOOLTHRS);
-    const float speed = settings_.get(Set::HomeSpeed) * microsteps_ / 32.0f;
-    stepA_.setMaxSpeed(speed); stepB_.setMaxSpeed(speed);
-    const long startA = stepA_.currentPosition(), travel = lroundf(MAX_TRAVEL_SQ * stepsPerSquare());
-    stepA_.move((dy - dx) * travel); stepB_.move((dx + dy) * travel);
-
-    const int limit = 2 * settings_.get(Set::SgThrs);   // datasheet: stall if <=
-    uint32_t seq = tmc_.load().seq;
-    int lowA = 0, lowB = 0, silent = 0, steady = 0;
+    int leg = -1;
+    bool forward[2] = { true, true }, hit = false, late = false;
+    for (StallDetector& d : stall_) d = StallDetector(settings_.get(Set::StallJump));
+    loadSeq_ = tmc_.load().seq;
+    power();
     tmc_.startWatch();
-    while (stepA_.distanceToGo() || stepB_.distanceToGo()) {
-        stepA_.run(); stepB_.run();
-        if (abort_) { fail("stopped"); break; }
-        const HardwareTMC::Load l = tmc_.load();
-        if (l.seq == seq) continue;
-        seq = l.seq;
-        // The load reads low while the speed changes, so only full speed counts.
-        if (!cruising(speed)) { steady = 0; continue; }
-        if (++steady <= 3) continue;
-        if (l.a < 0 || l.b < 0) { if (++silent >= 5) { fail("driver_silent"); break; } continue; }
-        silent = 0;
-        lowA = l.a <= limit ? lowA + 1 : 0; lowB = l.b <= limit ? lowB + 1 : 0;
-        if (lowA >= 2 || lowB >= 2) { r.stalled = true; atA = l.a; atB = l.b; break; }
-        if (!lowA && !lowB) r.freeLoad = min(r.freeLoad, min(l.a, l.b));
+    while (line_.busy()) {
+        if (line_.leg() != leg) {
+            leg = line_.leg();
+            // At a corner the motors change speed at once, and the load with it:
+            // that is no collision, so watch afresh.
+            for (int i = 0; i < 2; i++) { stall_[i].restart(); from[i] = pos_[i]; }
+            for (int i = 0; i < 2; i++) { forward[i] = line_.forward(i); digitalWrite(DIR[i], forward[i] != invert[i]); }
+        }
+        const int step = line_.tick(micros());
+        if (step) {
+            for (int i = 0; i < 2; i++) if (step >> i & 1) { digitalWrite(STEP[i], HIGH); pos_[i] += forward[i] ? 1 : -1; }
+            delayMicroseconds(1);
+            for (int i = 0; i < 2; i++) if (step >> i & 1) digitalWrite(STEP[i], LOW);
+        }
+        hit = hitSomething(from);
+        late = millis() - t0 > 60000;
+        if (hit || late || abort_) { line_.stop(); break; }
     }
-    halt();
     tmc_.stopWatch();
-    r.squares = labs(stepA_.currentPosition() - startA) / stepsPerSquare();
-    char buf[160];
-    snprintf(buf, sizeof buf, "{\"type\":\"seek\",\"dx\":%d,\"dy\":%d,\"stalled\":%s,\"mm\":%.1f,\"free_load\":%d,\"at_stop\":[%d,%d]}",
-             dx, dy, r.stalled ? "true" : "false", r.squares * magnets::SQUARE_MM, r.freeLoad, atA, atB);
-    publish(buf);
-    if (!r.stalled) fail("no_end_stop");
-    return r;
+    lastActivityMs_ = millis();
+    if (tmc_.fault()) { tmc_.release(); resting_ = true; fail("driver_fault"); return End::Failed; }
+    if (abort_ || late) { rest(); fail(late ? "timeout" : "stopped"); return End::Failed; }
+    if (hit) { rest(); return End::Hit; }
+    return End::Arrived;
 }
 
-// Friction can look like a stop. The real one is still there the second time.
-bool MotionCore::findStop(int dx, int dy) {
-    const float back = 25.0f / magnets::SQUARE_MM, tolerance = 3.0f / magnets::SQUARE_MM;
-    if (!seekToStall(dx, dy).stalled) return false;
-    for (int tries = 0; tries < 4; tries++) {
-        if (!shift(-dx * back, -dy * back)) return false;
-        const Seek s = seekToStall(dx, dy);
-        if (!s.stalled) return false;
-        if (fabsf(s.squares - back) <= tolerance) return true;
+bool MotionCore::shift(float dx, float dy, float mm_s, float gain) {
+    const linemover::Leg l = leg(dx, dy);
+    line_.beginTravel(&l, 1, mm_s, gain * mm_s);
+    const End e = run();
+    if (e == End::Arrived) return true;
+    Lock lock(lock_); state_.homed = false;           // steps may be lost
+    return fail("blocked");                          // unless run() has named a reason
+}
+bool MotionCore::travel(float tx, float ty, float mm_s, float gain) {
+    if (!state_.homed) return fail("not_homed");
+    if (fabsf(tx) > CARRIAGE_X_MM || fabsf(ty) > CARRIAGE_Y_MM) return fail("out_of_range");
+    return shift(tx - x(), ty - y(), mm_s, gain);
+}
+MotionCore::End MotionCore::seek(float dx, float dy, float mm_s) {
+    const linemover::Leg l = leg(dx, dy);
+    line_.beginTravel(&l, 1, mm_s, GAIN_HOMING * mm_s);
+    return run();
+}
+
+// ---------------------------------------------------------------------------
+// Homing, as the stock 3.x firmware does it (docs/MOTION-COMPARISON.md)
+// ---------------------------------------------------------------------------
+// One of the carriage's magnets on for 0.3 s: does the sensor of this lane
+// square see it? file < 0: any square of that rank. The corners have sensors too.
+bool MotionCore::magnetSeen(int magnet, int file, int rank) {
+    const Matrix before = sensors_.scan(true);
+    setMagnet(magnet);
+    delay(300);
+    const Matrix with = sensors_.scan(true);
+    setMagnet(0);
+    int f = file < 0 ? 0 : file; const int last = file < 0 ? BOARD_N - 1 : file;
+    const int row = settings_.get(Set::FlipRanks) ? BOARD_N - 1 - rank : rank;
+    while (f <= last && !(with.cell[row][f] && !before.cell[row][f])) f++;
+    const bool seen = f <= last;
+    char buf[96];
+    snprintf(buf, sizeof buf, "{\"type\":\"home_check\",\"magnet\":%d,\"file\":%d,\"rank\":%d,\"seen\":%s}", magnet, seen ? f : file, rank, seen ? "true" : "false");
+    publish(buf);
+    return seen;
+}
+
+// To one stop (dx or dy is +1 or -1). It is accepted if the sensor sees the
+// magnet. Between two sensors none does: then a second touch, from 20 mm away,
+// must find it in the same place. An obstacle passes that test too, so where
+// the sensor is known to be in reach (`sure`) nothing else counts.
+bool MotionCore::homeSide(int dx, int dy, int magnet, int file, int rank, bool sure) {
+    const float v = SPEEDS[SPEED_HOMING].setup_mm_s;
+    float before = 0;
+    for (int touch = 0; touch < 4; touch++) {
+        const float far = touch ? HOMING_BACK_MM + HOMING_TOLERANCE_MM : MAX_TRAVEL_MM;
+        const End e = seek(dx * far, dy * far, v);
+        if (e == End::Failed) return false;
+        const float at = dx ? x() : y();
+        char buf[96];
+        snprintf(buf, sizeof buf, "{\"type\":\"seek\",\"dx\":%d,\"dy\":%d,\"stalled\":%s,\"at\":%.2f}", dx, dy, e == End::Hit ? "true" : "false", at);
+        publish(buf);
+        if (e == End::Arrived) return fail("no_end_stop");
+        if (magnetSeen(magnet, file, rank)) return true;
+        if (touch && fabsf(at - before) <= HOMING_TOLERANCE_MM) return sure ? fail("magnet_not_seen") : true;
+        before = at;
+        if (seek(-dx * HOMING_BACK_MM, -dy * HOMING_BACK_MM, v) == End::Failed) return false;
     }
     return fail("no_end_stop");
 }
@@ -220,71 +264,41 @@ bool MotionCore::findStop(int dx, int dy) {
 bool MotionCore::home() {
     setPhase("homing");
     { Lock l(lock_); state_.homed = false; }
-    if (!tmc_.answered()) return fail("driver_silent");   // could not feel the stop
+    if (!tmc_.answered()) return fail("driver_silent");      // could not feel the stop
     publish("{\"type\":\"home\",\"result\":\"start\"}");
+    const Speed& slow = SPEEDS[SPEED_HOMING]; const Speed& quick = SPEEDS[SPEED_DEFAULT];
+    setTier(slow.setup);
+    setPosition(0, 0);                                       // unknown; only differences count for now
+    // Back and forth once: StealthChop adjusts itself while moving
+    if (seek(30, 0, slow.setup_mm_s) == End::Failed) return false;
+    if (seek(-30, 0, slow.setup_mm_s) == End::Failed) return false;
 
-    const float clear = 5.0f / magnets::SQUARE_MM;        // off the left stop, so it does not drag
-    if (!findStop(-1, 0) || !shift(clear, 0) || !findStop(0, -1)) return false;
-    setTier(SPEED_SLOW);
-    const kinematics::MotorSteps at = kinematics::toMotors(
-        { 4.5f + HOME_X_MM / magnets::SQUARE_MM + clear, 4.5f + HOME_Y_MM / magnets::SQUARE_MM }, stepsPerSquare());
-    stepA_.setCurrentPosition(at.a); stepB_.setCurrentPosition(at.b);
-
+    if (!homeSide(0, -1, 4, -1, 0, false)) return false;     // bottom, magnet 4 below rank 1
+    setPosition(x(), STOP_BOTTOM_MM);
+    setTier(quick.setup);
+    if (!shift(0, HOMING_LIFT_MM, quick.setup_mm_s, GAIN_SETUP)) return false;
+    setTier(slow.setup);
+    if (!homeSide(1, 0, 3, 9, 2, true)) return false;        // right, magnet 3 in the lane beside rank 2: proves both
+    setPosition(STOP_RIGHT_MM, y());
     { Lock l(lock_); state_.homed = true; }
     publish("{\"type\":\"home\",\"result\":\"ok\"}");
     return true;
 }
 
-// Measures what can be measured and reports it. Nothing is changed. Expected
-// travel: about 418 mm across, 397 mm up.
-bool MotionCore::calibrate() {
-    if (!home()) return false;
-    setPhase("calibrating");
-    const Seek x = seekToStall(+1, 0);
-    const Seek y = x.stalled && shift(-0.1f, 0) ? seekToStall(0, +1) : Seek{ false, 0, 0 };
-    if (!y.stalled) { Lock l(lock_); state_.homed = false; return false; }
-
-    const int freeLoad = min(x.freeLoad, y.freeLoad);
-    JsonDocument d;
-    d["type"] = "calibration";
-    d["travel_x_mm"] = x.squares * magnets::SQUARE_MM + 5; d["travel_y_mm"] = y.squares * magnets::SQUARE_MM;
-    d["free_load"] = freeLoad;
-    d["suggested_sgthrs"] = constrain(freeLoad / 4, 1, 255);   // trips at half the free load
-    char buf[256]; serializeJson(d, buf); publish(buf);
-    return home();                        // the stops may have cost steps
-}
-
 // A short move that needs no homing, for the first test of motors, directions
-// and StallGuard. Slow, at most one square, and it reports the motor load.
+// and StallGuard. At homing speed, at most one square; reports the motor load.
 bool MotionCore::jog(float dx, float dy) {
     if (!(fabsf(dx) <= 1 && fabsf(dy) <= 1)) return fail("out_of_range");
     if (!tmc_.answered()) return fail("driver_silent");
     setPhase("moving");
-    setTier(SPEED_SLOW);
-    const float speed = settings_.get(Set::HomeSpeed) * microsteps_ / 32.0f, sq = stepsPerSquare();
-    stepA_.setMaxSpeed(speed); stepB_.setMaxSpeed(speed);
-    stepA_.move(lroundf((dy - dx) * sq)); stepB_.move(lroundf((dx + dy) * sq));
-    int lo[2] = {1023, 1023}, hi[2] = {0, 0}, n = 0, silent = 0, steady = 0;
-    const uint32_t t0 = millis(); uint32_t seq = tmc_.load().seq;
-    tmc_.startWatch();
-    while (!abort_ && (stepA_.distanceToGo() || stepB_.distanceToGo())) {
-        stepA_.run(); stepB_.run();
-        const HardwareTMC::Load l = tmc_.load();
-        if (l.seq == seq) continue;
-        seq = l.seq;
-        if (!cruising(speed)) { steady = 0; continue; }
-        if (++steady <= 3) continue;
-        n++;
-        if (l.a < 0 || l.b < 0) { silent++; continue; }
-        lo[0] = min(lo[0], l.a); hi[0] = max(hi[0], l.a); lo[1] = min(lo[1], l.b); hi[1] = max(hi[1], l.b);
-    }
-    tmc_.stopWatch();
-    if (abort_) { halt(); Lock l(lock_); state_.homed = false; return fail("stopped"); }
+    setTier(SPEEDS[SPEED_HOMING].setup);
+    const uint32_t t0 = millis();
+    const bool ok = shift(dx * magnets::SQUARE_MM, dy * magnets::SQUARE_MM, SPEEDS[SPEED_HOMING].setup_mm_s, GAIN_HOMING);
     char buf[160];
-    snprintf(buf, sizeof buf, "{\"type\":\"jog\",\"ms\":%u,\"load_a\":[%d,%d],\"load_b\":[%d,%d],\"samples\":%d,\"unanswered\":%d}",
-             (unsigned)(millis() - t0), lo[0], hi[0], lo[1], hi[1], n, silent);
+    snprintf(buf, sizeof buf, "{\"type\":\"jog\",\"ms\":%u,\"load_a\":[%d,%d],\"load_b\":[%d,%d],\"largest_jump\":[%d,%d]}", (unsigned)(millis() - t0),
+             stall_[0].lowest(), stall_[0].highest(), stall_[1].lowest(), stall_[1].highest(), stall_[0].largestJump(), stall_[1].largestJump());
     publish(buf);
-    return true;
+    return ok;
 }
 
 void MotionCore::driverInfo() {
@@ -294,7 +308,7 @@ void MotionCore::driverInfo() {
 // ---------------------------------------------------------------------------
 // Pieces
 // ---------------------------------------------------------------------------
-bool MotionCore::carry(int ff, int fr, int tf, int tr, SpeedClass s, bool blind) {
+bool MotionCore::carry(int ff, int fr, int tf, int tr, SpeedClass s, bool game, bool blind) {
     if (!state_.homed) return fail("not_homed");
     setPhase("moving");
     path::Point p[path::MAX_POINTS];
@@ -307,29 +321,37 @@ bool MotionCore::carry(int ff, int fr, int tf, int tr, SpeedClass s, bool blind)
         n = path::plan(m.cell, ff, fr, tf, tr, p, path::MAX_POINTS);
         if (!n) return fail("no_path");
     }
-    setTier(s);
-    const bool ok = haul(ff, fr, p, n);
+    const bool ok = haul(ff, fr, p, n, s, game);
     setMagnet(0);
+    if (ok) rest();
     if (!ok || blind) return ok;
     delay(80);
     const Matrix after = scanBoard();
-    if (after.cell[fr][ff] || !after.cell[tr][tf]) return fail("not_verified");
+    if (after.cell[fr][ff] || !after.cell[tr][tf]) {
+        // Perhaps only the piece was lost, perhaps the carriage hit something: in
+        // SpreadCycle it cannot be felt. Do not trust the position any more.
+        Lock l(lock_); state_.homed = false;
+        return fail("not_verified");
+    }
     return true;
 }
 
-// Take the piece at (x, y) along the points. If no magnet reaches all the way,
-// put it down where the next one can take over.
-bool MotionCore::haul(float x, float y, const path::Point* p, int n) {
-    using magnets::MAGNET;
+// Take the piece at (x, y), in squares, along the points, without stopping at
+// the corners. If no magnet reaches all the way, put it down where the next one
+// can take over.
+bool MotionCore::haul(float px, float py, const path::Point* p, int n, SpeedClass s, bool game) {
+    using magnets::MAGNET; using magnets::SQUARE_MM; using magnets::mm;
+    const Speed& v = SPEEDS[s];
+    const float speed = game ? v.game_mm_s : v.setup_mm_s;
+    setTier(game ? v.game : v.setup);
     int i = 0;
     while (i < n) {
         // The magnet that gets furthest, measured in half squares; of equals,
         // the one with the shortest way to the piece.
-        const BoardPos at = kinematics::toBoard({stepA_.currentPosition(), stepB_.currentPosition()}, stepsPerSquare());
         int best = -1, bestSteps = 0, bestI = 0; float bestX = 0, bestY = 0, bestWay = 0;
         for (int m = 0; m < 4; m++) {
-            if (!magnets::reaches(m, x, y)) continue;
-            int steps = 0, j = i; float cx = x, cy = y;
+            if (!magnets::reaches(m, px, py)) continue;
+            int steps = 0, j = i; float cx = px, cy = py;
             for (; j < n; j++) {
                 const float len = max(fabsf(p[j].x - cx), fabsf(p[j].y - cy));
                 const int parts = max(1, (int)lroundf(len * 2)); const float sx = (p[j].x - cx) / parts, sy = (p[j].y - cy) / parts;
@@ -337,37 +359,91 @@ bool MotionCore::haul(float x, float y, const path::Point* p, int n) {
                 while (k < parts && magnets::reaches(m, cx + sx, cy + sy)) { cx += sx; cy += sy; k++; steps++; }
                 if (k < parts) break;
             }
-            const float way = hypotf(x + MAGNET[m].dx / magnets::SQUARE_MM - at.x, y + MAGNET[m].dy / magnets::SQUARE_MM - at.y);
+            const float way = hypotf(mm(px) + MAGNET[m].dx - x(), mm(py) + MAGNET[m].dy - y());
             if (steps > bestSteps || (steps && steps == bestSteps && way < bestWay)) { best = m; bestSteps = steps; bestI = j; bestX = cx; bestY = cy; bestWay = way; }
         }
         if (best < 0) return fail("no_path");
-        const float ox = MAGNET[best].dx / magnets::SQUARE_MM, oy = MAGNET[best].dy / magnets::SQUARE_MM;
-        if (!gotoBoard({x + ox, y + oy})) return false;
+        const magnets::Magnet& g = MAGNET[best];
+        if (!travel(mm(px) + g.dx, mm(py) + g.dy, speed, game ? GAIN_GAME : GAIN_SETUP)) return false;
+
+        linemover::Leg legs[path::MAX_POINTS + 1];
+        int k = 0;
+        float cx = px, cy = py, ux = 0, uy = 0;              // so far, and the last direction
+        auto add = [&](float tx, float ty, float beyond) {
+            const float dx = (tx - cx) * SQUARE_MM, dy = (ty - cy) * SQUARE_MM, len = hypotf(dx, dy);
+            if (len > 0.1f) { ux = dx / len; uy = dy / len; }
+            if (len + beyond > 0.1f) legs[k++] = leg(dx + ux * beyond, dy + uy * beyond);
+            cx = tx; cy = ty;
+        };
+        const bool partly = bestI < n;
+        // A piece trails its magnet, so go a little too far. Not in the outer lane:
+        // the end stop is close behind it.
+        auto lane = [](float v) { return v < 0.5f || v > BOARD_N - 1.5f; };
+        for (; i < bestI; i++) add(p[i].x, p[i].y, !partly && i == n - 1 && !lane(p[i].x) && !lane(p[i].y) ? OVERSHOOT_MM : 0);
+        if (partly) add(bestX, bestY, OVERSHOOT_MM);
         setMagnet(best + 1);
-        delay(150);                                  // let the piece settle on the field
-        for (; i < bestI; i++) if (!gotoBoard({p[i].x + ox, p[i].y + oy})) return false;
-        if (i < n && !gotoBoard({bestX + ox, bestY + oy})) return false;
-        delay(100);
+        line_.beginCarry(legs, k, speed, { v.carry_start, v.carry_rate, v.carry_mid }, perMm());
+        const End e = run();
         setMagnet(0);
-        x = bestX; y = bestY;
+        if (e != End::Arrived) { Lock l(lock_); state_.homed = false; return fail("blocked"); }
+        px = bestX; py = bestY;
+        // Away from the piece: the magnet's iron attracts it even without current
+        rest();
+        const float far = hypotf(x(), y());
+        if (far > RETREAT_MM && !shift(-x() / far * RETREAT_MM, -y() / far * RETREAT_MM, v.setup_mm_s, GAIN_SETUP)) return false;
     }
     return true;
 }
 
-bool MotionCore::clearToLane(int f, int r, SpeedClass s) {
+bool MotionCore::clearToLane(int f, int r, SpeedClass s, bool game) {
     int lf, lr;
     const Matrix m = scanBoard();
     if (!m.cell[r][f]) return fail("no_piece");
     if (!path::nearestLane(m.cell, f, r, lf, lr)) return fail("lane_full");
-    return carry(f, r, lf, lr, s);
+    return carry(f, r, lf, lr, s, game);
 }
 
 // A complete chess move. Each part runs only if the one before it worked.
 bool MotionCore::playMove(const Command& c) {
     if (!state_.homed) return fail("not_homed");
-    if (c.capFile && !clearToLane(c.capFile, c.capRank, c.speed)) return false;
-    if (!carry(c.fromFile, c.fromRank, c.toFile, c.toRank, c.speed)) return false;
-    return !c.rookFromFile || carry(c.rookFromFile, c.fromRank, c.rookToFile, c.fromRank, c.speed);
+    const SpeedClass s = c.speed ? c.speed : speed();
+    if (c.capFile && !clearToLane(c.capFile, c.capRank, s, true)) return false;
+    if (!carry(c.fromFile, c.fromRank, c.toFile, c.toRank, s, true)) return false;
+    return !c.rookFromFile || carry(c.rookFromFile, c.fromRank, c.rookToFile, c.fromRank, s, true);
+}
+
+// Pull every piece to the middle of its square, as the stock firmware does at
+// every start: a little to the upper left, then back past the middle.
+bool MotionCore::centrePieces() {
+    if (!state_.homed) return fail("not_homed");
+    setPhase("centring");
+    const Speed& v = SPEEDS[speed()];
+    const Matrix now = scanBoard();
+    setTier(v.setup);
+    for (int r = 8; r >= 1; r--) for (int i = 8; i >= 1; i--) {
+        const int f = r % 2 ? 9 - i : i;                     // there and back
+        if (!now.cell[r][f]) continue;
+        const float px = magnets::mm(f), py = magnets::mm(r);
+        int m = -1; float way = 0;
+        for (int k = 0; k < 4; k++) {
+            const float cx = px + magnets::MAGNET[k].dx, cy = py + magnets::MAGNET[k].dy, w = hypotf(cx - x(), cy - y());
+            if (fabsf(cx) > CARRIAGE_X_MM - 12 || fabsf(cy) > CARRIAGE_Y_MM - 12 || (m >= 0 && w >= way)) continue;
+            m = k; way = w;
+        }
+        if (m < 0) continue;
+        // Low current between these small moves, as stock does: the pause it takes
+        // lets the piece come to rest.
+        if (!travel(px + magnets::MAGNET[m].dx, py + magnets::MAGNET[m].dy, v.setup_mm_s, GAIN_SETUP)) return false;
+        rest();
+        setMagnet(m + 1);
+        bool ok = shift(-10, 10, v.setup_mm_s, GAIN_SETUP);
+        rest();
+        ok = ok && shift(12, -11, v.setup_mm_s, GAIN_SETUP);
+        rest();
+        setMagnet(0);
+        if (!ok) return false;
+    }
+    return true;
 }
 
 // Fill the squares of a position. The sensors only tell occupied from empty, so
@@ -392,8 +468,8 @@ bool MotionCore::autoSetup(const char* target) {
             }
         }
         bool ok;
-        if (best < 999) ok = carry(ff, fr, tf, tr, speed_);
-        else if (sf >= 0) ok = clearToLane(sf, sr, speed_);
+        if (best < 999) ok = carry(ff, fr, tf, tr, speed(), false);
+        else if (sf >= 0) ok = clearToLane(sf, sr, speed(), false);
         else {
             for (int q = 1; q <= 8; q++) for (int g = 1; g <= 8; g++)
                 if (wanted(g, q) && !have.cell[q][g]) return fail("pieces_missing");
@@ -435,6 +511,15 @@ void MotionCore::refreshBoard() {
         for (int f = 0; f < BOARD_N; f++) row.add(m.cell[r][f] ? 1 : 0);
     }
     String out; serializeJson(d, out); publish(out.c_str());
+}
+
+// Here and not elsewhere: battery and sensors share their address pins.
+void MotionCore::readPower() {
+    lastPowerMs_ = millis() | 1;
+    const Sensors::Power p = sensors_.readPower();
+    if (p.lowest >= 0) battery_.add(p.lowest);
+    Lock l(lock_);
+    state_.battery = battery_.percent(); state_.wall = p.wall; state_.charging = p.charging; state_.charged = p.charged;
 }
 
 void MotionCore::setPhase(const char* p) { Lock l(lock_); state_.phase = p; }

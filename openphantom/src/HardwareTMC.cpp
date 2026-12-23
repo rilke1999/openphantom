@@ -17,32 +17,41 @@ bool HardwareTMC::begin() {
     for (TMC2209Stepper* d : {&drvA, &drvB}) {
         d->begin();
         d->toff(TMC_TOFF);          // enable the chopper
-        d->rms_current(TMC_HOLD_mA);
+        d->rms_current(TMC_REST_mA);
         d->pwm_autoscale(true);     // StealthChop auto-tuning  [matches stock]
         d->pwm_autograd(true);
         d->I_scale_analog(false);   // use internal Vref, not the analog pin
         // test_connection(): 0 means the driver answered over UART.
         if (d->test_connection() != 0) ok = false;
     }
-    applyTier(SPEED_SLOW, DRIVE_TIERS[SPEED_SLOW].rms_mA);
+    applyTier(SPEEDS[SPEED_HOMING].setup);
     release();                          // no current until the first move
     answered_ = ok;
     return ok;
 }
 
-void HardwareTMC::configOne(TMC2209Stepper& d, const DriveTier& t, uint16_t rms_mA) {
+// The driver knows 32 current steps, and the library rounds down. Our values are
+// what the stock firmware reads back, so a little more gives the same step.
+static constexpr uint16_t ROUND_UP_mA = 5;
+
+void HardwareTMC::configOne(TMC2209Stepper& d, const DriveTier& t) {
     d.microsteps(t.microsteps);
     d.intpol(t.interpolate);
-    d.en_spreadCycle(t.spreadcycle);   // true=SpreadCycle(fast), false=StealthChop(quiet)
-    d.rms_current(rms_mA);
+    d.en_spreadCycle(t.spreadcycle);
+    d.hstrt(TMC_HSTRT); d.hend(TMC_HEND); d.blank_time(TMC_BLANK);
+    d.rms_current(t.rms_mA + ROUND_UP_mA);
     d.toff(TMC_TOFF);
 }
 
-void HardwareTMC::applyTier(SpeedClass cls, uint16_t rms_mA) {
-    const DriveTier& t = DRIVE_TIERS[cls];
-    configOne(drvA, t, rms_mA);
-    configOne(drvB, t, rms_mA);
+void HardwareTMC::applyTier(const DriveTier& t) {
+    configOne(drvA, t);
+    configOne(drvB, t);
     microsteps_ = t.microsteps;
+}
+
+void HardwareTMC::setCurrent(uint16_t rms_mA) {
+    drvA.rms_current(rms_mA + ROUND_UP_mA);
+    drvB.rms_current(rms_mA + ROUND_UP_mA);
 }
 
 void HardwareTMC::release() {
@@ -50,29 +59,24 @@ void HardwareTMC::release() {
     drvB.toff(0);
 }
 
-void HardwareTMC::enableStallGuard(uint8_t sgthrs, uint32_t tcoolthrs) {
-    // StallGuard on the TMC2209 needs StealthChop and a moderate, steady speed.
-    // SGTHRS is the threshold (stall when SG_RESULT <= 2*SGTHRS, tune per unit);
-    // TCOOLTHRS only gates the DIAG pin, SG_RESULT is updated regardless.
-    for (TMC2209Stepper* d : {&drvA, &drvB}) {
-        d->TCOOLTHRS(tcoolthrs);
-        d->SGTHRS(sgthrs);
-        d->en_spreadCycle(false);
-    }
-}
-
 void HardwareTMC::watchTask(void* p) {
     HardwareTMC& t = *static_cast<HardwareTMC*>(p);
     uint32_t seq = 0;
+    int reading[2] = { -1, -1 };
     for (;;) {
         if (!t.watch_) { vTaskDelay(pdMS_TO_TICKS(5)); continue; }
         xSemaphoreTake(t.bus_, portMAX_DELAY);
         if (t.watch_) {
-            const int a = stall(t.drvA), b = stall(t.drvB);
-            t.load_ = (++seq & 0x3FF) << 22 | (uint32_t)(a + 1) << 11 | (uint32_t)(b + 1);
+            // The two in turn, each passed on at once: a stop must be noticed soon.
+            // One reading takes about 4 ms. Now and then a look at the fault flags;
+            // they can wait, a driver protects itself against a short circuit.
+            TMC2209Stepper& d = seq & 1 ? t.drvB : t.drvA;
+            reading[seq & 1] = stall(d);
+            seq++;
+            t.load_ = (seq & 0x3FF) << 22 | (uint32_t)(reading[0] + 1) << 11 | (uint32_t)(reading[1] + 1);
+            if (seq % 25 == 0) t.fault_ = t.fault_ | trouble(d);      // odd, so both drivers get their turn
         }
-        xSemaphoreGive(t.bus_);
-        vTaskDelay(1);
+        xSemaphoreGive(t.bus_);          // no pause: the library waits between datagrams, and speed counts here
     }
 }
 void HardwareTMC::startWatch() {
@@ -80,6 +84,7 @@ void HardwareTMC::startWatch() {
         bus_ = xSemaphoreCreateMutex();
         xTaskCreatePinnedToCore(&HardwareTMC::watchTask, "tmcload", 3072, this, 2, nullptr, 0);
     }
+    fault_ = 0;
     watch_ = true;
 }
 void HardwareTMC::stopWatch() {

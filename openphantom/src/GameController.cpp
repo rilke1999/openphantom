@@ -98,7 +98,7 @@ const char* GameController::play(const char* text, bool physical) {
 
 void GameController::commit(const Move& m, const char* by, bool physical) {
     Command c{};
-    c.type = CmdType::Play; c.speed = SPEED_MID;
+    c.type = CmdType::Play; c.speed = 0;
     c.fromFile = chess::fileOf(m.from) + 1; c.fromRank = chess::rankOf(m.from) + 1;
     c.toFile   = chess::fileOf(m.to) + 1;   c.toRank   = chess::rankOf(m.to) + 1;
     const int cap = board_.captureSquare(m);

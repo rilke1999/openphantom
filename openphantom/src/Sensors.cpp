@@ -36,15 +36,35 @@ static const uint16_t WIRING[BOARD_N][BOARD_N] = {   // [rank][file]
     { 464, 466, 467, 465, 462, 461, 460, 463, 440, 420 },   // rank 9
 };
 
-Matrix Sensors::scan() {
+Matrix Sensors::scan(bool corners) {
     Matrix m;
     for (int r = 0; r < BOARD_N; r++) for (int f = 0; f < BOARD_N; f++) {
-        if ((r == 0 || r == BOARD_N - 1) && (f == 0 || f == BOARD_N - 1)) continue;   // corners: unused
+        if (!corners && (r == 0 || r == BOARD_N - 1) && (f == 0 || f == BOARD_N - 1)) continue;   // no piece goes there
         const uint16_t w = WIRING[r][f];
         selectAddress(w % 10, w / 10 % 10);
         m.cell[r][f] = digitalRead(dataPin(w / 100 - 1)) == LOW;   // low = magnet present
     }
     return m;
+}
+
+Sensors::Power Sensors::readPower() {
+    Power p = { -1, false, false, false };
+    const BoardPins& b = boardPins();
+    if (!b.version) return p;
+    auto select = [](int address) {
+        for (int i = 0; i < 3; i++) digitalWrite(BATTERY_SEL[i], address >> i & 1);
+        delayMicroseconds(50);
+    };
+    pinMode(b.battery, INPUT);                       // an analog reading takes the pin over
+    select(0); p.wall     = digitalRead(b.battery) == HIGH;
+    select(1); p.charging = digitalRead(b.battery) == LOW;
+    select(2); p.charged  = digitalRead(b.battery) == LOW;
+    if (b.version == 2) {                            // GPIO 4 of version 1 has no ADC while WiFi is on
+        select(3);
+        p.lowest = 4095;
+        for (int i = 0; i < 15; i++) p.lowest = min(p.lowest, (int)analogRead(b.battery));
+    }
+    return p;
 }
 
 void Sensors::printRaw() {

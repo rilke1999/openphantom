@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Desktop tests for the parts that need no hardware. Run: test/native/run.sh
 #include "BoardPins.h"
+#include "StallDetector.h"
+#include "LineMover.h"
+#include "BatteryMeter.h"
+#include <initializer_list>
 #include "ChessBoard.h"
 #include "PathPlanner.h"
 #include "simon.h"
@@ -158,6 +162,95 @@ static void engine() {
 }
 
 // The board version decides which pins may be driven, so doubt must give 0.
+// Feeds a list of readings; returns after how many a stop was reported, or 0.
+static int stopAfter(std::initializer_list<int> readings, float mmPerReading = 1) {
+    StallDetector d(80); int n = 0;
+    for (int r : readings) { if (d.add(r, n * mmPerReading)) return n + 1; n++; }
+    return 0;
+}
+static void stallDetection() {
+    CHECK(stopAfter({0, 30, 90, 160, 185, 172, 190, 150, 175, 140, 168, 124, 190}) == 0);     // moving freely
+    CHECK(stopAfter({0, 30, 90, 160, 185, 172, 190, 150, 175, 44}) == 10);                    // at the first jump
+    CHECK(stopAfter({0, 30, 90, 160, 185, 172, 90, 175}) == 7);                               // whatever the level
+    StallDetector corner(80); corner.add(170, 10); corner.restart();
+    CHECK(!corner.add(60, 10)); CHECK(!corner.add(130, 10)); CHECK(corner.add(20, 10));
+    CHECK(stopAfter({0, 200, 10, 200, 10}, 0.5f) == 0);                                       // still starting
+}
+
+// Runs a path and returns the time it took in ms; checks where it ends and that
+// the way in between is straight.
+static float runLine(linemover::LineMover& m, const linemover::Leg* legs, int n, float* top = nullptr, float* first = nullptr) {
+    long a = 0, b = 0, wantA = 0, wantB = 0, startA = 0, startB = 0; int leg = -1; bool fa = true, fb = true, straight = true;
+    for (int i = 0; i < n; i++) { wantA += legs[i].a; wantB += legs[i].b; }
+    uint32_t t = 0xFFFFF000u; const uint32_t t0 = t;          // across the overflow of the clock
+    if (first) *first = m.speed();
+    while (m.busy() && t - t0 < 60000000u) {
+        if (m.leg() != leg) { leg = m.leg(); fa = m.forward(0); fb = m.forward(1); startA = a; startB = b; }
+        const int now = m.leg();
+        const int s = m.tick(t);
+        if (s & 1) a += fa ? 1 : -1;
+        if (s & 2) b += fb ? 1 : -1;
+        // cross product of the way so far and the leg, in steps beside the line
+        const double len = hypot((double)legs[now].a, (double)legs[now].b);
+        if (len > 0 && fabs((double)(a - startA) * legs[now].b - (double)(b - startB) * legs[now].a) / len > 1.01) straight = false;
+        if (top && m.speed() > *top) *top = m.speed();
+        t += 2;
+    }
+    CHECK(a == wantA); CHECK(b == wantB); CHECK(straight);
+    return (t - t0) / 1000.0f;
+}
+static linemover::Leg mmLeg(float dx, float dy) { return { lroundf((dy - dx) * 160), lroundf((dx + dy) * 160), hypotf(dx, dy) }; }
+static void lineMoving() {
+    linemover::LineMover m;
+    // Times and top speeds of the stock firmware in emulation, setting 4
+    float top = 0;
+    linemover::Leg far = mmLeg(-13.4f, 300);
+    m.beginTravel(&far, 1, 260, 520);
+    float ms = runLine(m, &far, 1, &top);
+    CHECK(fabsf(ms - 1660) < 50); CHECK(fabsf(top - 260) < 3);
+    linemover::Leg little = mmLeg(-10, 10);
+    m.beginTravel(&little, 1, 260, 520);
+    CHECK(fabsf(runLine(m, &little, 1) - 330) < 20);
+    // e2-e4 with the piece: 103 mm in 0.91 s, starting slowly
+    top = 0; float first = 0;
+    linemover::Leg pawn = mmLeg(0, 103);
+    m.beginCarry(&pawn, 1, 189, { 28, 24, 0.22f }, 160);
+    ms = runLine(m, &pawn, 1, &top, &first);
+    CHECK(fabsf(ms - 908) < 50); CHECK(first < 32); CHECK(fabsf(top - 189) < 3);
+    // The step interval here is 32.97 us: cut to whole microseconds it would run
+    // 3 % too fast. 1.0 s at full speed and 0.32 s for speeding up and braking.
+    linemover::Leg slanted = mmLeg(-188.5f, -0.6f);
+    m.beginTravel(&slanted, 1, 189, 586);
+    CHECK(fabsf(runLine(m, &slanted, 1) - (188.5f / 189 + 189 / 586.0f) * 1000) < 8);
+    // e4xd5: the diagonal is shorter but takes as long as e2-e4, 0.90 s
+    linemover::Leg takes = mmLeg(-52.12f, 52.12f);
+    first = 0;
+    m.beginCarry(&takes, 1, 189, { 28, 24, 0.22f }, 160);
+    CHECK(fabsf(runLine(m, &takes, 1, nullptr, &first) - 904) < 50); CHECK(first < 22);
+    // Around corners without stopping
+    const linemover::Leg knight[] = { mmLeg(18.9f, 6.4f), mmLeg(12.5f, 87.5f), mmLeg(21.6f, 6.1f) };
+    m.beginCarry(knight, 3, 189, { 28, 24, 0.22f }, 160);
+    CHECK(fabsf(runLine(m, knight, 3) - 1018) < 60);
+    // Nothing to do, and odd slopes
+    linemover::Leg none = { 0, 0, 0 };
+    m.beginTravel(&none, 1, 100, 200); CHECK(!m.busy());
+    for (int i = 0; i < 40; i++) {
+        linemover::Leg l = { (i * 7919) % 2001 - 1000, (i * 104729) % 1777 - 888, 0 };
+        l.mm = hypotf(l.a, l.b) / 226.3f;
+        m.beginTravel(&l, 1, 200, 400); runLine(m, &l, 1);
+    }
+}
+
+static void batteryMeter() {
+    BatteryMeter m; CHECK(m.percent() == -1);
+    m.add(2938); CHECK(m.percent() == 62);                        // as stock shows it
+    BatteryMeter low;  low.add(2300);  CHECK(low.percent() == 0);
+    BatteryMeter high; high.add(3900); CHECK(high.percent() == 100);
+    m.add(2500); CHECK(m.percent() == 60);                        // slowly
+    for (int i = 0; i < 60; i++) m.add(2676);
+    CHECK(m.percent() == 25 || m.percent() == 24);
+}
+
 static void boardVersions() {
     CHECK(boardVersion(1900, 1920) == 2);
     CHECK(boardVersion(4095, 4095) == 1);
@@ -169,6 +262,9 @@ static void boardVersions() {
 
 int main() {
     boardVersions();
+    stallDetection();
+    lineMoving();
+    batteryMeter();
     rules(); detector(); planner(); engine();
     printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: MIT
+// ============================================================================
+//  StallDetector.h — has the motor run into something?
+// ----------------------------------------------------------------------------
+//  Fed with one StallGuard reading after another. The rule is that of the stock
+//  3.x firmware: a jump of more than 80 from one reading to the next, once the
+//  carriage has moved 4 mm.
+//
+//  Why not simply "low means blocked", as the datasheet suggests? Against a stop
+//  the motor slips, and the readings jump. On our board they were 172 on one
+//  motor and 44 on the other, and at 22 mm/s never below 32. Waiting for low
+//  values pushed the carriage against the stop for much too long.
+//
+//  Plain C++ without Arduino, so test/native runs it on a desktop.
+// ============================================================================
+#pragma once
+
+class StallDetector {
+public:
+    explicit StallDetector(int jump) : jump_(jump) {}
+
+    // moved: millimetres since the start of this movement. True: stop now.
+    bool add(int reading, float moved) {
+        const int before = last_;
+        last_ = reading;
+        if (before < 0 || moved < START_MM) return false;
+        const int d = reading > before ? reading - before : before - reading;
+        if (reading < low_) low_ = reading;
+        if (reading > high_) high_ = reading;
+        if (d > most_) most_ = d;
+        return d > jump_;
+    }
+    void restart() { last_ = -1; }                   // the next reading has nothing to compare with
+    // What was seen, for tuning
+    int lowest() const { return low_; }
+    int highest() const { return high_; }
+    int largestJump() const { return most_; }
+
+private:
+    static constexpr float START_MM = 4;         // the readings swing while the motor starts
+    int jump_, last_ = -1, low_ = 1023, high_ = 0, most_ = 0;
+};

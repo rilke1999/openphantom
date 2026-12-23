@@ -6,7 +6,7 @@
 //    * if station credentials exist and connect, we join that network;
 //    * otherwise we fall back to a SoftAP ("OpenPhantom-setup") so the user can
 //      open the web UI and enter WiFi details.
-//  Tunable calibration values (StallGuard, currents, maxBattery...) also live in
+//  Tunable values (StallGuard, currents, maxBattery...) also live in
 //  NVS and default to the constants in config.h when unset.
 // ============================================================================
 #pragma once
@@ -25,7 +25,7 @@ public:
     // Persist WiFi credentials and reconnect on next boot (or immediately).
     void saveWifi(const String& ssid, const String& pass, const String& host);
 
-    // Generic settings access (used by the /config and /calibrate endpoints).
+    // Generic settings access (used by the /config endpoint).
     uint32_t getU32(const char* key, uint32_t def);
     void     setU32(const char* key, uint32_t val);
 

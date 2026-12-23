@@ -32,10 +32,11 @@ def error(name, path, body, code, err):
 
 s = call("/status")[1]
 if not s.get("safe_mode"): sys.exit("The firmware is not in safe mode; not touching it.")
+check("tested board", (s["board_version"], s["board_tested"]), (2, True))
 with urllib.request.urlopen(base + "/", timeout=10) as r: check("web page", (r.status, b"Open<span>Phantom" in r.read()), (200, True))
 
 # Motion is refused, bad input is named
-for p in ("/home", "/calibrate", "/setup"): error("safe " + p, p, {}, 409, "safe_mode")
+for p in ("/home", "/centre", "/setup"): error("safe " + p, p, {}, 409, "safe_mode")
 error("safe move", "/move", {"from": "e2", "to": "e4"}, 409, "safe_mode")
 error("bad square", "/move", {"from": "z9", "to": "e4"}, 400, "bad_square")
 error("bad goto", "/goto", {"x": 99, "y": 0}, 400, "out_of_range")
@@ -49,12 +50,12 @@ check("form post is refused", call("/stop", raw=b"{}", ctype="text/plain")[0] >=
 # Settings: all or nothing, kept, restored
 cfg = {x["name"]: x for x in call("/config")[1]["settings"]}
 error("unknown", "/config", {"nope": 1}, 400, "unknown_setting")
-error("range", "/config", {"accel": 9000, "sgthrs": 999}, 400, "out_of_range")
-error("type", "/config", {"accel": "fast"}, 400, "not_a_number")
+error("range", "/config", {"speed": 2, "stall_jump": 99999}, 400, "out_of_range")
+error("type", "/config", {"speed": "fast"}, 400, "not_a_number")
 val = lambda n: next(x["value"] for x in call("/config")[1]["settings"] if x["name"] == n)
-check("nothing half stored", val("accel"), cfg["accel"]["value"])
-check("store", call("/config", {"accel": 9000})[0], 200); check("stored", val("accel"), 9000)
-call("/config", {"accel": cfg["accel"]["value"]})
+check("nothing half stored", val("speed"), cfg["speed"]["value"])
+check("store", call("/config", {"speed": 2})[0], 200); check("stored", val("speed"), 2)
+call("/config", {"speed": cfg["speed"]["value"]})
 error("wifi ssid", "/wifi", {"ssid": ""}, 400, "bad_ssid")
 error("wifi pass", "/wifi", {"ssid": "x", "pass": "short"}, 400, "bad_password")
 error("wifi host", "/wifi", {"ssid": "x", "hostname": "a b"}, 400, "bad_hostname")
