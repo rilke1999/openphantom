@@ -78,9 +78,9 @@ f1-g2 and g1-f3, and then castled: king e1-g1, rook h1-f1. No false stop, and th
 sensors showed the expected squares after every move. That makes seven moves in a row
 since the third homing.
 
-**Speed 4.** The queen went d8-d3 and back, five squares straight each way, and the
+**Speeds 4 and 5.** At each speed the queen went d8-d3 and back, five squares straight each way, and the
 sensors showed the expected squares after both moves. Only straight moves so far, no
-corners with a piece. The load cannot be read at this speed, so an obstacle would not
+corners with a piece. The load cannot be read at these speeds, so an obstacle would not
 be felt.
 
 ## Two board versions
@@ -113,7 +113,7 @@ Address map, auxiliary channels and a preliminary schematic: [MULTIPLEXERS.md](M
 ## Open
 
 - What GPIO 4 switches on version 2.
-- Centring, speed 5, and corners at speed 4 have not been tried on the real board.
+- Centring, and corners at speeds 4 and 5, have not been tried on the real board.
 - How can homing avoid moving pieces?
 
 ## Trying it
