@@ -1,0 +1,1074 @@
+openapi: 3.1.0
+info:
+  title: OpenPhantom WiFi API
+  version: 0.2.0
+  summary: Control a Phantom chessboard that runs OpenPhantom over HTTP and WebSocket.
+  license:
+    name: MIT
+    identifier: MIT
+  description: |
+    Served by the board itself, without a cloud. Only in WiFi mode; in Bluetooth mode the board speaks the
+    [Bluetooth API](https://github.com/rilke1999/openphantom/blob/main/docs/BLUETOOTH-API.md) instead.
+
+    **The motors move real pieces.** `/home`, `/centre`, `/move`, `/goto`, `/setup`, `/game/new`, `/game/move`,
+    `/game/change_sides` and `/engine` can start them. Keep your hands off the board meanwhile. `/stop` interrupts at once.
+
+    - Every POST needs `Content-Type: application/json` and an object as body, `{}` if there is nothing to say.
+    - Motion commands answer `202` with an `id` at once. The result follows on `/events` as a `motion` message with that `id`.
+    - Errors are `{"error": "<code>", "code": <HTTP status>, "detail": "..."}`.
+    - `503 busy`: too much was asked for at once, try again after a second. Commands always get through.
+    - Squares are named as in chess. Places in the lane around the board: `+3` beside h3, `-5` beside a5, `c+` behind c8, `f-` below f1.
+
+    More background: [REST.md](https://github.com/rilke1999/openphantom/blob/main/docs/REST.md).
+externalDocs:
+  description: Explanations beyond this reference
+  url: https://github.com/rilke1999/openphantom/blob/main/docs/REST.md
+servers:
+  - url: http://{host}/api/v1
+    variables:
+      host:
+        default: openphantom.local
+        description: Name or IP address of the board. In its own setup network it is 192.168.4.1
+security:
+  - {}
+  - digest: []
+tags:
+  - name: State
+  - name: Motion
+    description: These move the carriage or pieces. In a safe-mode build they answer `409 safe_mode`.
+  - name: Game
+  - name: Engine
+    description: Simon, the chess engine on the board
+  - name: Finished games
+  - name: Settings
+  - name: Network
+  - name: Events
+
+paths:
+  /status:
+    get:
+      tags: [State]
+      operationId: getStatus
+      summary: What the board is doing, power, network and memory
+      responses:
+        '200':
+          description: Status
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Status'}
+        '401': {$ref: '#/components/responses/LoginNeeded'}
+        '503': {$ref: '#/components/responses/Busy'}
+  /board:
+    get:
+      tags: [State]
+      operationId: getBoard
+      summary: What the sensors see
+      description: Sensors tell that a piece is there, not which one.
+      responses:
+        '200':
+          description: Sensor picture
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Board'}
+        '503': {$ref: '#/components/responses/Busy'}
+  /selftest:
+    get:
+      tags: [State]
+      operationId: getSelftest
+      summary: What can be told without moving anything
+      responses:
+        '200':
+          description: Result
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sensors_ok, pieces_detected, drivers_answered]
+                properties:
+                  sensors_ok: {type: boolean}
+                  pieces_detected: {type: integer, minimum: 0, maximum: 100}
+                  drivers_answered: {type: boolean, description: Both motor drivers answer}
+  /sensor_test:
+    post:
+      tags: [State]
+      operationId: sensorTest
+      summary: Let somebody try the sensors with a piece
+      description: While it is on, the game ignores the board and Simon waits. Ends with `false`, or by itself after 15 minutes. Read `/board` or `/events` meanwhile.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                on: {type: boolean, default: false}
+            example: {on: true}
+      responses:
+        '200': {$ref: '#/components/responses/Ok'}
+
+  /home:
+    post:
+      tags: [Motion]
+      operationId: home
+      summary: Find the zero point
+      description: Runs gently to the bottom and the right stop and checks the position with a magnet and a sensor. The board does this by itself about 7 s after switching on (setting `home_start`).
+      requestBody: {$ref: '#/components/requestBodies/Empty'}
+      responses: &motion
+        '202': {$ref: '#/components/responses/Accepted'}
+        '409': {$ref: '#/components/responses/SafeMode'}
+        '503': {$ref: '#/components/responses/QueueFull'}
+  /centre:
+    post:
+      tags: [Motion]
+      operationId: centre
+      summary: Pull every piece to the middle of its square
+      description: Also looks for pieces that the game expects and no sensor sees, unless more than 12 are missing. About a minute for 32 pieces. Needs a homed board.
+      requestBody: {$ref: '#/components/requestBodies/Empty'}
+      responses: *motion
+  /move:
+    post:
+      tags: [Motion]
+      operationId: movePiece
+      summary: Carry one piece to a free square, around the others
+      description: Knows no chess rules and does not change the game. To play a move use `/game/move`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [from, to]
+              properties:
+                from: {$ref: '#/components/schemas/Place'}
+                to: {$ref: '#/components/schemas/Place'}
+                speed: {$ref: '#/components/schemas/Speed'}
+            examples:
+              square: {value: {from: e2, to: e4}}
+              fromLane: {summary: From the lane beside h3 to g1, value: {from: '+3', to: g1, speed: slow}}
+      responses: &motionChecked
+        '202': {$ref: '#/components/responses/Accepted'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '409': {$ref: '#/components/responses/SafeMode'}
+        '503': {$ref: '#/components/responses/QueueFull'}
+  /goto:
+    post:
+      tags: [Motion]
+      operationId: goto
+      summary: Move the carriage without a piece
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [x, y]
+              properties:
+                x: {type: number, minimum: 0, maximum: 9, description: '1 to 8 are the files a to h, 0 and 9 the lane'}
+                y: {type: number, minimum: 0, maximum: 9, description: '1 to 8 are the ranks, 0 and 9 the lane'}
+                speed: {$ref: '#/components/schemas/Speed'}
+            example: {x: 4.5, y: 4.5}
+      responses: *motionChecked
+  /setup:
+    post:
+      tags: [Motion]
+      operationId: setup
+      summary: Fill the squares of a position
+      description: Sensors cannot tell pieces apart, so it does not sort them. To put known pieces back after a game use `/game/new`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                target:
+                  type: string
+                  default: startpos
+                  description: '`startpos` or a FEN'
+            example: {target: startpos}
+      responses: *motionChecked
+  /magnet:
+    post:
+      tags: [Motion]
+      operationId: magnet
+      summary: Switch one of the four magnets, for tests
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                'on': {type: boolean, default: false}
+                magnet: {type: integer, minimum: 1, maximum: 4, default: 1}
+            example: {'on': false}
+      responses: *motion
+  /speed:
+    post:
+      tags: [Motion]
+      operationId: setSpeed
+      summary: Speed for commands that name none; stored
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [speed]
+              properties:
+                speed: {$ref: '#/components/schemas/Speed'}
+            example: {speed: medium}
+      responses:
+        '202': {$ref: '#/components/responses/Accepted'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '503': {$ref: '#/components/responses/QueueFull'}
+  /stop:
+    post:
+      tags: [Motion]
+      operationId: stop
+      summary: Interrupt at once and empty the queue
+      description: Simon waits too. After an interrupted move, home again. If the pieces still stand as before the move, it is then made once more.
+      requestBody: {$ref: '#/components/requestBodies/Empty'}
+      responses:
+        '202': {$ref: '#/components/responses/Accepted'}
+        '503': {$ref: '#/components/responses/QueueFull'}
+
+  /game:
+    get:
+      tags: [Game]
+      operationId: getGame
+      summary: The running game
+      responses:
+        '200':
+          description: Game
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Game'}
+        '503': {$ref: '#/components/responses/Busy'}
+  /game/new:
+    post:
+      tags: [Game]
+      operationId: newGame
+      summary: Start a new game
+      description: |
+        The motors carry all pieces to the new position, the taken ones in the lane too, if the board is homed and stands as in the game
+        that ends. A new game also begins by itself when all pieces have been put back by hand and rested for 3 s.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                fen: {type: string, description: Another position than the usual one}
+                clock: {type: string, description: 'A name from `clocks` in `GET /engine`; without it there is no clock'}
+                tidy: {type: boolean, default: true, description: '`false`: the motors stay off, a person sets up the pieces'}
+            examples:
+              plain: {value: {}}
+              blitz: {summary: Five minutes each, value: {clock: blitz-5}}
+              position: {value: {fen: '4k3/8/8/8/8/8/4P3/4K3 w - - 0 1', tidy: false}}
+      responses:
+        '200': {$ref: '#/components/responses/Ok'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+  /game/move:
+    post:
+      tags: [Game]
+      operationId: playMove
+      summary: Play a move in the game
+      description: |
+        Checked against the rules of chess; then the motors make it. A move that the motors cannot begin is refused and does not count.
+        `ambiguous_move`: two pieces can go there, name one, like `Nbd7`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [move]
+              properties:
+                move:
+                  type: string
+                  description: Coordinates (`e2e4`, `e7e8n`) or notation with English or German letters (`Nf3`, `Sf3`, `exd5`, `0-0`, `e8=Q`). Without a letter a pawn becomes a queen
+                physical: {type: boolean, default: true, description: '`false` only records the move'}
+            examples:
+              notation: {value: {move: Nf3}}
+              coordinates: {value: {move: e2e4}}
+              recordOnly: {value: {move: e2e4, physical: false}}
+      responses:
+        '200': {$ref: '#/components/responses/Ok'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '409':
+          description: '`illegal_move`, `ambiguous_move`, `engine_turn`, `game_over`, `busy`, `not_homed`, `no_piece`, `occupied` or `sensor_test`'
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              example: {error: illegal_move, code: 409}
+  /game/resign:
+    post:
+      tags: [Game]
+      operationId: resign
+      summary: Give the game up
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                side: {type: string, enum: [white, black], description: 'Who resigns. Without it the person against Simon, else the side to move'}
+            example: {}
+      responses:
+        '200': {$ref: '#/components/responses/Ok'}
+        '409':
+          description: '`game_over` or `no_moves`'
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+  /game/change_sides:
+    post:
+      tags: [Game]
+      operationId: changeSides
+      summary: Play the other colour from the same seat
+      description: |
+        The motors carry every piece to the other end, about three minutes with all of them, and Simon takes the other colour. Meanwhile
+        `GET /game` has `sorting`. After `/stop`: home, then the same command goes on.
+      requestBody: {$ref: '#/components/requestBodies/Empty'}
+      responses:
+        '200': {$ref: '#/components/responses/Ok'}
+        '409':
+          description: '`not_homed`, `busy`, `board_differs` or `safe_mode`'
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /engine:
+    get:
+      tags: [Engine]
+      operationId: getEngine
+      summary: The chess engine, its settings and the clocks it knows
+      responses:
+        '200':
+          description: Engine
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Engine'}
+        '503': {$ref: '#/components/responses/Busy'}
+    post:
+      tags: [Engine]
+      operationId: setEngine
+      summary: Switch the engine on or off, choose colour, time and strength
+      description: Everything is optional and stored. If it is Simon's turn afterwards, he moves.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled: {type: boolean}
+                side: {type: string, enum: [white, black], description: The colour Simon plays}
+                max_millis: {type: integer, minimum: 50, maximum: 600000, description: Longest time for a move}
+                settings:
+                  type: object
+                  description: The engine's own settings by the names in `GET /engine`
+                  additionalProperties: {type: integer}
+            examples:
+              play: {summary: Simon plays black at level 5, value: {enabled: true, side: black, settings: {level: 5}}}
+              twoPeople: {summary: Two people play, value: {enabled: false}}
+      responses:
+        '200': {$ref: '#/components/responses/Ok'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+
+  /games:
+    get:
+      tags: [Finished games]
+      operationId: listGames
+      summary: Kept games, newest first, at most 20
+      description: The board keeps the last 124 to 128 games, also without power.
+      parameters:
+        - {name: before, in: query, schema: {type: integer, minimum: 0}, description: Continue with games older than this id}
+      responses:
+        '200':
+          description: Games
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [games]
+                properties:
+                  games:
+                    type: array
+                    maxItems: 20
+                    items: {$ref: '#/components/schemas/FinishedGame'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '503': {$ref: '#/components/responses/Busy'}
+  /games/{name}.pgn:
+    get:
+      tags: [Finished games]
+      operationId: downloadGame
+      summary: Games as PGN file
+      parameters:
+        - name: name
+          in: path
+          required: true
+          description: 'An `id` from `/games`; `all` for every kept game; `current` for the running one, or the one just finished'
+          schema: {type: string, pattern: '^([1-9][0-9]*|all|current)$'}
+          example: current
+      responses:
+        '200':
+          description: PGN
+          content:
+            application/x-chess-pgn:
+              schema: {type: string}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Busy'}
+  /time:
+    post:
+      tags: [Finished games]
+      operationId: setTime
+      summary: Tell the board the time, for the dates of games
+      description: It asks no server for it. Without this, dates are `????.??.??`. The web page does it by itself.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [unix]
+              properties:
+                unix: {type: integer, description: Seconds since 1970 (UTC)}
+                offset_minutes: {type: integer, minimum: -840, maximum: 840, default: 0, description: How far local time is ahead of UTC}
+            example: {unix: 1798000000, offset_minutes: 60}
+      responses:
+        '200': {$ref: '#/components/responses/Ok'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+
+  /config:
+    get:
+      tags: [Settings]
+      operationId: getConfig
+      summary: Every setting with title, range, default and value
+      responses:
+        '200':
+          description: Settings
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [settings]
+                properties:
+                  settings:
+                    type: array
+                    items: {$ref: '#/components/schemas/Setting'}
+        '503': {$ref: '#/components/responses/Busy'}
+    post:
+      tags: [Settings]
+      operationId: setConfig
+      summary: Change settings
+      description: All values are checked before any is stored. A changed `radio` restarts the board. Wrong motor values can do damage.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ConfigValues'}
+            example: {sound: 1, centre_home: 2}
+      responses:
+        '200': {$ref: '#/components/responses/OkMaybeRestart'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '409': {$ref: '#/components/responses/Moving'}
+  /radio:
+    post:
+      tags: [Settings]
+      operationId: setRadio
+      summary: Restart in Bluetooth mode, for the original app
+      description: This API is gone afterwards. The way back is in [BLUETOOTH.md](https://github.com/rilke1999/openphantom/blob/main/docs/BLUETOOTH.md).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mode]
+              properties:
+                mode: {type: string, enum: [bluetooth, wifi], description: '`wifi` changes nothing, it is on already'}
+            example: {mode: wifi}
+      responses:
+        '200': {$ref: '#/components/responses/OkMaybeRestart'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '409': {$ref: '#/components/responses/Moving'}
+  /password:
+    post:
+      tags: [Settings]
+      operationId: setPassword
+      summary: Ask for a password from now on, or no longer
+      description: Counts at once for page, API and events, and closes all event streams. The user name is always `phantom`. The connection is not encrypted, so do not reuse an important password.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: {type: string, maxLength: 63, description: '8 to 63 plain characters; empty removes the login'}
+            example: {password: ''}
+      responses:
+        '200': {$ref: '#/components/responses/Ok'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '409': {$ref: '#/components/responses/Moving'}
+  /restart:
+    post:
+      tags: [Settings]
+      operationId: restart
+      summary: Start the board again; settings stay
+      description: Afterwards it homes and centres by itself, so it moves.
+      requestBody: {$ref: '#/components/requestBodies/Empty'}
+      responses:
+        '200': {$ref: '#/components/responses/Restarting'}
+        '409': {$ref: '#/components/responses/Moving'}
+  /reset:
+    post:
+      tags: [Settings]
+      operationId: reset
+      summary: Erase settings, network and password, then restart
+      description: Finished games stay.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirm]
+              properties:
+                confirm: {type: boolean, const: true}
+            example: {confirm: true}
+      responses:
+        '200': {$ref: '#/components/responses/Restarting'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '409': {$ref: '#/components/responses/Moving'}
+
+  /networks:
+    get:
+      tags: [Network]
+      operationId: getNetworks
+      summary: WiFi networks from the last search, strongest first
+      responses:
+        '200':
+          description: Networks
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [searching, networks]
+                properties:
+                  searching: {type: boolean}
+                  networks:
+                    type: array
+                    items:
+                      type: object
+                      required: [ssid, signal, open]
+                      properties:
+                        ssid: {type: string}
+                        signal: {type: integer, description: dBm}
+                        open: {type: boolean}
+        '503': {$ref: '#/components/responses/Busy'}
+    post:
+      tags: [Network]
+      operationId: searchNetworks
+      summary: Search again, which takes a few seconds
+      requestBody: {$ref: '#/components/requestBodies/Empty'}
+      responses:
+        '200': {$ref: '#/components/responses/Ok'}
+  /wifi:
+    post:
+      tags: [Network]
+      operationId: setWifi
+      summary: Join a WiFi network
+      description: Stores and restarts after 8 s. If the board cannot join, it opens the network `OpenPhantom-setup` again; `/status` then has `wifi_error`. Only 2.4 GHz.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ssid]
+              properties:
+                ssid: {type: string, minLength: 1, maxLength: 32}
+                pass: {type: string, maxLength: 63, description: '8 to 63 characters, or empty for an open network'}
+                hostname: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9-]{0,31}$', default: openphantom}
+                page_password: {type: string, maxLength: 63, description: 'Also sets the password of `/password`'}
+            example: {ssid: MyNetwork, pass: my-wifi-password, hostname: openphantom}
+      responses:
+        '200': {$ref: '#/components/responses/Restarting'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '409': {$ref: '#/components/responses/Moving'}
+
+  /ticket:
+    get:
+      tags: [Events]
+      operationId: getTicket
+      summary: Ticket for the event stream
+      description: For programs and browsers that cannot log in on a WebSocket. Good once, for 30 seconds.
+      responses:
+        '200':
+          description: Ticket
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ticket]
+                properties:
+                  ticket: {type: string}
+  /events:
+    get:
+      tags: [Events]
+      operationId: events
+      summary: Event stream (WebSocket)
+      description: |
+        Open as WebSocket: `ws://openphantom.local/api/v1/events`. One JSON object per message, told apart by `type`; the schema is `Event`.
+        The board sends only, it ignores what it receives. At most four listeners.
+      parameters:
+        - {name: ticket, in: query, schema: {type: string}, description: 'From `/ticket`; only needed if a password is set'}
+      responses:
+        '101':
+          description: Switching to WebSocket. Each message is an `Event`
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Event'}
+        '401': {$ref: '#/components/responses/LoginNeeded'}
+
+components:
+  securitySchemes:
+    digest:
+      type: http
+      scheme: digest
+      description: Only if a password has been set. User name `phantom`
+  requestBodies:
+    Empty:
+      required: true
+      content:
+        application/json:
+          schema: {type: object}
+          example: {}
+  responses:
+    Ok:
+      description: Done
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Ok'}
+          example: {ok: true}
+    OkMaybeRestart:
+      description: Done; with `restarting` if the board starts again
+      content:
+        application/json:
+          schema:
+            anyOf:
+              - {$ref: '#/components/schemas/Ok'}
+              - {$ref: '#/components/schemas/Restarting'}
+          example: {ok: true}
+    Restarting:
+      description: The board starts again after `in_ms`
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Restarting'}
+          example: {ok: true, restarting: true, in_ms: 1500}
+    Accepted:
+      description: In the queue. The result follows as a `motion` event with this `id`
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [ok, id]
+            properties:
+              ok: {type: boolean, const: true}
+              id: {type: integer}
+          example: {ok: true, id: 12}
+    BadRequest:
+      description: Something in the request is wrong; `error` says what
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example: {error: bad_square, code: 400}
+    LoginNeeded:
+      description: A password is set. Log in with HTTP digest, user name `phantom`
+    SafeMode:
+      description: This firmware was built read-only
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example: {error: safe_mode, code: 409, detail: firmware built read-only}
+    Moving:
+      description: Not while the board is moving
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example: {error: busy, code: 409}
+    NotFound:
+      description: There is no such thing
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example: {error: not_found, code: 404}
+    QueueFull:
+      description: Too many commands are waiting
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example: {error: queue_full, code: 503}
+    Busy:
+      description: Too much was asked for at once. Try again after a second
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          example: {error: busy, code: 503}
+  schemas:
+    Ok:
+      type: object
+      required: [ok]
+      properties:
+        ok: {type: boolean, const: true}
+      additionalProperties: false
+    Restarting:
+      type: object
+      required: [ok, restarting, in_ms]
+      properties:
+        ok: {type: boolean, const: true}
+        restarting: {type: boolean, const: true}
+        in_ms: {type: integer}
+    Error:
+      type: object
+      required: [error, code]
+      properties:
+        error: {$ref: '#/components/schemas/ErrorCode'}
+        code: {type: integer, description: The HTTP status}
+        detail: {type: string}
+    ErrorCode:
+      type: string
+      enum:
+        - ambiguous_move
+        - bad_clock
+        - bad_fen
+        - bad_hostname
+        - bad_id
+        - bad_mode
+        - bad_move
+        - bad_page_password
+        - bad_password
+        - bad_side
+        - bad_speed
+        - bad_square
+        - bad_ssid
+        - bad_time
+        - board_differs
+        - body_must_be_an_object
+        - busy
+        - enabled_must_be_boolean
+        - engine_turn
+        - game_over
+        - illegal_move
+        - no_moves
+        - no_piece
+        - not_a_number
+        - not_confirmed
+        - not_found
+        - not_homed
+        - occupied
+        - out_of_range
+        - queue_full
+        - safe_mode
+        - sensor_test
+        - unknown_setting
+    MotionError:
+      type: string
+      description: |
+        Why a movement ended early. After `blocked` and `not_verified` the position is no longer trusted: home again.
+      enum:
+        - bad_fen
+        - blocked
+        - driver_fault
+        - driver_silent
+        - gave_up
+        - lane_full
+        - magnet_not_seen
+        - no_end_stop
+        - no_load_reading
+        - no_path
+        - no_piece
+        - not_homed
+        - not_verified
+        - occupied
+        - pieces_missing
+        - stopped
+        - timeout
+    Place:
+      type: string
+      description: A square, or a place in the lane. `+3` beside h3, `-5` beside a5, `c+` behind c8, `f-` below f1
+      pattern: '^([a-hA-H][1-8+-]|[+-][1-8])$'
+    Speed:
+      description: Number or name
+      oneOf:
+        - {type: integer, minimum: 1, maximum: 5}
+        - {type: string, enum: [silent, slow, medium, fast, blitz]}
+    Side: {type: string, enum: [white, black]}
+    Matrix:
+      type: array
+      description: '`matrix[rank][file]`. 1 to 8 are the ranks 1 to 8 and the files a to h, 0 and 9 the lane around them. 1 = a piece'
+      minItems: 10
+      maxItems: 10
+      items:
+        type: array
+        minItems: 10
+        maxItems: 10
+        items: {type: integer, enum: [0, 1]}
+    Board:
+      type: object
+      required: [matrix, pieces_detected]
+      properties:
+        matrix: {$ref: '#/components/schemas/Matrix'}
+        pieces_detected: {type: integer}
+    Hit:
+      type: object
+      description: The load readings that stopped a movement
+      required: [load_a, load_b, moved_a, moved_b, mm_s]
+      properties:
+        type: {type: string, const: hit}
+        load_a: {type: array, items: {type: integer}, minItems: 2, maxItems: 2, description: Motor A, the reading before and the last one}
+        load_b: {type: array, items: {type: integer}, minItems: 2, maxItems: 2}
+        leg: {type: integer}
+        moved_a: {type: number, description: mm since the movement began}
+        moved_b: {type: number}
+        mm_s: {type: number, description: Speed}
+    Status:
+      type: object
+      required: [firmware, safe_mode, board_version, board_tested, state, homed, busy, x, y, queue_len, uptime_s, drivers_answered, pieces_detected,
+                 battery_pct, external_power, charging, charged, setup_ap, hostname, ip, password_set, heap_free, heap_low]
+      properties:
+        firmware: {type: string}
+        safe_mode: {type: boolean, description: This build never moves the motors}
+        board_version: {type: integer, description: Mainboard; 0 = not recognised}
+        board_tested: {type: boolean, description: false on a mainboard version this firmware has never run on}
+        state: {type: string, enum: [idle, homing, centring, moving, snapping, king]}
+        homed: {type: boolean, description: The carriage knows where it is. Needed for all other movements}
+        busy: {type: boolean}
+        x: {type: number, description: 'Carriage in squares, 1 = file a'}
+        y: {type: number, description: 'Carriage in squares, 1 = rank 1'}
+        last_error: {$ref: '#/components/schemas/MotionError'}
+        last_hit: {$ref: '#/components/schemas/Hit'}
+        last_home: {type: string, description: Each contact of the last homing and whether the sensor saw the magnet}
+        queue_len: {type: integer, description: Commands that wait}
+        uptime_s: {type: integer}
+        drivers_answered: {type: boolean}
+        pieces_detected: {type: integer}
+        battery_pct: {type: [integer, 'null'], description: null = not known yet}
+        external_power: {type: boolean, description: Also true with USB alone}
+        charging: {type: boolean}
+        charged: {type: boolean}
+        setup_ap: {type: boolean, description: The network `OpenPhantom-setup` is open}
+        hostname: {type: string}
+        ip: {type: string}
+        wifi_ssid: {type: string, description: 'The stored network, joined or not'}
+        wifi_error: {type: string, enum: [network_not_found, wifi_password_refused, not_joined]}
+        password_set: {type: boolean}
+        heap_free: {type: integer, description: Bytes}
+        heap_low: {type: integer, description: Lowest free memory since the start}
+    Clock:
+      type: object
+      description: Starts with the first move and stands still while the motors run
+      required: [name, title, white_ms, black_ms, running]
+      properties:
+        name: {type: string}
+        title: {type: string}
+        white_ms: {type: integer}
+        black_ms: {type: integer}
+        running: {type: boolean}
+    Game:
+      type: object
+      required: [fen, turn, check, result, moves, board_matches, turned, lane, engine_thinking]
+      properties:
+        fen: {type: string}
+        turn: {$ref: '#/components/schemas/Side'}
+        check: {type: boolean}
+        result: {$ref: '#/components/schemas/Result'}
+        winner: {$ref: '#/components/schemas/Side'}
+        moves: {type: integer, description: Half-moves so far}
+        last_move: {type: string, description: 'Coordinates, like `e2e4`'}
+        last_by: {type: string, enum: [hand, api, engine]}
+        opening: {type: string, description: 'Its name, once Simon has recognised it'}
+        clock: {$ref: '#/components/schemas/Clock'}
+        board_matches: {type: boolean, description: The real pieces stand as in the game}
+        turned: {type: boolean, description: White sits at the far end}
+        lane:
+          type: object
+          description: 'Taken pieces whose place is known, as in `{"+3": "N"}`: a white knight beside h3'
+          additionalProperties: {type: string, pattern: '^[KQRBNPkqrbnp]$'}
+        sorting:
+          type: string
+          enum: [running, stopped, waiting]
+          description: 'The motors rearrange the pieces. `waiting`: a person has to put the piece from `from` on `to`'
+        from: {type: string}
+        to: {type: string}
+        paused: {type: boolean, description: Simon waits because of `/stop`}
+        sensor_test: {type: boolean}
+        engine_thinking: {type: boolean}
+    Result:
+      type: string
+      enum: [ongoing, checkmate, stalemate, repetition, fifty_moves, material, time, resigned]
+    FinishedGame:
+      type: object
+      required: [id, date, white, black, result, moves]
+      properties:
+        id: {type: integer}
+        date: {type: string, examples: ['2026.12.23', '????.??.??']}
+        white: {type: string}
+        black: {type: string, examples: [Simon 20]}
+        result: {type: string, enum: ['1-0', '0-1', '1/2-1/2', '*']}
+        moves: {type: integer, description: Half-moves}
+    EngineSetting:
+      type: object
+      required: [name, title, min, max, default, value]
+      properties:
+        name: {type: string}
+        title: {type: string}
+        min: {type: integer}
+        max: {type: integer}
+        default: {type: integer}
+        value: {type: integer}
+        choices: {type: array, items: {type: string}, description: Names of the values from `min` on}
+    Engine:
+      type: object
+      required: [name, ready, arena_bytes, clocks, thinking, settings, enabled, side, max_millis]
+      properties:
+        name: {type: string}
+        ready: {type: boolean}
+        arena_bytes: {type: integer, description: Memory the engine works with}
+        clocks:
+          type: array
+          items:
+            type: object
+            required: [name, title]
+            properties:
+              name: {type: string, examples: [blitz-5]}
+              title: {type: string}
+        thinking: {type: boolean}
+        error: {type: string}
+        settings: {type: array, items: {$ref: '#/components/schemas/EngineSetting'}}
+        enabled: {type: boolean}
+        side: {$ref: '#/components/schemas/Side'}
+        max_millis: {type: integer}
+    Setting:
+      type: object
+      required: [name, title, group, min, max, default, value]
+      properties:
+        name: {type: string}
+        title: {type: string}
+        group: {type: string}
+        min: {type: integer}
+        max: {type: integer}
+        default: {type: integer}
+        value: {type: integer}
+    ConfigValues:
+      type: object
+      additionalProperties: false
+      properties:
+        steps_per_sq: {type: integer, minimum: 1000, maximum: 16000, description: Steps per square at 32 microsteps}
+        speed: {type: integer, minimum: 1, maximum: 5}
+        hold_current: {type: integer, minimum: 50, maximum: 600, description: Motor current between moves in mA}
+        stall_jump: {type: integer, minimum: 20, maximum: 500, description: Load change that means a collision}
+        home_start: {type: integer, minimum: 0, maximum: 1, description: Home by itself after switching on}
+        centre_home: {type: integer, minimum: 0, maximum: 2, description: 'Centre after homing: 0 no, 1 pieces no sensor sees, 2 all'}
+        invert_a: {type: integer, minimum: 0, maximum: 1}
+        invert_b: {type: integer, minimum: 0, maximum: 1}
+        flip_ranks: {type: integer, minimum: 0, maximum: 1}
+        turned: {type: integer, minimum: 0, maximum: 1, description: White sits at the far end}
+        sound: {type: integer, minimum: 0, maximum: 3, description: '0 off, 1 quiet, 3 loud'}
+        king_show: {type: integer, minimum: 0, maximum: 1, description: The king trembles in check and leaves when mated}
+        engine_on: {type: integer, minimum: 0, maximum: 1}
+        engine_side: {type: integer, minimum: 0, maximum: 1, description: '0 white, 1 black'}
+        engine_ms: {type: integer, minimum: 50, maximum: 600000}
+        radio: {type: integer, minimum: 0, maximum: 1, description: '0 WiFi, 1 Bluetooth'}
+        radio_log: {type: integer, minimum: 0, maximum: 1, description: Copy Bluetooth messages to the USB console}
+    Event:
+      type: object
+      description: One message of the event stream
+      oneOf:
+        - title: board
+          description: A sensor has changed
+          required: [type, matrix, pieces_detected]
+          properties:
+            type: {type: string, const: board}
+            matrix: {$ref: '#/components/schemas/Matrix'}
+            pieces_detected: {type: integer}
+        - title: motion
+          description: A motion command has ended
+          required: [type, phase, id, ok]
+          properties:
+            type: {type: string, const: motion}
+            phase: {type: string, const: finished}
+            id: {type: integer, description: From the answer to the command; the board's own commands have large or 0}
+            ok: {type: boolean}
+            error: {$ref: '#/components/schemas/MotionError'}
+        - title: game move
+          required: [type, event, move, by]
+          properties:
+            type: {type: string, const: game}
+            event: {type: string, const: move}
+            move: {type: string}
+            by: {type: string, enum: [hand, api, engine]}
+            capture: {type: boolean}
+            swap_piece: {type: string, description: A pawn was promoted; a person has to exchange it for this piece}
+            result: {$ref: '#/components/schemas/Result'}
+        - title: game
+          description: |
+            `new` game; `wrong_move`: the pieces stand as after an illegal move; `time_up`; `resigned`; `repeat`: an interrupted move is made
+            again; `sorted`, `sort_waits`, `sort_stopped`: rearranging the pieces has ended, waits for a person, was interrupted
+          required: [type, event]
+          properties:
+            type: {type: string, const: game}
+            event: {type: string, enum: [new, wrong_move, time_up, resigned, repeat, sorted, sort_waits, sort_stopped]}
+        - title: engine
+          required: [type, event]
+          properties:
+            type: {type: string, const: engine}
+            event: {type: string, const: thinking}
+        - title: clock
+          description: The chess clock has started or stands still; read `/game`
+          required: [type]
+          properties:
+            type: {type: string, const: clock}
+        - title: home
+          required: [type, result]
+          properties:
+            type: {type: string, const: home}
+            result: {type: string, enum: [start, ok]}
+        - title: seek
+          description: A search for an end stop has ended
+          required: [type, dx, dy, stalled, at]
+          properties:
+            type: {type: string, const: seek}
+            dx: {type: integer}
+            dy: {type: integer}
+            stalled: {type: boolean}
+            at: {type: number, description: mm}
+        - title: home_check
+          description: Whether a sensor saw the carriage's magnet at an end stop
+          required: [type, magnet, file, rank, seen]
+          properties:
+            type: {type: string, const: home_check}
+            magnet: {type: integer}
+            file: {type: integer}
+            rank: {type: integer}
+            seen: {type: boolean}
+        - title: hit
+          allOf: [{$ref: '#/components/schemas/Hit'}]
+          required: [type]
+        - title: again
+          description: A piece was left behind; the board centres it and tries once more
+          required: [type, why]
+          properties:
+            type: {type: string, const: again}
+            why: {type: string, const: left_behind}
+        - title: error
+          required: [type, error]
+          properties:
+            type: {type: string, const: error}
+            error: {type: string}
