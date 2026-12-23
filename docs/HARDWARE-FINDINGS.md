@@ -73,6 +73,11 @@ is the better evidence. Then d2-d3, d7-e4 and d3xe4 ran without a false stop. Af
 each move the sensors showed exactly the expected squares, the captured pawn in the
 lane at rank 4 included. One run each.
 
+**Castling, at speed 3.** Without homing again, the board made room itself with g2-g3,
+f1-g2 and g1-f3, and then castled: king e1-g1, rook h1-f1. No false stop, and the
+sensors showed the expected squares after every move. That makes seven moves in a row
+since the third homing.
+
 ## Two board versions
 
 The stock 3.x firmware holds two pin assignments and picks one at start:
@@ -103,8 +108,7 @@ Address map, auxiliary channels and a preliminary schematic: [MULTIPLEXERS.md](M
 ## Open
 
 - What GPIO 4 switches on version 2.
-- Castling, centring and speeds 4 and 5 have not been tried on the real
-  board.
+- Centring and speeds 4 and 5 have not been tried on the real board.
 - How can homing avoid moving pieces?
 
 ## Trying it
