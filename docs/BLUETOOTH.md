@@ -5,10 +5,11 @@ for the original firmware. It is written from scratch after the interface in [AP
 and the behaviour in [BLE-BEHAVIOUR.md](BLE-BEHAVIOUR.md).
 
 **State (2026-12-23).** All 53 [test cases](../sim/esp32sim/README.md) give the same result with the
-original firmware and with ours, in the emulator. With the original app on the real board: it connects by
-itself, starts a game against its Stockfish and is understood, but **moves made on the phone's screen were not
-played**, and so Stockfish's answers were not either. The app uses an opcode for them, `04`, that no description
-mentioned. It is built in now and passes with the recorded messages; **the next try with the app is still to come**.
+original firmware and with ours, in the emulator. **The original app plays with it on the real board**: it connects by
+itself, starts a game against its Stockfish, and the board carries out moves made on the phone's screen as well as
+Stockfish's answers. First game: six answers in a row, one a capture, after moves on the screen and by hand. The app
+uses an opcode for moves on the screen, `04`, that no description mentioned. **Not built yet:** the show
+of famous games (sculpture mode); the app then stays on "Pause".
 Open: what the app expects when a pawn is promoted.
 
 ## One firmware, two modes

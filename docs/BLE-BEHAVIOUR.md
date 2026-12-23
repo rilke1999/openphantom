@@ -145,7 +145,7 @@ GAME 0a "2"            now the app plays; answered with 06 04
 GAME 02 "M e7-e6 E"    Stockfish's answer
 ```
 
-What the original does with it, in the emulator [S]:
+What the original does with it, in the emulator [S]. Ours does the same, and with it the app's game runs on the real board:
 
 - The magnet plays the move, then GAME `08 CLEAN: Match.,,` and STATE `BLE Playing`. **No `0C`.** Then comes the
   move of `02` with its `08`, `0C` and `Board Playing`.
