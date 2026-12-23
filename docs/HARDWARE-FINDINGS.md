@@ -37,6 +37,9 @@ edge at rank 5, took 16 s and succeeded:
 One run only. How far the motors pushed at each touch cannot be read directly; the
 two touches at the bottom agree within 2.6 mm.
 
+**First piece moved** by this firmware on a real board, right after that: a pawn from
+d2 to d3 at speed 2. The sensors saw d2 empty and d3 occupied afterwards.
+
 ## Two board versions
 
 The stock 3.x firmware holds two pin assignments and picks one at start:
@@ -67,7 +70,8 @@ Address map, auxiliary channels and a preliminary schematic: [MULTIPLEXERS.md](M
 ## Open
 
 - What GPIO 4 switches on version 2.
-- No piece has been moved by this firmware on a real board.
+- Moves around other pieces, captures, castling and speeds 3 to 5 have not been
+  tried on the real board.
 
 ## Trying it
 
