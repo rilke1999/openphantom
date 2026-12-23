@@ -1,0 +1,130 @@
+# OpenPhantom
+
+Open firmware for the Phantom magnetic chessboard. It replaces the stock firmware
+with an **open WiFi REST API** — move pieces, read the board, home and calibrate
+over HTTP — and keeps the option of a **Bluetooth compatibility mode** so the
+original app still works.
+
+- **MCU:** ESP32-WROOM (ESP32-D0WDQ6, 4 MB flash)
+- **Motion:** two TMC2209 steppers on a CoreXY gantry carrying an electromagnet
+- **Sensing:** 10×10 reed/hall matrix (inner 8×8 play area + outer captured-piece lane)
+- **Flashing:** over USB-C (on-board CH340, auto-reset) or Bluetooth OTA
+
+> **⚠️ Experimental — and that's the whole point.** Flashing OpenPhantom
+> replaces the manufacturer's firmware. If you try it, you quite possibly **void
+> your warranty**, and you do it entirely at your own risk. But it's fun, and the
+> board is *yours*. Phantom was sold as **open hardware with an open-source
+> protocol** — the
+> [Kickstarter campaign](https://www.kickstarter.com/projects/wondersubstance/phantom-the-most-advanced-chess-board-in-the-world)
+> and its [FAQ](https://phantom-the-robotic-chessboard-made-of-real-wood.backerkit.com/faq)
+> promised backers the hardware *and* the software would be open source. Years
+> later, that still hasn't arrived in any usable form. So we built it ourselves.
+> **Free your Phantom.** 🔓♟️
+
+> Status: **early scaffold.** The architecture, hardware map, motion tiers,
+> homing and REST API are in place and documented; several constants are marked
+> `TUNE` and need a bench pass on real hardware (see `docs/OpenPhantom-Spec.md`
+> §13). Not yet a drop-in replacement — expect to calibrate.
+
+## Why
+
+The board was sold as open hardware with an open API, but neither materialised in
+usable form. OpenPhantom is an independent reimplementation for people who own the
+hardware and want to control it without the vendor app or cloud.
+
+## Hardware notes
+
+The pin map, drive currents and homing behaviour were established from the board's
+own firmware and from its live serial console. Key facts baked into `include/config.h`:
+
+- **CoreXY kinematics** — the two motors mix to produce board X/Y (`dA = dx+dy`,
+  `dB = dx−dy`). Confirmed from the stock homing log.
+- **Drive tiers** — one "speed" selects microstepping + current + chopper together:
+  slow `8× / 428 mA / StealthChop`, mid `32× / 673 mA / SpreadCycle`,
+  fast `64× / 520 mA`. (Measured on hardware.)
+- **Homing** — sensorless StallGuard into the bottom-left corner, back off, then a
+  sensor cross-check zero.
+- **Battery** — 12-bit ADC, full ≈ 3200 raw counts.
+
+## Build & flash
+
+Requires [PlatformIO](https://platformio.org/).
+
+```bash
+git clone https://github.com/rilke1999/openphantom
+cd openphantom
+pio run                 # build
+pio run -t upload       # flash over USB-C (board auto-resets)
+pio run -t uploadfs     # upload the web UI (data/) to SPIFFS
+pio device monitor -b 115200
+```
+
+**Back up the stock firmware first.** A full 4 MB dump lets you return to the
+original at any time:
+
+```bash
+esptool --port /dev/cu.usbserial-XXX --baud 230400 \
+        read-flash 0 0x400000 stock-backup.bin
+# restore with:  esptool ... write-flash 0 stock-backup.bin
+```
+
+## Using it
+
+On first boot with no WiFi saved, the board starts an access point
+**`OpenPhantom-setup`**; connect and open `http://192.168.4.1` to enter your WiFi.
+After that it joins your network and is reachable at `http://openphantom.local`.
+
+REST API (full contract in `docs/OpenPhantom-Spec.md` §5):
+
+```bash
+curl http://openphantom.local/api/v1/status
+curl http://openphantom.local/api/v1/board
+curl -XPOST http://openphantom.local/api/v1/home
+curl -XPOST http://openphantom.local/api/v1/move   -d '{"from":"e2","to":"e4","speed":"mid"}'
+curl -XPOST http://openphantom.local/api/v1/magnet -d '{"on":true}'
+curl -XPOST http://openphantom.local/api/v1/setup  -d '{"target":"startpos"}'
+```
+
+A WebSocket at `/api/v1/events` streams live board changes and motion phases, and
+the built-in web UI (served at `/`) wraps all of this.
+
+## Architecture
+
+```
+  REST / WebSocket ─┐
+  web UI ───────────┼─► RestAdapter ─► command queue ─► MotionCore ─► TMC2209 ×2
+  (BLE compat, later)┘                                   │  CoreXY · homing
+                                                         │  magnet · sensors
+```
+
+`MotionCore` is the single owner of motion, state and safety; adapters only
+enqueue commands, so two sources can never move the carriage at once.
+
+| File | Role |
+|---|---|
+| `include/config.h` | pin map + tuned constants (every value sourced) |
+| `include/Kinematics.h` | CoreXY mixing, square ↔ coordinate mapping |
+| `src/HardwareTMC.*` | TMC2209 setup, drive tiers, StallGuard |
+| `src/MotionCore.*` | homing, transport, centering, magnet, command queue |
+| `src/Sensors.*` | mux scan → occupancy matrix, change detection |
+| `src/RestAdapter.*` | HTTP + WebSocket API, serves the web UI |
+| `src/ConfigPortal.*` | WiFi provisioning + NVS settings |
+| `data/index.html` | web configuration/control UI |
+
+## Roadmap
+
+- **Phase 1 (now):** WiFi REST control, web UI, calibration. Bench-tune the `TUNE`
+  constants (steps-per-square, StallGuard, battery-empty).
+- **Phase 2:** Bluetooth compatibility adapter so the stock app still works.
+- **Phase 3:** move-detection events, FEN auto-setup, Home-Assistant discovery.
+
+## Safety
+
+Motors and the electromagnet are disabled on idle and on low battery; the magnet
+is off at boot. Motion is queued and serialized. Treat the first homing runs with
+caution and keep the board clear.
+
+## License
+
+MIT — see [LICENSE](LICENSE). OpenPhantom is an independent reimplementation and
+contains no vendor firmware code.

@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenPhantom</title>
+<style>
+  :root{--bg:#10131a;--panel:#191e29;--line:#2a3140;--txt:#e6e9ef;--mut:#8b94a7;--acc:#5b8cff;--ok:#39c07a;--warn:#e0a63a;--bad:#e05a5a;--sq-l:#b9c2d0;--sq-d:#6c7890}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.5 system-ui,Segoe UI,Roboto,sans-serif}
+  header{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg)}
+  header h1{font-size:17px;margin:0;font-weight:650}
+  header h1 span{color:var(--acc)}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--bad);box-shadow:0 0 0 3px rgba(224,90,90,.15)}
+  .dot.on{background:var(--ok);box-shadow:0 0 0 3px rgba(57,192,122,.15)}
+  main{max-width:960px;margin:0 auto;padding:18px;display:grid;gap:16px;grid-template-columns:1fr 1fr}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+  .panel.wide{grid-column:1/-1}
+  h2{font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--mut);margin:0 0 12px}
+  label{display:block;font-size:12px;color:var(--mut);margin:10px 0 4px}
+  input,select{width:100%;padding:8px 10px;background:#0e1118;border:1px solid var(--line);border-radius:8px;color:var(--txt);font-size:14px}
+  .row{display:flex;gap:8px}.row>*{flex:1}
+  button{cursor:pointer;border:1px solid var(--line);background:#222a39;color:var(--txt);padding:9px 12px;border-radius:8px;font-size:13px;font-weight:600}
+  button:hover{border-color:var(--acc)}
+  button.acc{background:var(--acc);border-color:var(--acc);color:#0b1020}
+  button.danger{background:#3a2024;border-color:#5a2a30;color:#ffb4b4}
+  .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  .kv{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px dashed var(--line);font-size:13px}
+  .kv b{font-weight:600}
+  .mut{color:var(--mut)}
+  /* board */
+  .board{display:grid;grid-template-columns:repeat(8,1fr);aspect-ratio:1;border:2px solid var(--line);border-radius:8px;overflow:hidden;max-width:380px;margin:0 auto}
+  .sq{display:flex;align-items:center;justify-content:center;font-size:18px}
+  .sq.l{background:var(--sq-l)}.sq.d{background:var(--sq-d)}
+  .sq .pc{width:56%;height:56%;border-radius:50%;background:transparent}
+  .sq.occ .pc{background:radial-gradient(circle at 35% 30%,#4a5568,#11141b);box-shadow:0 1px 2px rgba(0,0,0,.5)}
+  #log{grid-column:1/-1;background:#0b0e14;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:12px/1.5 ui-monospace,Menlo,monospace;color:#9fb0c9;max-height:150px;overflow:auto;white-space:pre-wrap}
+  .pill{display:inline-block;font-size:11px;padding:2px 8px;border-radius:20px;border:1px solid var(--line);color:var(--mut)}
+  @media(max-width:720px){main{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <div id="dot" class="dot"></div>
+  <h1>Open<span>Phantom</span></h1>
+  <span id="fw" class="pill">disconnected</span>
+  <div style="flex:1"></div>
+  <input id="host" style="max-width:220px" placeholder="openphantom.local">
+  <button class="acc" onclick="connect()">Connect</button>
+</header>
+
+<main>
+  <!-- STATUS -->
+  <section class="panel">
+    <h2>Status</h2>
+    <div class="kv"><span class="mut">State</span><b id="s-state">—</b></div>
+    <div class="kv"><span class="mut">Homed</span><b id="s-homed">—</b></div>
+    <div class="kv"><span class="mut">Battery</span><b id="s-batt">—</b></div>
+    <div class="kv"><span class="mut">Pieces</span><b id="s-pieces">—</b></div>
+    <div class="kv"><span class="mut">Queue</span><b id="s-queue">—</b></div>
+    <div class="btns">
+      <button class="acc" onclick="post('/home')">Home</button>
+      <button class="danger" onclick="post('/stop')">Stop</button>
+      <button onclick="get('/selftest',true)">Self-test</button>
+    </div>
+  </section>
+
+  <!-- MANUAL CONTROL -->
+  <section class="panel">
+    <h2>Manual control</h2>
+    <label>Speed tier</label>
+    <select id="speed" onchange="post('/speed',{class:this.value})">
+      <option value="slow">slow · 128µ · ~1200mA · quiet</option>
+      <option value="mid" selected>mid · 16µ · ~900mA</option>
+      <option value="fast">fast · 8µ · ~400mA</option>
+    </select>
+    <div class="row" style="margin-top:12px">
+      <div><label>From</label><input id="mv-from" placeholder="e2"></div>
+      <div><label>To</label><input id="mv-to" placeholder="e4"></div>
+    </div>
+    <div class="btns">
+      <button class="acc" onclick="move()">Move piece</button>
+      <button onclick="post('/magnet',{on:true})">Magnet on</button>
+      <button onclick="post('/magnet',{on:false})">Magnet off</button>
+      <button onclick="post('/setup',{target:'startpos'})">Auto-setup</button>
+    </div>
+  </section>
+
+  <!-- BOARD -->
+  <section class="panel wide">
+    <h2>Board — live occupancy</h2>
+    <div id="board" class="board"></div>
+    <p class="mut" style="text-align:center;margin:10px 0 0;font-size:12px">Filled = piece detected by the sensor matrix (<code>GET /board</code>, live over WebSocket).</p>
+  </section>
+
+  <!-- WIFI -->
+  <section class="panel">
+    <h2>WiFi setup</h2>
+    <label>SSID</label><input id="wifi-ssid" placeholder="your network">
+    <label>Password</label><input id="wifi-pass" type="password" placeholder="••••••••">
+    <label>Hostname</label><input id="wifi-host" placeholder="openphantom">
+    <div class="btns"><button class="acc" onclick="saveWifi()">Save &amp; reconnect</button></div>
+  </section>
+
+  <!-- CALIBRATION -->
+  <section class="panel">
+    <h2>Calibration</h2>
+    <div class="row">
+      <div><label>StallGuard thr (sgthrs)</label><input id="cal-sgthrs" type="number" placeholder="tune"></div>
+      <div><label>Back-off steps</label><input id="cal-backoff" type="number" placeholder="75"></div>
+    </div>
+    <div class="row">
+      <div><label>Current slow/mid/fast (mA)</label><input id="cal-cur" placeholder="1200/900/400"></div>
+      <div><label>Microsteps</label><input id="cal-micro" placeholder="128/16/8"></div>
+    </div>
+    <div class="btns">
+      <button class="acc" onclick="saveCal()">Save calibration</button>
+      <button onclick="post('/home')">Test home</button>
+      <button class="danger" onclick="post('/calibrate',{reset:true})">Reset cal</button>
+    </div>
+  </section>
+
+  <div id="log">OpenPhantom config UI — enter the board address and Connect.</div>
+</main>
+
+<script>
+// ---- minimal REST client against /api/v1 (see docs/OpenPhantom-Spec.md) ----
+let BASE='', ws=null, poll=null;
+const $=id=>document.getElementById(id);
+const log=(m)=>{const l=$('log');l.textContent+='\n'+m;l.scrollTop=l.scrollHeight;};
+
+function api(path){return BASE+'/api/v1'+path;}
+async function get(path,show){try{const r=await fetch(api(path));const j=await r.json();if(show)log('GET '+path+' → '+JSON.stringify(j));return j;}catch(e){log('GET '+path+' failed: '+e.message);}}
+async function post(path,body){try{const r=await fetch(api(path),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});const j=await r.json();log('POST '+path+' '+(body?JSON.stringify(body):'')+' → '+JSON.stringify(j));refresh();return j;}catch(e){log('POST '+path+' failed: '+e.message);}}
+
+function connect(){
+  let h=$('host').value.trim()||'openphantom.local';
+  if(!/^https?:\/\//.test(h)) h='http://'+h;
+  BASE=h.replace(/\/$/,''); log('Connecting to '+BASE+' …');
+  refresh(); openWs();
+  clearInterval(poll); poll=setInterval(refresh,4000); // fallback if no WS
+}
+
+async function refresh(){
+  const s=await get('/status');
+  const online=!!s;
+  $('dot').classList.toggle('on',online);
+  $('fw').textContent=online?('fw '+(s.firmware||'?')):'disconnected';
+  if(!s)return;
+  $('s-state').textContent=s.state??'—';
+  $('s-homed').textContent=s.homed?'yes':'no';
+  $('s-batt').textContent=(s.battery_pct!=null?s.battery_pct+'%':'—');
+  $('s-pieces').textContent=s.pieces_detected??'—';
+  $('s-queue').textContent=s.queue_len??0;
+  const b=await get('/board'); if(b&&b.matrix) drawBoard(b.matrix);
+}
+
+function openWs(){
+  try{ if(ws)ws.close();
+    ws=new WebSocket(BASE.replace(/^http/,'ws')+'/api/v1/events');
+    ws.onmessage=e=>{const m=JSON.parse(e.data);
+      if(m.type==='board'&&m.matrix)drawBoard(m.matrix);
+      else log('event: '+JSON.stringify(m));};
+    ws.onopen=()=>log('WebSocket connected');
+    ws.onerror=()=>{};
+  }catch(e){}
+}
+
+// matrix is 10x10; inner 8x8 (indices 1..8) is the play area
+function drawBoard(m){
+  const el=$('board'); el.innerHTML='';
+  for(let r=8;r>=1;r--){for(let c=1;c<=8;c++){
+    const d=document.createElement('div');
+    d.className='sq '+(((r+c)%2)?'l':'d')+(m[r]&&m[r][c]?' occ':'');
+    d.innerHTML='<div class="pc"></div>';
+    el.appendChild(d);
+  }}
+}
+
+function move(){const f=$('mv-from').value.trim(),t=$('mv-to').value.trim();if(f&&t)post('/move',{from:f,to:t,speed:$('speed').value});}
+function saveWifi(){post('/config',{wifi_ssid:$('wifi-ssid').value,wifi_pass:$('wifi-pass').value,hostname:$('wifi-host').value||'openphantom'},'PUT');}
+function saveCal(){
+  const body={};
+  if($('cal-sgthrs').value)body.sgthrs=+$('cal-sgthrs').value;
+  if($('cal-backoff').value)body.backoff_steps=+$('cal-backoff').value;
+  const cur=$('cal-cur').value.split('/'),mic=$('cal-micro').value.split('/');
+  if(cur.length===3){body.current_slow=+cur[0];body.current_mid=+cur[1];body.current_fast=+cur[2];}
+  if(mic.length===3){body.microsteps_slow=+mic[0];body.microsteps_mid=+mic[1];body.microsteps_fast=+mic[2];}
+  post('/calibrate',body);
+}
+// draw an empty board on load
+drawBoard(Array.from({length:10},()=>Array(10).fill(0)));
+</script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+# OpenPhantom partition table — mirrors the stock Phantom 4 MB layout.
+# Keeping these offsets/sizes identical to stock keeps app0/app1 a standard
+# dual-OTA pair, lets the backed-up stock image be restored partition-by-
+# partition, and keeps NVS (calibration: maxBattery, StallGuard, motor identity)
+# where the stock firmware kept it.
+#
+# Sizes: nvs 20K, otadata 8K, app0/app1 1280K each, spiffs 1408K, coredump 64K.
+# Note: PlatformIO parses this CSV strictly — no inline comments on data rows.
+#
+# Name,     Type, SubType,  Offset,   Size
+nvs,        data, nvs,      0x9000,   0x5000
+otadata,    data, ota,      0xE000,   0x2000
+app0,       app,  ota_0,    0x10000,  0x140000
+app1,       app,  ota_1,    0x150000, 0x140000
+spiffs,     data, spiffs,   0x290000, 0x160000
+coredump,   data, coredump, 0x3F0000, 0x10000

@@ -1,0 +1,20 @@
+# ── Build output ───────────────────────────────────────────────
+# PlatformIO intermediates. Our *publishable* firmware release .bin
+# files are committed (e.g. under openphantom/release/), so this only
+# ignores the build tree, not our binaries.
+.pio/
+openphantom/.pio/
+*.elf
+*.map
+
+# ── Vendor firmware — NOT published (study / restore only) ──────
+# Kept locally in this project directory, never committed:
+#  - the vendor's own release images (firmware/0.x.bin), and
+#  - the full 4 MB stock backup from the owner's board.
+/firmware/*.bin
+/firmware/stock-backup/
+
+# ── OS / editor cruft ──────────────────────────────────────────
+.DS_Store
+.vscode/
+*.swp
