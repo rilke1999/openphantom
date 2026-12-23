@@ -1,0 +1,718 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Play against Simon on the emulated board, motors included, and check every move.
+
+    play_games.py [--build DIR] [--sim FILE] [--out DIR] [--jobs N] [--seed N] [SCENARIO ...]
+
+DIR is a motion build (PLATFORMIO_BUILD_FLAGS="-DOPENPHANTOM_SAFE_MODE=0" pio run),
+FILE an esp32sim with the board model (README.md).
+Without names all scenarios run, each on a board of its own (about 15 minutes);
+--list names them.
+
+The tool makes the person's moves over the API or by hand: it lifts a piece in the
+emulator and puts it down elsewhere. It knows the rules itself, so it notices when
+the game, the real pieces and the rules disagree. Exit code 1 if anything is wrong.
+"""
+import argparse, json, math, os, random, re, socket, subprocess, sys, time, traceback
+import urllib.error, urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+MIDDLE_MM, CLEAR_MM = 5, 20       # allowed: off the middle, and between a carried piece and others
+HAND_MM = 4                       # a person puts pieces down so far off the middle, per axis
+
+
+# --- the rules ---------------------------------------------------------------
+def name(s): return "abcdefgh"[s % 8] + str(s // 8 + 1)
+def number(t): return "abcdefgh".index(t[0]) + 8 * (int(t[1]) - 1)
+
+class Pos:
+    """A position: b = 64 characters, a1 first; moves are texts such as e7e8q."""
+    LINES = {"R": [(1, 0), (-1, 0), (0, 1), (0, -1)], "B": [(1, 1), (1, -1), (-1, 1), (-1, -1)],
+             "N": [(1, 2), (2, 1), (-1, 2), (-2, 1), (1, -2), (2, -1), (-1, -2), (-2, -1)]}
+    LINES["Q"] = LINES["K"] = LINES["R"] + LINES["B"]
+
+    def __init__(self, fen=START):
+        rows, turn, self.castle, ep = fen.split()[:4]
+        rows = re.sub(r"\d", lambda m: "." * int(m[0]), rows).split("/")
+        self.b, self.white = list("".join(reversed(rows))), turn == "w"
+        self.ep = None if ep == "-" else number(ep)
+
+    def placement(self):
+        rows = ["".join(self.b[8 * r:8 * r + 8]) for r in range(7, -1, -1)]
+        return re.sub(r"\.+", lambda m: str(len(m[0])), "/".join(rows))
+
+    def key(self): return f"{self.placement()} {'w' if self.white else 'b'} {self.castle}"
+    def mine(self, p, white=None): return p != "." and p.isupper() == (self.white if white is None else white)
+
+    def targets(self, s):
+        """Where the piece on s can go, its king's safety aside, castling left out."""
+        p, x, y = self.b[s], s % 8, s // 8
+        if p in "Pp":
+            d = 1 if p == "P" else -1
+            for dx in (-1, 0, 1):
+                if not (0 <= x + dx < 8 and 0 <= y + d < 8): continue
+                t = 8 * (y + d) + x + dx
+                if dx and (self.b[t] != "." and self.mine(self.b[t], p == "p") or t == self.ep): yield t
+                if not dx and self.b[t] == ".":
+                    yield t
+                    if y == (1 if d == 1 else 6) and self.b[t + 8 * d] == ".": yield t + 8 * d
+            return
+        for dx, dy in self.LINES[p.upper()]:
+            u, v = x + dx, y + dy
+            while 0 <= u < 8 and 0 <= v < 8 and not self.mine(self.b[8 * v + u], p.isupper()):
+                yield 8 * v + u
+                if self.b[8 * v + u] != "." or p in "NnKk": break
+                u, v = u + dx, v + dy
+
+    def attacked(self, s, white):
+        """Does this side attack the square? Put a piece there, so that pawns count too."""
+        was, self.b[s] = self.b[s], "p" if white else "P"
+        ep, self.ep = self.ep, None
+        hit = any(s in self.targets(i) for i, p in enumerate(self.b) if self.mine(p, white))
+        self.b[s], self.ep = was, ep
+        return hit
+
+    def check(self, white=None):
+        white = self.white if white is None else white
+        return self.attacked(self.b.index("K" if white else "k"), not white)
+
+    def moves(self):
+        out = []
+        for s, p in enumerate(self.b):
+            if not self.mine(p): continue
+            last = p in "Pp" and s // 8 == (6 if self.white else 1)
+            for t in self.targets(s):
+                if self.b[t] not in "Kk": out += [name(s) + name(t) + q for q in ("qrbn" if last else [""])]
+        out = [m for m in out if not self.apply(m).check(self.white)]
+        r = 0 if self.white else 56
+        for right, way, king, rook in ("K", (5, 6), 6, 7), ("Q", (3, 2, 1), 2, 0):
+            if (right if self.white else right.lower()) in self.castle and all(self.b[r + f] == "." for f in way) \
+                    and not any(self.attacked(r + f, not self.white) for f in (4, *way[:2])):
+                out.append(name(r + 4) + name(r + king))
+        return out
+
+    def result(self, before=(), quiet=0):
+        """before: the keys since the last capture or pawn move, quiet: the half-moves since then."""
+        if not self.moves(): return "checkmate" if self.check() else "stalemate"
+        if quiet >= 100: return "fifty_moves"
+        left = "".join(self.b).replace(".", "").upper().replace("K", "")
+        if not left or left in "BN": return "material"
+        return "repetition" if [*before].count(self.key()) >= 3 else "ongoing"
+
+    def parts(self, m):
+        """What a move does on the board: (captured square or None, rook's way or None)."""
+        s, t = number(m), number(m[2:])
+        taken = t if self.b[t] != "." else (s // 8 * 8 + t % 8 if self.b[s] in "Pp" and t == self.ep else None)
+        rook = None
+        if self.b[s] in "Kk" and abs(s - t) == 2: rook = (t + 1, t - 1) if t > s else (t - 2, t + 1)
+        return taken, rook
+
+    def apply(self, m):
+        n = Pos.__new__(Pos)
+        n.b, n.white, n.ep = self.b[:], not self.white, None
+        s, t = number(m), number(m[2:])
+        taken, rook = self.parts(m)
+        if taken is not None: n.b[taken] = "."
+        n.b[t], n.b[s] = n.b[s], "."
+        if m[4:]: n.b[t] = m[4].upper() if self.white else m[4]
+        if rook: n.b[rook[1]], n.b[rook[0]] = n.b[rook[0]], "."
+        if self.b[s] in "Pp" and abs(s - t) == 16: n.ep = (s + t) // 2
+        lost = {0: "Q", 4: "KQ", 7: "K", 56: "q", 60: "kq", 63: "k"}
+        n.castle = "".join(c for c in self.castle if c not in lost.get(s, "") + lost.get(t, "")) or "-"
+        return n
+
+
+# --- the emulated board ------------------------------------------------------
+class Failed(Exception): pass
+
+def flash_image(build, path):
+    app0 = os.path.expanduser("~/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin")
+    flash = bytearray(b"\xff" * 0x400000)
+    for at, f in (0x1000, build + "/bootloader.bin"), (0x8000, build + "/partitions.bin"), (0xE000, app0), (0x10000, build + "/firmware.bin"):
+        data = open(f, "rb").read()
+        flash[at:at + len(data)] = data
+    open(path, "wb").write(flash)
+
+class Board:
+    def __init__(self, a, name, fen=START, options="", wait=True, there=None):
+        self.name, self.problems, self.notes = name, [], []
+        self.file = os.path.join(a.out, name)
+        self.pos, self.moves, self.simon = Pos(fen), 0, None        # simon: None or "white"/"black"
+        self.turned = False                                         # White sits at the far end
+        self.flag = False                                           # somebody's time is up
+        self.ended = False                                          # said once: a finished game is not compared
+        self.quiet, self.keys, self.tray = int(fen.split()[4]), [self.pos.key()], []    # for draws; pieces in the outer lane
+        self.stepped = 0.0                                          # when a motor was last seen to run
+        self.off = {}                                               # squares filled by hand, and how far off
+        self.closest, self.farthest, self.done, self.low = 999, 0, 0, 0
+        self.now, self.asked, self.lines, self.judged = 0.0, 0, [], 0.0     # the timeline since the last check
+        self.rnd = random.Random(f"{a.seed} {name}")
+        with socket.socket() as s: s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]
+        self.url = f"http://127.0.0.1:{port}/api/v1"
+        flash_image(a.build, self.file + ".bin")
+        open(self.file + ".hand", "w").close(); open(self.file + ".tl", "w").close()
+        self.timeline = open(self.file + ".tl")
+        self.run = subprocess.Popen(
+            [a.sim, "--chip", "esp32", "--flash-image", self.file + ".bin", "--boot", "rom", "--rom", a.rom,
+             "--console", "uart0", "--wifi-sta", "ssid=OpenPhantom-setup", "--hostfwd", f"tcp:127.0.0.1:{port}-192.168.4.1:80",
+             "--adc-raw", "36=1900", "--max-seconds", "36000", "--no-dump", "--board",
+             f"phantom,fen={there or self.pos.placement()},hands={self.file}.hand,log={self.file}.tl{options}"],
+            stdout=open(self.file + ".log", "w"), stderr=subprocess.STDOUT)
+        try:
+            self.until(lambda: self.get("/status"), 5, "the web server")
+            if wait:                # centring everything first takes a minute; the scenario "centre" does it
+                self.post("/config", centre_home=0); self.homed()
+        except BaseException:
+            self.close(); raise
+
+    def close(self):
+        self.run.terminate(); self.run.wait()
+        log = open(self.file + ".log", errors="replace").read()
+        for bad in "Guru Meditation", "Backtrace", "abort()", "Stack canary":
+            if bad in log: self.wrong(f"console: {bad}")
+
+    def wrong(self, text): self.say("WRONG " + text); self.problems.append(text)
+    def note(self, text): self.say("note  " + text); self.notes.append(text)
+    def say(self, text): print(f"{self.name:9} {self.now:7.1f}s  {text}", flush=True)
+
+    # The API. Commands are never repeated: they could count twice.
+    def api(self, path, body=None):
+        r = urllib.request.Request(self.url + path, None if body is None else json.dumps(body).encode(), {"Content-Type": "application/json"})
+        for tries in range(8):
+            try: return json.load(urllib.request.urlopen(r, timeout=20 if body is not None else 5))
+            except urllib.error.HTTPError as e:
+                if e.code != 503 or body is not None: return json.load(e)
+            except (OSError, ValueError, urllib.error.URLError) as e:
+                if self.run.poll() is not None: raise Failed("the emulator has ended")
+                if body is not None: raise Failed(f"POST {path}: {e!r}")
+            time.sleep(0.3)
+        raise Failed(f"GET {path}: no answer")
+    def text(self, path):
+        """A file from the board, None if this firmware does not have it."""
+        try: return urllib.request.urlopen(self.url + path, timeout=20).read().decode()
+        except urllib.error.HTTPError: return None
+    def get(self, path): return self.api(path)
+    def post(self, path, **body):
+        r = self.api(path, body)
+        if "error" in r: raise Failed(f"POST {path} {body}: {r['error']}")
+        return r
+
+    # The person. The emulator carries out every line within 20 ms of the board's time.
+    def hand(self, *lines):
+        if self.turned:                 # the tool speaks of the squares of the game, the emulator of places
+            def place(m): return name(63 - number(m[1])) + (f"={m[2]}/{-float(m[3] or 0)}/{-float(m[4] or 0)}" if m[2] else "")
+            lines = [l if l.startswith(("show", "wall", "fen")) else re.sub(r"\b([a-h][1-8])(?:=(\w)(?:/([-\d.]+)/([-\d.]+))?)?", place, l) for l in lines]
+        with open(self.file + ".hand", "a") as f: f.write("".join(l + "\n" for l in lines))
+    def look(self):
+        """The real pieces: [(letter, x, y)] in mm from the board's centre. Also sets now."""
+        self.asked += 1
+        self.hand(f"show {self.asked}")
+        real, end = [], time.time() + 20
+        while time.time() < end:
+            at = self.timeline.tell()
+            line = self.timeline.readline()
+            if not line.endswith("\n"): self.timeline.seek(at); time.sleep(0.01); continue
+            t, text = line.rstrip().split(None, 1)
+            if text.startswith("piece name="):
+                w = text.split(); real.append((w[1][5:], float(w[2][2:]), float(w[3][2:])))
+            elif text == f"hand show {self.asked}":
+                self.now = float(t); return real
+            elif text.startswith("at "): self.stepped = float(t)
+            elif not text.startswith(("sg ", "tmc ", "hand show")): self.lines.append((float(t), text))
+        raise Failed("the emulator has ended" if self.run.poll() is not None else "no answer to `show`: is phantom-board.patch up to date?")
+    def pause(self, seconds):
+        self.look(); end = self.now + seconds
+        while self.now < end: time.sleep(0.01); self.look()
+    def until(self, true, seconds, what):
+        self.look(); end = self.now + seconds
+        while not (r := true()):
+            if self.now > end: raise Failed(f"waited {seconds} s for {what}; {self.state()}")
+            time.sleep(0.05); self.look()
+        return r
+
+    def state(self):
+        s, g = self.get("/status"), self.get("/game")
+        return f"{s['state']} homed={s['homed']} error={s.get('last_error')} hit={s.get('last_hit')} matches={g['board_matches']} {g['fen']}"
+    def idle(self):
+        s = self.get("/status")
+        return s if not s["busy"] and not s["queue_len"] else None
+    def rest(self, seconds=60):
+        """Wait until nothing is moving and nothing is planned."""
+        self.pause(0.1)
+        return self.until(lambda: self.idle() and (self.pause(0.1) or self.idle()), seconds, "the motors to rest")
+    def homed(self):
+        """Homing and what follows it; collisions belong to it."""
+        self.until(lambda: (s := self.get("/status"))["homed"] or not s["busy"] and s.get("last_error"), 60, "homing")
+        self.pause(0.3)
+        s = self.rest(200)
+        self.events(ignore=True)
+        return s
+    def home(self): self.post("/home"); self.pause(0.1); return self.homed()
+
+    def events(self, ignore=False):
+        """Judge what the motors have done since the last call."""
+        self.look()
+        lines, self.lines = self.lines, []
+        if ignore: self.judged = self.now; return
+        for i, (t, l) in enumerate(lines):
+            begun = float(l[10:].split()[0]) if l.startswith("move from=") else t      # logged when it is over
+            if begun < self.judged: continue
+            if l.startswith(("warning", "reset", "stop")) or re.search(r" lost=[1-9]", l): self.wrong(f"timeline at {t} s: {l}")
+            if l.startswith("magnet on=") and not any(x[1].startswith("grab") for x in lines[i + 1:i + 2]):
+                self.wrong(f"timeline at {t} s: no piece where the magnet is: {l}")
+            if l.startswith("drop"):
+                near = float(l.rsplit("=", 1)[1])
+                self.closest = min(self.closest, near)
+                if near < CLEAR_MM: self.wrong(f"timeline at {t} s: {near} mm from another piece: {l}")
+
+    def check(self, what):
+        """Game, rules and real pieces agree, and nothing went wrong on the way."""
+        real, g, s, bad = self.look(), self.get("/game"), self.get("/status"), len(self.problems)
+        if " ".join(g["fen"].split()[:3]) != self.pos.key(): self.wrong(f"{what}: the game says {g['fen']}, expected {self.pos.key()}")
+        want = {i: p for i, p in enumerate(self.pos.b) if p != "."}
+        tray = []
+        for p, x, y in real:
+            if self.turned: x, y = -x, -y
+            f, r = round(x / 50 + 4.5), round(y / 50 + 4.5)
+            sq = 8 * (r - 1) + f - 1 if 1 <= f <= 8 and 1 <= r <= 8 else None
+            place = name(sq) if sq is not None else f"tray {f},{r}"
+            if sq is not None and want.pop(sq, None) != p: self.wrong(f"{what}: {p} stands on {place}, the game has {self.pos.b[sq]}")
+            if sq is None: tray.append(p)
+            ox, oy = self.off.get(sq, (0, 0))
+            off = math.hypot(x - (f - 4.5) * 50 - ox, y - (r - 4.5) * 50 - oy)
+            if (ox, oy) == (0, 0): self.farthest = max(self.farthest, off)
+            if off > MIDDLE_MM: self.wrong(f"{what}: {p} is {off:.1f} mm off the middle of {place}")
+        if g["result"] == "checkmate" and self.simon:               # the king has left the board
+            king = "K" if self.pos.white else "k"
+            gone = [q for q, p in want.items() if p == king]
+            if gone and king in tray: want.pop(gone[0]); tray.remove(king)
+            elif s["homed"]: self.wrong(f"{what}: the mated king is still there")
+        for sq, p in want.items(): self.wrong(f"{what}: no {p} on {name(sq)}")
+        if sorted(tray) != sorted(self.tray): self.wrong(f"{what}: in the tray {tray}, expected {self.tray}")
+        if s.get("last_error"): self.wrong(f"{what}: last_error {s['last_error']}; {s.get('last_hit')}")
+        if not s["homed"]: self.wrong(f"{what}: not homed any more")
+        if not g["board_matches"]:
+            if g["result"] == "ongoing": self.wrong(f"{what}: board_matches is false")
+            elif not self.ended: self.ended = True; self.wrong(f"{what}: board_matches stays false after the last move")
+        due = "time" if self.flag else self.pos.result(self.keys, self.quiet)
+        if g["result"] != due: self.wrong(f"{what}: result {g['result']}, expected {due}")
+        self.events()
+        if len(self.problems) == bad: self.say("ok    " + what)
+        self.low = s["heap_low"]
+        return g
+
+    # --- playing
+    def setup(self, fen=START, simon=None):
+        """Another position on the board and in the game; the person sets up the pieces."""
+        self.post("/engine", enabled=False)
+        self.rest()
+        self.simon = None
+        self.anew(fen); self.refill()
+        self.post("/game/new", fen=fen)
+        self.matches()
+        if simon: self.engine(simon)
+    def anew(self, fen=START):
+        self.pos, self.moves, self.off, self.quiet = Pos(fen), 0, {}, int(fen.split()[4])
+        self.keys = [self.pos.key()]
+    def refill(self): self.hand("fen " + (self.pos.placement()[::-1] if self.turned else self.pos.placement())); self.off, self.tray = {}, []
+    def matches(self): return self.until(lambda: self.get("/game")["board_matches"], 5, "board_matches")
+    def engine(self, side, level=1, millis=200):
+        """Simon plays this colour, None: off."""
+        self.simon = side
+        if side: self.post("/engine", enabled=True, side=side, max_millis=millis, settings={"level": level})
+        else: self.post("/engine", enabled=False)
+    def simons(self): return self.simon == ("white" if self.pos.white else "black") and bool(self.pos.moves())
+
+    def track(self, m, by="motor"):
+        """Keep our own position; squares touched by the motors must be exact again."""
+        if m not in self.pos.moves(): raise Failed(f"{m} is not legal in {self.pos.key()}")
+        taken, rook = self.pos.parts(m)
+        if by != "hand":
+            for sq in number(m), number(m[2:]), taken, *(rook or ()): self.off.pop(sq, None)
+            if taken is not None: self.tray.append(self.pos.b[taken])
+        if taken is not None or self.pos.b[number(m)] in "Pp": self.quiet, self.keys = -1, []
+        self.pos, self.moves, self.quiet = self.pos.apply(m), self.moves + 1, self.quiet + 1
+        # With an en passant to take it is another position than the same pieces later
+        if not any(self.pos.b[number(n)] in "Pp" and number(n[2:]) == self.pos.ep for n in self.pos.moves()): self.keys.append(self.pos.key())
+    def put(self, m, miss=None):
+        """Make a move by hand: lift what is taken, then the piece, king before rook."""
+        taken, rook = self.pos.parts(m)
+        if taken is not None: self.hand(name(taken)); self.pause(0.3)
+        for a, b in [(m[:2], m[2:4])] + ([(name(rook[0]), name(rook[1]))] if rook else []):
+            d = miss or [round(self.rnd.uniform(-HAND_MM, HAND_MM), 1) for _ in range(2)]
+            self.hand(a); self.pause(0.4)
+            self.hand(f"{b}={self.pos.apply(m).b[number(b)]}/{d[0]}/{d[1]}"); self.off[number(b)] = d
+    def swap(self, m):
+        """The board cannot turn a pawn into a queen; the person does it."""
+        p = self.pos.b[number(m[2:])]
+        if m[4:] and p != ".": self.hand(m[2:4], f"{m[2:4]}={p}"); self.pause(0.8)
+
+    def person(self, m, by):
+        """The person's move, then wait until the game knows it."""
+        if m not in self.pos.moves(): raise Failed(f"{m} is not legal in {self.pos.key()}")
+        if by == "api": self.post("/game/move", move=m)
+        else: self.put(m)
+        self.until(lambda: self.get("/game")["moves"] > self.moves, 5, f"{m} by {by}")
+        self.track(m, by); self.done += 1
+    def reply(self):
+        """Wait for Simon's move and take it over."""
+        g = self.until(lambda: (g := self.get("/game")) and g["moves"] > self.moves and g, 90, "Simon's move")
+        if g["last_by"] != "engine": self.wrong(f"last_by is {g['last_by']}")
+        self.track(g["last_move"]); self.done += 1
+        return g["last_move"]
+    def settle(self, what, *moves):
+        """All motors at rest, the board recognised: check it."""
+        def ready():
+            s, g = self.get("/status"), self.get("/game")
+            return not s["busy"] and not s["queue_len"] and (g["board_matches"] or s.get("last_error") or g["result"] != "ongoing")
+        self.until(ready, 90, what)
+        if self.get("/game")["result"] != "ongoing": self.pause(2); self.rest(); self.pause(1)      # the mated king leaves
+        for m in moves: self.swap(m)
+        return self.check(what)
+    def play(self, m, by="api"):
+        """One move of the person, Simon's answer, all checks."""
+        self.person(m, by)
+        moves, what = [m] if by == "api" else [], f"{m} by {by}"
+        if self.simons(): moves.append(self.reply()); what += f", Simon {moves[-1]}"
+        return self.settle(what, *moves)
+
+
+# --- scenarios ---------------------------------------------------------------
+def game(a):
+    """a whole game: strong Simon against random moves, by hand and over the API in turn"""
+    b = Board(a, "game"); yield b
+    b.engine("black", level=8, millis=300)
+    g = {"result": "ongoing"}
+    while g["result"] == "ongoing" and b.moves < 160:
+        g = b.play(b.rnd.choice(b.pos.moves()), "hand" if b.moves % 4 else "api")
+    pgn = b.text("/games/current.pgn")
+    if pgn and len(re.findall(r"\b[a-hKQRBNO]\S+", pgn.split("\n\n", 1)[1])) != b.moves: b.wrong(f"the PGN does not have {b.moves} half-moves: {pgn}")
+    b.note(f"result {g['result']} after {b.moves} half-moves, {sum(p != '.' for p in b.pos.b)} pieces left")
+
+def captures(a):
+    """without Simon: both sides take whatever they can, so that the tray fills up"""
+    b = Board(a, "captures"); yield b
+    g = {"result": "ongoing"}
+    while g["result"] == "ongoing" and b.moves < 44:
+        moves = b.pos.moves()
+        g = b.play(b.rnd.choice([m for m in moves if b.pos.parts(m)[0] is not None] or moves))
+    b.note(f"{32 - sum(p != '.' for p in b.pos.b)} pieces taken in {b.moves} half-moves")
+
+def simon_first(b, fen, want):
+    """Simon has one good move here; he must find it and the board must make it."""
+    b.setup(fen, "white" if " w " in fen else "black")
+    m = b.reply()
+    if m[:4] != want: b.wrong(f"Simon plays {m} instead of {want}")
+    b.settle(f"Simon {m}", m)
+
+def castling(a):
+    """castling, both colours and sides: over the API, by hand, and by Simon as the only mate"""
+    ready = "r3k2r/pppq1ppp/2npbn2/2b1p3/2B1P3/2NPBN2/PPPQ1PPP/R3K2R w KQkq - 0 1"
+    b = Board(a, "castling", ready); yield b
+    for by in "api", "hand":
+        for pair in ("e1g1", "e8c8"), ("e1c1", "e8g8"):
+            b.setup(ready)
+            for m in pair: b.play(m, by)
+    simon_first(b, "4Q1n1/8/8/8/3P3P/P4k2/6R1/4K2R w K - 0 1", "e1g1")
+    simon_first(b, "8/8/6p1/4P3/5Q2/3k4/P1R4p/R3K3 w Q - 0 1", "e1c1")
+    simon_first(b, "4k2r/8/5Kp1/3P3q/2p2P2/8/4r3/8 b k - 0 1", "e8g8")
+    simon_first(b, "r3k3/p7/3K4/6r1/2P1q3/6p1/7P/8 b q - 0 1", "e8c8")
+
+def pawns(a):
+    """en passant and promotion: over the API, by hand, and by Simon"""
+    ep, last = "4k3/2p5/8/3P1p2/4p1P1/8/3P4/4K3 b - - 0 1", "2r1k3/1P5P/8/8/8/8/p5p1/4KN2 w - - 0 1"
+    b = Board(a, "pawns", ep); yield b
+    for by in "api", "hand":
+        b.setup(ep)
+        for m in "c7c5", "d5c6", "f5g4", "d2d4", "e4d3": b.play(m, by)
+        b.setup(last)
+        for m in "b7c8q", "e8e7", "h7h8" + ("n" if by == "api" else "q"), "a2a1q", "e1f2", "g2f1q": b.play(m, by)
+    b.setup("8/2K5/1P6/B2Pk3/3p3Q/3R4/4P3/8 w - - 0 1", "black"); b.play("e2e4", "hand")     # d4e3 is forced
+    b.setup("8/3p4/4q3/4P3/4pb2/1r5k/7b/7K b - - 0 1", "white"); b.play("d7d5")              # e5d6 is forced
+    simon_first(b, "7k/P5pp/8/8/8/8/6PP/6K1 w - - 0 1", "a7a8")
+    simon_first(b, "6k1/6pp/8/8/8/8/p5PP/1N5K b - - 0 1", "a2b1")
+
+def sides(a):
+    """in mid-game: Simon changes colour and back, is switched off and on, and a new game starts"""
+    b = Board(a, "sides"); yield b
+    def some(): return b.rnd.choice(b.pos.moves())
+    def simon(what): m = b.reply(); b.settle(f"Simon, {what}, {m}", m)
+    b.engine("black"); b.play("e2e4"); b.play("g1f3", "hand")
+    b.engine("white"); simon("now white")
+    for by in "api", "hand": b.play(some(), by)
+    b.engine("black"); simon("black again"); b.play(some(), "hand")
+    b.engine(None)
+    for by in "api", "hand", "hand", "api": b.play(some(), by)
+    b.pause(3); b.check("Simon off, 3 s later")
+    b.engine("black"); b.play(some())
+    # Switched off while he carries a piece: he finishes the move
+    b.person(some(), "hand"); m = b.reply(); b.pause(0.5); b.engine(None); b.settle(f"off during {m}", m)
+    b.engine("black", level=20, millis=5000); b.play(some())
+    # A new game while he thinks, then one while he carries a piece
+    for when in "thinks", "moves":
+        b.person(some(), "hand")
+        if when == "moves": b.engine("black"); b.events(ignore=True); b.reply(); carrying(b)
+        else: b.until(lambda: b.get("/game")["engine_thinking"], 5, "Simon to think")
+        b.post("/game/new"); b.anew()
+        b.pause(6); b.rest(); b.refill(); b.matches(); b.check(f"a new game while Simon {when}")
+        b.play("d2d4", "hand"); b.play("c2c4")
+    b.setup(START, "white"); simon("opening a new game"); b.play(some(), "hand")
+
+def turn(a):
+    """the motors carry all pieces to the other end, also after Stop, and the game goes on"""
+    b = Board(a, "turn"); yield b
+    def carried(what):
+        t = b.now
+        b.until(lambda: "sorting" not in b.get("/game"), 600, "the pieces to change ends"); b.rest(); b.matches()
+        b.note(f"{what}: {b.now - t:.0f} s"); b.check(what)
+    for m in "e2e4", "d7d5", "e4d5": b.play(m)                # one piece in the tray
+    b.engine("white"); b.engine(None)                         # so that Simon is black after the change
+    b.post("/game/change_sides"); b.turned = True
+    if b.api("/game/move", {"move": "d8d5"}).get("error") != "busy": b.wrong("a move is accepted while the pieces change ends")
+    carried("everything at the other end")
+    b.play("d8d5"); b.play("b1c3", "hand"); b.play("d5a5", "hand")
+    b.engine("black"); b.play("g1f3"); b.play(b.rnd.choice(b.pos.moves()), "hand")
+    b.engine(None)
+    b.post("/game/change_sides"); b.turned = False; b.pause(20); b.events(); carrying(b)
+    b.post("/stop"); b.rest(); b.pause(1)
+    if b.get("/game").get("sorting") != "stopped": b.wrong("Stop does not stop the change of sides")
+    b.home(); b.post("/game/change_sides"); b.pause(3)
+    # The piece that Stop left between two squares goes on by hand
+    b.note("after Stop: " + str(b.get("/game").get("sorting")) + ", " + b.state())
+    b.refill(); b.post("/game/new", fen=b.pos.key() + " 0 1"); b.anew(b.pos.key() + " 0 1"); b.matches(); b.check("Stop in the middle, put right by hand")
+
+def king(a):
+    """check: the king trembles on its square; mate: it shakes and leaves the board. Simon on and off"""
+    b = Board(a, "king"); yield b
+    def pulls(since): return sum(l.startswith("grab piece=k") for t, l in b.lines if t > since)
+    b.setup("4k3/8/8/8/8/8/4P3/R3K3 w - - 0 1", "black"); b.events(ignore=True)
+    b.person("a1a8", "hand"); t = b.now; b.pause(6); b.look()
+    if pulls(t) < 1: b.wrong("in check, but the king does not move")
+    m = b.reply(); b.settle(f"check, Simon {m}", m)
+    # Mate by hand, and by the motors
+    for by in "hand", "api":
+        b.setup("6k1/5ppp/8/8/8/8/8/R3K3 w - - 0 1", "black"); b.events(ignore=True)
+        b.person("a1a8", by); b.pause(1); b.rest(); b.pause(1); b.rest(); b.check(f"mate, {by}")
+        if b.get("/game").get("winner") != "white": b.wrong("White has won, the game says " + str(b.get("/game").get("winner")))
+    b.setup("4k3/8/8/8/8/8/4P3/R3K3 w - - 0 1"); b.events(ignore=True); t = b.now
+    b.person("a1a8", "hand"); b.pause(5); b.look()
+    if pulls(t): b.wrong("without Simon the king has to stand still")
+
+def clock(a):
+    """a chess clock: stands still while the motors run, ends the game; beeps for wrong moves and at the end"""
+    b = Board(a, "clock"); yield b
+    def left(): c = b.get("/game")["clock"]; return c["white_ms"] / 1000, c["black_ms"] / 1000
+    def heard(what):
+        b.look(); n = [l for _, l in b.lines if l.startswith("sound hz")]; b.note(f"{what}: {n}"); return len(n)
+    if b.api("/game/new", {"clock": "sand"}).get("error") != "bad_clock": b.wrong("a clock that does not exist is accepted")
+    b.post("/game/new", clock="bullet-1"); b.engine("black", level=1, millis=300); b.matches(); b.pause(2)
+    if left() != (60, 60): b.wrong(f"the clock runs before the first move: {left()}")
+    b.play("e2e4", "hand"); w0, s0 = left(); t = b.now
+    b.pause(5); w1, _ = left(); b.note(f"White thinks {b.now - t:.1f} s, the clock says {w0 - w1:.1f} s")
+    if abs((w0 - w1) - (b.now - t)) > 1: b.wrong("the clock is wrong")
+    m = "g1f3"; b.post("/game/move", move=m); b.track(m); w2, _ = left(); carrying(b); w3, s3 = left()
+    if w2 - w3 > 0.3 or s0 - s3 > 0.3: b.wrong("the clock runs while the motors run")
+    m = b.reply(); b.settle(f"g1f3, Simon {m}", m)
+    b.events(); b.look(); b.lines.clear()
+    b.hand("d2", "d5=P"); b.pause(2.5)
+    if heard("d2d5, not a legal move") < 1: b.wrong("no beep for a wrong move")
+    b.lines.clear(); b.hand("d5"); b.pause(1.5); b.hand("d2=P"); b.pause(2)
+    if heard("the pawn is back"): b.wrong("a beep although nothing is wrong")
+    b.until(lambda: b.get("/game")["result"] != "ongoing", 70, "White's time to be up"); b.flag = True
+    if b.get("/game").get("winner") != "black": b.wrong("Black has won on time, the game says " + str(b.get("/game").get("winner")))
+    b.pause(2)
+    if heard("time is up") < 2: b.wrong("no beep when the time is up")
+    if b.api("/game/move", {"move": "d2d4"}).get("error") != "game_over": b.wrong("a move after the time is up")
+    t = b.text("/games/current.pgn") or ""
+    if 'TimeControl "60"' not in t or "time forfeit" not in t or "0-1" not in t: b.wrong("PGN: " + t)
+    b.check("time is up")
+
+def sign(a):
+    """switched on with four pawns on the middle squares: WiFi, and the pawns go home"""
+    b = Board(a, "sign", there="rnbqkbnr/ppp2ppp/8/3pp3/3PP3/8/PPP2PPP/RNBQKBNR", wait=False); yield b
+    b.until(lambda: b.get("/status")["homed"], 60, "homing")
+    b.until(lambda: "sorting" not in b.get("/game"), 60, "the pawns to go home"); b.pause(0.5); b.rest(200); b.matches()
+    b.events(ignore=True)                                     # homing touches the end stops
+    b.check("the pawns are back"); b.play("e2e4"); b.play("e7e5", "hand")
+
+def unequal(b, what):
+    """Where the real board differs from the game."""
+    there = {}
+    for p, x, y in b.look():
+        if b.turned: x, y = -x, -y
+        f, r = x / 50 + 3.5, y / 50 + 3.5
+        off = 50 * math.hypot(f - round(f), r - round(r))
+        if -0.5 < f < 7.5 and -0.5 < r < 7.5: there[8 * round(r) + round(f)] = p + (f" {off:.0f} mm off" if off > MIDDLE_MM else "")
+    want = {i: p for i, p in enumerate(b.pos.b) if p != "."}
+    diff = [f"{name(s)}: game {want.get(s, 'empty')}, board {there.get(s, 'empty')}" for s in range(64) if want.get(s) != there.get(s)]
+    b.note(f"{what}: " + ("; ".join(diff) or "game and board are equal"))
+    return diff
+
+def repair(b, what):
+    """The person puts every piece where the game wants it."""
+    b.refill(); b.matches(); b.events(ignore=True); b.check(what + ", put right by hand")
+
+def carrying(b):
+    b.until(lambda: any(l.startswith("grab") for _, l in b.lines), 30, "a piece on the magnet"); b.pause(0.5)
+
+def stop(a):
+    """Stop during Simon's move, during the person's, and while he thinks; then home and go on"""
+    b = Board(a, "stop"); yield b
+    def stopped(what, carried=True):
+        b.look(); at = b.now; b.post("/stop"); s = b.rest(); b.pause(1)
+        if b.stepped > at + 0.5: b.wrong(f"{what}: the motors run {b.stepped - at:.1f} s longer")
+        if carried and s["homed"]: b.wrong(f"{what}: still homed, although steps may be lost")
+        b.note(f"{what}: error {s.get('last_error')}, homed {s['homed']}")
+    b.engine("black"); b.play("e2e4")
+    b.person("d2d4", "hand"); b.events(ignore=True); m = b.reply()
+    carrying(b); stopped(f"Stop while Simon carries {m}"); b.home()
+    unequal(b, "homed again"); repair(b, "Stop during Simon's move"); b.play(b.rnd.choice(b.pos.moves()), "hand")
+
+    # The longest way, so that Stop comes in the middle of it
+    m = max((m for m in b.pos.moves() if b.pos.parts(m) == (None, None)), key=lambda m: math.dist(divmod(number(m), 8), divmod(number(m[2:]), 8)))
+    b.events(ignore=True); b.post("/game/move", move=m); b.track(m)
+    carrying(b); stopped(f"Stop during the person's {m}"); b.pause(5)
+    if b.get("/game")["moves"] != b.moves: b.wrong("Simon moves although the board is not homed")
+    b.home()
+    diff = unequal(b, "homed again"); b.pause(2)
+    if b.get("/game")["moves"] > b.moves:     # the motors have made the move once more, and he has answered
+        m = b.reply(); b.settle(f"the move was made again, Simon {m}", m)
+    else:                                    # he waits for the right board, then answers at once
+        if diff: b.refill()
+        b.events(ignore=True); m = b.reply(); b.settle(f"Simon {m}, now that the board is right", m)
+
+    b.engine("black", level=20, millis=4000)
+    b.person(b.rnd.choice(b.pos.moves()), "hand"); b.until(lambda: b.get("/game")["engine_thinking"], 5, "Simon to think"); b.pause(0.5)
+    stopped("Stop while Simon thinks", carried=False); b.events(ignore=True); b.pause(6)
+    if any(l.startswith(("move", "magnet")) for _, l in b.lines): b.wrong("Stop while Simon thinks: afterwards the carriage starts by itself")
+    if not b.get("/status")["homed"]: b.home()
+    if b.simons(): b.post("/engine"); m = b.reply(); b.settle(f"Simon {m} after Stop", m)
+
+def unhomed(a):
+    """a move over the API before the board is homed, and one during homing"""
+    b = Board(a, "unhomed", wait=False); yield b
+    b.matches()
+    for m, after in ("e2e4", 0), ("e7e5", 9):
+        b.until(lambda: b.now > after, 10, "homing")
+        s, r = b.get("/status"), b.api("/game/move", {"move": m})
+        b.pause(0.5)
+        b.note(f"{m} with homed={s['homed']}, {s['state']}: answer {r}, then last_error {b.get('/status').get('last_error')}")
+        if "error" not in r: b.track(m)
+    b.until(lambda: b.get("/status")["homed"], 30, "homing"); b.rest()
+    if d := unequal(b, "after homing"): b.wrong(f"accepted, but never made by the motors: {'; '.join(d)}")
+
+def quick(a):
+    """by hand: an illegal move put right, and answers as soon as Simon's piece has landed"""
+    b = Board(a, "quick"); yield b
+    b.engine("black"); b.play("e2e4")
+    f = next(f for f in "dac" if all(b.pos.b[number(f + r)] == "." for r in "345"))      # Simon may stand there
+    b.hand(f + "2", f + "5=P"); b.pause(3)
+    if b.get("/game")["moves"] != b.moves: b.wrong(f"{f}2{f}5 by hand is taken for a move")
+    b.hand(f + "5", f + "4=P"); b.until(lambda: b.get("/game")["moves"] > b.moves, 5, f"{f}2{f}4, after {f}2{f}5 by mistake"); b.track(f"{f}2{f}4")
+    m = b.reply(); b.settle(f"an illegal move put right, Simon {m}", m)
+    for wait in 1.5, 1.0, 0.5:
+        b.person(b.rnd.choice(b.pos.moves()), "hand"); b.events(ignore=True)
+        was = b.pos; pieces = 1 + sum(x is not None for x in was.parts(b.reply()))       # a taken piece and a rook land too
+        landed = b.until(lambda: [t for t, l in b.lines if l.startswith("drop")][pieces - 1:], 40, "Simon's piece to land")[0]
+        m = b.rnd.choice([m for m in b.pos.moves() if b.pos.parts(m) == (None, None) and not m[4:]])
+        b.hand(f"{landed + wait:.3f} {m[:2]}", f"{landed + wait + 0.4:.3f} {m[2:4]}={b.pos.b[number(m)]}")
+        b.pause(wait + 5)
+        if b.get("/game")["moves"] == b.moves:
+            b.wrong(f"{m}, lifted {wait} s after Simon's piece has landed, is never recognised; board_matches {b.get('/game')['board_matches']}")
+            b.hand(m[2:4], f"{m[:2]}={b.pos.b[number(m)]}"); b.pause(3); b.hand(m[:2], f"{m[2:4]}={b.pos.b[number(m)]}")
+        b.until(lambda: b.get("/game")["moves"] > b.moves, 5, f"{m} once more"); b.track(m)
+        m = b.reply(); b.settle(f"answer after {wait} s, Simon {m}", m)
+
+def centre(a):
+    """pieces that stand badly or that no sensor sees: centring at the start, by command, in a game"""
+    b = Board(a, "centre", options=",off=e2/19/0,off=b8/-14/14,off=h1/0/-20,off=c7/9/-9", wait=False); yield b
+    def push(sq, dx, dy): b.hand(sq, f"{sq}={b.pos.b[number(sq)]}/{dx}/{dy}"); b.off[number(sq)] = (dx, dy); b.pause(1)
+    def middle(): b.off = {}; b.matches(); b.events()
+    b.note(f"{b.get('/status')['pieces_detected']} of 32 pieces seen at the start")
+    b.homed(); b.check("centred at the start, all pieces")
+    b.post("/centre"); b.rest(200); middle(); b.check("/centre, all pieces")
+
+    # In a game: an unseen piece hides the person's move, centring brings both back
+    b.play("e2e4", "hand"); push("a2", 0, 21); b.put("d7d5"); b.pause(3)
+    if b.get("/game")["moves"] == b.moves: b.note("a move by hand is not recognised while a2 is not seen")
+    b.post("/centre"); b.rest(200); b.until(lambda: b.get("/game")["moves"] > b.moves, 5, "d7d5 after /centre")
+    b.track("d7d5"); b.off = {}; b.matches(); b.events(ignore=True); b.check("/centre in a game")
+
+    # Centring after homing, setting 0, 1 and 2
+    for how in 0, 1, 2:
+        b.post("/config", centre_home=how); push("h2", 12, 15); push("g8", 7, 0); b.home()
+        if how: b.off.pop(number("h2"))
+        if how == 2: b.off = {}
+        if how: b.matches(); b.check(f"homed with centre_home={how}")
+        else: unequal(b, "homed with centre_home=0")
+
+    # The person's own piece lands beside the sensor
+    b.put("g1f3", miss=(0, -21)); b.pause(3)
+    b.post("/centre"); b.rest(200); b.pause(2)
+    if b.get("/game")["moves"] == b.moves: b.note("g1f3, put down 21 mm beside the middle: not recognised, /centre does not find it either")
+    b.hand("f3", "f3=N"); b.until(lambda: b.get("/game")["moves"] > b.moves, 5, "g1f3 put right")
+    b.track("g1f3"); b.off = {}; b.matches(); b.events(ignore=True); b.check("g1f3 put right by hand")
+
+def obstacle(a):
+    """something in the way of the carriage, empty and with a piece; homing against it; going on"""
+    b = Board(a, "obstacle"); yield b
+    def blocked(what, m, at):
+        b.events(); b.hand(f"wall {at}"); b.pause(0.1)
+        b.post("/game/move", move=m); b.track(m); s = b.rest()
+        if s.get("last_error") != "blocked" or s["homed"]: b.wrong(f"{what}: error {s.get('last_error')}, homed {s['homed']}, expected blocked and not homed")
+        b.post("/home"); b.pause(1)              # a movement is logged when the next one starts
+        lost = max(int(l.rsplit("=", 1)[1]) for _, l in b.lines if l.startswith("move from")) / 640     # both motors, 320 pulses per mm
+        if lost > 5: b.wrong(f"{what}: pushes {lost:.1f} mm against the obstacle")
+        s = b.homed()
+        if s["homed"]: b.wrong(f"{what}: homing against the obstacle succeeds")
+        b.note(f"{what}: homing against the obstacle says {s.get('last_error')}; it was felt after {lost:.1f} mm: {json.dumps(s.get('last_hit'))}")
+        b.hand("wall off"); b.home(); unequal(b, f"{what}, homed again"); repair(b, what)
+    b.play("a2a4"); b.play("a7a5"); blocked("on the way to a piece", "h2h4", 0)
+    b.engine("black"); m = b.reply(); b.settle(f"Simon {m} after the obstacle", m); b.play("g1f3", "hand")
+    b.setup("4k3/8/8/8/R7/8/8/4K3 w - - 0 1"); blocked("with a piece", "a4h4", 40)
+    b.play("e8e7"); b.play("h4a4")
+
+SCENARIOS = {f.__name__: f for f in (game, captures, castling, pawns, sides, turn, sign, king, clock, stop, unhomed, quick, centre, obstacle)}
+
+
+def run(a, key):
+    b, t = None, time.time()
+    steps = SCENARIOS[key](a)
+    try:
+        b = next(steps)
+        for _ in steps: pass
+    except Exception as e:
+        if not b: print(f"{key}: {e!r}"); return key, [repr(e)], "did not start"
+        if not isinstance(e, Failed): traceback.print_exc()
+        b.wrong(f"given up: {e}")
+    finally:
+        if b: b.close()
+    return key, b.problems, (f"{b.done} moves, {b.now:.0f} s on the board in {time.time() - t:.0f} s, pieces at most {b.farthest:.1f} mm off, "
+                             f"clearance at least {b.closest:.1f} mm, least free memory {b.low}" + "".join("\n    note: " + n for n in b.notes))
+
+def main():
+    root = os.path.dirname(os.path.dirname(HERE))
+    sim = os.environ.get("ESP32SIM", os.path.join(os.path.dirname(root), "esp32sim"))
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("scenario", nargs="*")
+    p.add_argument("--build", default=os.path.join(root, "openphantom/.pio/build/phantom"))
+    p.add_argument("--sim", default=os.path.join(sim, "target/release/esp32sim"))
+    p.add_argument("--rom", default=os.path.join(sim, "roms/esp32_rev300_rom.elf"))
+    p.add_argument("--out", default="play_games.out", help="logs and timelines")
+    p.add_argument("--jobs", type=int, default=3)
+    p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--list", action="store_true")
+    a = p.parse_args()
+    if a.list: return print("\n".join(f"{k:9} {f.__doc__}" for k, f in SCENARIOS.items()))
+    if unknown := set(a.scenario) - set(SCENARIOS): p.error(f"unknown: {', '.join(unknown)}; there are {', '.join(SCENARIOS)}")
+    os.makedirs(a.out, exist_ok=True)
+    a.out = os.path.abspath(a.out)
+    with ThreadPoolExecutor(a.jobs) as pool: results = list(pool.map(lambda k: run(a, k), a.scenario or SCENARIOS))
+    print()
+    for key, problems, text in results:
+        print(f"{'FAILED' if problems else 'ok    '} {key}: {text}" + "".join("\n    WRONG " + x for x in problems))
+    sys.exit(any(r[1] for r in results))
+
+if __name__ == "__main__": main()

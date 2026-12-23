@@ -52,13 +52,13 @@ Commands always get through.
 | POST | Body | Does |
 |---|---|---|
 | `/home` | | run gently to the bottom and the right stop, then check the position with a magnet and a sensor. The board does this by itself 7 s after switching on; the setting `home_start` = 0 turns that off. Not after a crash or a voltage dip, and not on untested board versions |
-| `/centre` | | pull every piece to the middle of its square, also those the game expects and no sensor sees (unless more than 12 are missing). After each homing the setting `centre_home` does it by itself: 0 never, 1 (default) only for pieces no sensor sees, and only if nothing stands where it should not, 2 for all |
+| `/centre` | | pull every piece to the middle of its square, also those the game expects and no sensor sees (unless more than 12 are missing). After each homing the setting `centre_home` does it by itself: 0 never, 1 only for pieces no sensor sees, and only if nothing stands where it should not, 2 (default) for all, which takes about a minute |
 | `/move` | `{from, to, speed?}` | carry one piece to a free square, around the others |
 | `/goto` | `{x, y, speed?}` | move the carriage without a piece |
 | `/setup` | `{target?}` | fill the squares of `startpos` or a FEN. Sensors cannot tell pieces apart: it does not sort them |
 | `/magnet` | `{on}` | |
 | `/speed` | `{speed}` | used when a command names none; stored |
-| `/stop` | | interrupt at once, empty the queue. After an interrupted move, home again |
+| `/stop` | | interrupt at once, empty the queue; Simon waits too. After an interrupted move, home again: if the pieces still stand as before the move, it is then made once more |
 
 Failures: `not_homed`, `driver_silent`, `no_end_stop`, `no_piece`, `occupied`,
 `no_path`, `lane_full`, `not_verified`,
@@ -78,7 +78,10 @@ After `blocked` and `not_verified` the position is no longer trusted: home again
   `POST /networks` searches again, which takes a few seconds.
 - `POST /reset` `{"confirm": true}`: erases settings, network and password, restarts.
 
-`/wifi` and `/reset` answer `409 busy` while the board is moving.
+- `POST /radio` `{"mode": "bluetooth"}`: restarts in [Bluetooth mode](BLUETOOTH.md), without
+  this API. The way back is described there.
+
+`/wifi`, `/radio` and `/reset` answer `409 busy` while the board is moving.
 
 ## WiFi and reset
 
@@ -105,9 +108,29 @@ memory and whether the router answers.
 ## Game and engine
 
 - `GET /game`: fen, turn, check, result, last move, `board_matches`.
-- `POST /game/new` `{fen?}`
+- `POST /game/new` `{fen?, clock?}`: `clock` is a name from `clocks` in `GET /engine`, such as
+  `"blitz-5"`; without it there is no clock.
+- **Chess clock.** `GET /game` then has `clock: {name, title, white_ms, black_ms, running}`. It
+  starts with the first move and stands still while the motors run, while the pieces change ends
+  and after Stop. When a side's time is up, the result is `time` and `winner` names the other side;
+  it is a draw if that side has nothing but its king. Simon plays by the clock, and
+  never thinks longer for a move than `engine_ms`.
+- **Sounds** (setting `sound`, 0 to 3): two falling tones for a move that is not legal, three high ones when
+  the time is up. An event `wrong_move` or `time_up` goes with them.
+- **The king** (setting `king_show`), in games against Simon: in check it trembles on its square, when mated it shakes and the
+  motors carry it off the board.
 - `POST /game/move` `{move: "e2e4", physical?: true}`: `physical: false` only
   records the move. Promotions default to a queen (`e7e8n` for others).
+  A move that the motors cannot begin is refused and does not count: `not_homed`, `no_piece`,
+  `occupied`, `busy`.
+- `POST /game/change_sides`: the motors carry every piece to the other end of the board, one at
+  a time (about three minutes with all of them), and Simon takes the other colour. So you play the other colour from the same seat. It
+  needs a homed board whose pieces stand as in the game (`not_homed`, `board_differs`).
+  Meanwhile `GET /game` has `sorting: "running"`. After `/stop` it is `"stopped"`; home, and
+  the same command goes on, provided the piece that was on its way stands on its old or its new square.
+  `turned: true` means that White sits at the far end. Squares keep their names of the game.
+- Simon moves only if the board fits the game: nothing on a square that should be empty, and
+  at most two pieces too far off the middle to be seen.
 - `GET /game` also has `opening`, its name, once Simon has recognised it.
 - `GET /engine`: name, memory, colour, time, and the engine's own settings.
 - Simon moves only while the board is homed (a safe-mode build does not need that).
@@ -117,9 +140,34 @@ Moves made by hand are recognised once the board has matched the game position
 and the pieces rest again. Castling: king first. For a capture, lift the taken
 piece off first or together with yours. Promotions are read as queens.
 
+## Finished games
+
+The board keeps the last 124 to 128 games, also without power; the oldest make room.
+Kept is every game that ended (mate, stalemate, draw), and one that was broken off by a
+new game after at least 4 half-moves, with the result `*`. A game is written to flash once
+the board rests; at most four can wait for that. Switching off loses the running game.
+
+| | Returns |
+|---|---|
+| `GET /games` | `{"games": [{id, date, white, black, result, moves}]}`, newest first, at most 20. `moves` counts half-moves. `?before=ID` continues with older ones |
+| `GET /games/3.pgn` | one game as PGN file |
+| `GET /games/all.pgn` | all kept games, oldest first; `404` if there is none |
+| `GET /games/current.pgn` | the running game, or the one just finished |
+| `POST /time` | `{unix, offset_minutes?}`: seconds since 1970 (UTC), and how far local time is ahead of it. The board asks no server for the time. Without this, dates are `????.??.??`; a game under way gets its date if the time comes before its end |
+
+Players are `Human` and `Simon <level>`, according to who made the moves: `Human and Simon 5`
+if a side changed hands (a comment in the PGN says where), `Simon 3-5` if the level was
+changed. A game of more than 400 half-moves is kept in several parts, each a valid PGN of
+its own with a comment that says so. `POST /reset` does not erase the games. At most two
+downloads at a time, or fewer while the page is loading; more get `503 busy`.
+
+```bash
+curl -OJ http://openphantom.local/api/v1/games/all.pgn
+```
+
 ## Events
 
 WebSocket `/api/v1/events`, one JSON object per message: `board`, `motion`,
-`home`, `seek` and `home_check` (steps of homing), `hit` (the load readings that
+`clock` (it has begun to run, or stands still), `home`, `seek` and `home_check` (steps of homing), `hit` (the load readings that
 stopped a movement, also at every end stop), `game`, `engine`, `error` in
 `type`.

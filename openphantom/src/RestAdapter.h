@@ -33,7 +33,7 @@ private:
     std::atomic<uint32_t> nextId_{1};
     std::atomic<uint32_t> restartAt_{0};
     std::atomic<bool> eraseFirst_{false};
-    std::atomic<int>  pages_{0};           // being sent now
+    std::atomic<int>  pages_{0};           // being sent now, PGN files included
 
     using BodyFn = std::function<void(AsyncWebServerRequest*, JsonObjectConst)>;
     void post(const char* path, BodyFn fn);
@@ -42,11 +42,15 @@ private:
     void getStatus(AsyncWebServerRequest* r);
     void getBoard(AsyncWebServerRequest* r);
     void getConfig(AsyncWebServerRequest* r);
+    void getGames(AsyncWebServerRequest* r);
+    void postTime(AsyncWebServerRequest* r, JsonObjectConst b);
     void postConfig(AsyncWebServerRequest* r, JsonObjectConst b);
+    void postRadio(AsyncWebServerRequest* r, JsonObjectConst b);
     void postEngine(AsyncWebServerRequest* r, JsonObjectConst b);
     void postWifi(AsyncWebServerRequest* r, JsonObjectConst b);
     void postPassword(AsyncWebServerRequest* r, JsonObjectConst b);
     void postReset(AsyncWebServerRequest* r, JsonObjectConst b);
     void restartSoon(AsyncWebServerRequest* r, uint32_t ms = 1500);
+    bool tooMany(AsyncWebServerRequest* r, int most);
     bool foreignName(const String& host) const;
 };

@@ -188,6 +188,9 @@ typedef struct {
     int32_t bishop_pair, rook_open, rook_half_open;
     int32_t pawn_isolated, pawn_doubled, pawn_connected, pawn_passed[8];
     int32_t passed_blocked, shelter_missing, shelter_far, tempo;
+    int32_t pawn_backward, outpost[2], pawn_attacks[2], king_danger;
+    int32_t passed_foe_king, passed_own_king, passed_free;
+    int32_t shelter_open, pawn_storm, attacks_major[2];
 } terms_t;
 
 /* What the pawns are worth by themselves.  They change in few moves, so most

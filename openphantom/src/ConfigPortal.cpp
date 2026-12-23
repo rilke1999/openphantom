@@ -247,6 +247,7 @@ void ConfigPortal::saveWifi(const String& ssid, const String& pass, const String
 void ConfigPortal::leave() { WiFi.setAutoReconnect(false); WiFi.disconnect(); delay(100); }
 
 void ConfigPortal::forget() {
+    prefs_.begin(NVS_NS, false);                // in Bluetooth mode nobody has opened it yet
     prefs_.clear();
     esp_wifi_restore();                         // earlier versions left a copy with the WiFi library
 }

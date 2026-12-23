@@ -8,7 +8,9 @@
 #include <initializer_list>
 #include "ChessBoard.h"
 #include "PathPlanner.h"
+#include "Pgn.h"
 #include "simon.h"
+#include <string>
 #include <vector>
 using namespace chess;
 
@@ -107,6 +109,50 @@ static void detector() {
     CHECK(b.setFen("4k3/P7/8/8/8/8/8/4K3 w - - 0 1"));
     d.reset(); rest(d, b, b.occupancy(), m);
     CHECK(rest(d, b, bit("e8") | bit("e1") | bit("a8"), m) && m.promo == 'q');
+}
+
+// The beep: only for a position at rest that no legal move leads to, and only once.
+static int beeps(MoveDetector& d, const Board& b, uint64_t occ) {
+    Move m; int n = 0; for (int i = 0; i < 40; i++) { d.feed(b, occ, m); n += d.wrong(); } return n;
+}
+static void wrongMoves() {
+    Board b; MoveDetector d(10); const uint64_t o = b.occupancy();
+    CHECK(beeps(d, b, o & ~bit("e2") & ~bit("a1")) == 0);             // still being set up
+    CHECK(beeps(d, b, o) == 0 && beeps(d, b, o & ~bit("e2")) == 0);   // in the hand
+    CHECK(beeps(d, b, (o & ~bit("e2")) | bit("e5")) == 1);            // too far
+    CHECK(beeps(d, b, o & ~bit("e2")) == 0 && beeps(d, b, o) == 0);   // and back
+    CHECK(beeps(d, b, (o & ~bit("e7")) | bit("e5")) == 1);            // the other side's piece
+    CHECK(beeps(d, b, o) == 0 && beeps(d, b, (o & ~bit("e2")) | bit("e4")) == 0);
+    // Castling, king first; without the right to castle it is wrong
+    CHECK(b.setFen("4k3/8/8/8/8/8/8/4K2R w K - 0 1")); uint64_t c = b.occupancy(); d.reset(); beeps(d, b, c);
+    CHECK(beeps(d, b, (c & ~bit("e1")) | bit("g1")) == 0);
+    CHECK(b.setFen("4k3/8/8/8/8/8/8/4K2R w - - 0 1")); d.reset(); beeps(d, b, c);
+    CHECK(beeps(d, b, (c & ~bit("e1")) | bit("g1")) == 1);
+    // En passant, the pawn that is taken still there
+    CHECK(b.setFen("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1")); c = b.occupancy(); d.reset(); beeps(d, b, c);
+    CHECK(beeps(d, b, (c & ~bit("e5")) | bit("d6")) == 0);
+    // An illegal capture: a2 takes d5
+    CHECK(b.setFen("4k3/8/8/3p4/8/8/P7/4K3 w - - 0 1")); c = b.occupancy(); d.reset(); beeps(d, b, c);
+    CHECK(beeps(d, b, c & ~bit("d5")) == 0 && beeps(d, b, c & ~bit("d5") & ~bit("a2")) == 0 && beeps(d, b, c & ~bit("a2")) == 1);
+}
+
+// Along the rim and round the corners: each step of half a square within reach of one magnet
+static void corners() {
+    bool g[path::N][path::N] = {}; path::Point p[path::MAX_POINTS]; int ways = 0;
+    for (int a = 0; a < 100; a += 1) for (int b = 0; b < 100; b++) {
+        const int ff = a % 10, fr = a / 10, tf = b % 10, tr = b / 10;
+        const bool rim = ff % 9 == 0 || fr % 9 == 0;
+        if (a == b || !rim || !magnets::reachable(ff, fr) || !magnets::reachable(tf, tr)) continue;
+        const int n = path::plan(g, ff, fr, tf, tr, p, path::MAX_POINTS); CHECK(n > 0); ways++;
+        float x = ff, y = fr;
+        for (int i = 0; i < n; i++) {
+            const int parts = (int)lroundf(2 * fmaxf(fabsf(p[i].x - x), fabsf(p[i].y - y)));
+            const float dx = (p[i].x - x) / parts, dy = (p[i].y - y) / parts;
+            for (int k = 0; k < parts; k++) CHECK(magnets::carries(x + dx * k, y + dy * k, x + dx * (k + 1), y + dy * (k + 1)));
+            x = p[i].x; y = p[i].y;
+        }
+    }
+    CHECK(ways == 32 * 95);                                           // 32 places in the lane, each to all others
 }
 
 static void toGrid(const Board& b, bool g[path::N][path::N]) {
@@ -319,12 +365,95 @@ static void boardVersions() {
     CHECK(boardVersion(1800, 2000) == 0);      // not steady
 }
 
+static std::string sanOf(const char* fen, const char* move) {
+    Board b; char out[8]; CHECK(b.setFen(fen));
+    const Move m = mv(move); CHECK(b.legal(m));
+    CHECK(pgn::san(b, m, out) == (int)strlen(out));
+    return out;
+}
+static std::string textOf(const pgn::Record& r, size_t piece) {
+    pgn::Writer w(r); std::string s; char buf[2000];
+    while (size_t n = w.fill(buf, piece)) s.append(buf, n);
+    CHECK(w.fill(buf, piece) == 0);
+    size_t col = 0;
+    for (char c : s) { col = c == '\n' ? 0 : col + 1; CHECK(col <= 80); }
+    return s;
+}
+static void notation() {
+    #define SAN(fen, move, want) CHECK(sanOf(fen, move) == want)
+    SAN(pgn::startPos(), "e2e4", "e4"); SAN(pgn::startPos(), "g1f3", "Nf3");
+    SAN("4k3/8/8/8/8/8/8/R3K2R w KQ - 0 1", "e1g1", "O-O"); SAN("4k3/8/8/8/8/8/8/R3K2R w KQ - 0 1", "e1c1", "O-O-O");
+    SAN("3k4/8/8/8/8/8/8/R3K2R w KQ - 0 1", "e1c1", "O-O-O+");
+    SAN("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1", "e5d6", "exd6");               // en passant
+    SAN("1n2k3/P7/8/8/8/8/8/4K3 w - - 0 1", "a7b8q", "axb8=Q+"); SAN("1n2k3/P7/8/8/8/8/8/4K3 w - - 0 1", "a7a8n", "a8=N");
+    SAN("3k4/8/8/8/8/1N3N2/8/4K3 w - - 0 1", "b3d2", "Nbd2");               // file
+    SAN("3k4/8/8/1N6/8/1N6/8/4K3 w - - 0 1", "b5d4", "N5d4");               // same file: rank
+    SAN("1k6/8/8/8/4Q2Q/8/8/K6Q w - - 0 1", "h4e1", "Qh4e1");                // both
+    SAN("1k6/8/8/8/4Q2Q/8/8/K6Q w - - 0 1", "e4e1", "Qee1");
+    SAN("4k3/4r3/8/8/8/4N3/8/3NK3 w - - 0 1", "d1f2", "Nf2");               // the other one is pinned
+    SAN("4k3/8/8/8/8/2N3N1/8/4K3 b - - 0 1", "e8d7", "Kd7");
+    SAN("6k1/5ppp/8/8/8/8/8/R3K3 w Q - 0 1", "a1a8", "Ra8#"); SAN("6k1/6pp/8/8/8/8/8/R3K3 w Q - 0 1", "a1a8", "Ra8+");
+    #undef SAN
+    // No two moves of a position may look the same
+    uint32_t dice = 1;
+    for (int game = 0; game < 30; game++) {
+        Board b; Move l[218]; char t[218][8];
+        for (int ply = 0; ply < 120 && b.result() == Result::Ongoing; ply++) {
+            const int n = b.moves(l, 218);
+            bool good = true;
+            for (int i = 0; i < n; i++) {
+                const int len = pgn::san(b, l[i], t[i]); good &= len >= 2 && len <= 7;
+                for (int k = 0; k < i; k++) good &= strcmp(t[i], t[k]) != 0;
+            }
+            CHECK(good);
+            dice = dice * 1103515245 + 12345; b.apply(l[(dice >> 16) % n]);
+        }
+    }
+
+    // Moves in 16 bits
+    for (const char* t : { "a1h8", "h8a1", "e7e8q", "a2a1n", "b7c8r", "g2h1b" }) for (bool simon : { false, true }) {
+        const uint16_t v = pgn::pack(mv(t), simon); char back[6];
+        moveText(pgn::unpack(v), back); CHECK(!strcmp(back, t)); CHECK(!!(v & pgn::BY_SIMON) == simon);
+    }
+    char d[11];
+    pgn::dateText(0, d); CHECK(!strcmp(d, "\?\?\?\?.\?\?.\?\?"));
+    pgn::dateText(1798070399, d); CHECK(!strcmp(d, "2026.12.23"));
+
+    // A whole game, in pieces of any size
+    pgn::Record r; Board b; r.start(b);
+    auto play = [&](const char* t, bool simon, int level) { const Move m = mv(t); CHECK(b.legal(m)); r.add(m, b.whiteToMove(), simon, level); b.apply(m); };
+    play("f2f3", false, 0); play("e7e5", true, 5); play("g2g4", false, 0); play("d8h4", true, 5);
+    r.score = pgn::Score::Black; r.reason = b.result(); r.date = 1798070399;
+    CHECK(r.bytes() == 128 && b.result() == Result::Checkmate);
+    const std::string mate = "[Event \"Casual game\"]\n[Site \"OpenPhantom board\"]\n[Date \"2026.12.23\"]\n[Round \"-\"]\n[White \"Human\"]\n[Black \"Simon 5\"]\n[Result \"0-1\"]\n\n1. f3 e5 2. g4 Qh4# 0-1\n\n";
+    for (size_t n : { 1, 7, 100, 2000 }) CHECK(textOf(r, n) == mate);
+
+    // Black begins, from a set-up position; Simon at two levels takes over a side
+    CHECK(b.setFen("4k3/8/8/8/8/8/4P3/4K3 b - - 3 40")); r.start(b);
+    play("e8e7", false, 0); play("e2e4", false, 0); play("e7e6", true, 3); play("e1e2", false, 0); play("e6e5", true, 7); play("e2e3", false, 0);
+    std::string s = textOf(r, 33);
+    CHECK(s.find("[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/8/4P3/4K3 b - - 3 40\"]\n\n") != std::string::npos);
+    CHECK(s.find("[Black \"Human and Simon 3-7\"]") != std::string::npos);
+    CHECK(s.find("40... Ke7 41. e4 {Simon 3-7 takes over} 41... Ke6 42. Ke2 Ke5 43. Ke3 *\n\n") != std::string::npos);
+
+    // No move at all, and a full record that goes on in the next
+    b = Board(); r.start(b); s = textOf(r, 50); CHECK(s.find("]\n\n*\n\n") != std::string::npos);
+    static const char* const walk[] = { "g1f3", "g8f6", "f3g1", "f6g8" };
+    for (int i = 0; i < pgn::MAX_MOVES; i++) play(walk[i % 4], false, 0);
+    r.flags |= pgn::Record::GOES_ON; s = textOf(r, 1400);
+    while (s.find('\n') != std::string::npos) s[s.find('\n')] = ' ';
+    CHECK(s.find(" 200. Ng1 Ng8 {The game goes on in the next one} * ") != std::string::npos);
+    CHECK(r.bytes() == sizeof r);
+    r.add(mv("e2e4"), true, false, 0); CHECK(r.count == pgn::MAX_MOVES);      // no writing past the end
+    r.moves[0] = pgn::pack(mv("a1a8"), false); CHECK(textOf(r, 50).find("Rxa8") == std::string::npos);
+}
+
 int main() {
     boardVersions();
     stallDetection();
     lineMoving();
     batteryMeter();
-    login(); rules(); detector(); planner(); engine();
+    login(); rules(); notation(); detector(); wrongMoves(); corners(); planner(); engine();
     printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

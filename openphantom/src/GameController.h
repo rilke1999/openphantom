@@ -10,7 +10,11 @@
 // ============================================================================
 #pragma once
 #include "ChessBoard.h"
+#include "GameArchive.h"
 #include "MotionCore.h"
+#include "Position.h"
+#include "Sound.h"
+#include <simon_clock.h>
 #include "Settings.h"
 #include "simon.h"
 #include <ArduinoJson.h>
@@ -25,26 +29,35 @@ public:
     void startTask();
 
     // These return nullptr if all is well, else a short error code. Any task.
-    const char* newGame(const char* fen);              // nullptr = normal start
+    const char* newGame(const char* fen, const char* clock = nullptr);     // nullptr = normal start; no clock
     const char* play(const char* move, bool physical);
     const char* engineSet(const char* name, int32_t v, bool dryRun);
+    // The motors carry every piece to the other end, and Simon takes the other colour: one
+    // plays the other side without turning the board. Again after an interruption: goes on.
+    const char* changeSides();
+    void sortFrom(const pieces::Position& now);        // the pieces stand like this; put them where the game has them
+    void pause();                                      // Stop: Simon waits until something happens
     void wake();                                       // settings changed: think again
+
+    Sound&       sound()   { return sound_; }
+    GameArchive& archive() { return archive_; }        // the finished games
+    RecordPtr record() { return snapshot(true); }      // the running one, or the one just finished
 
     uint64_t pieces();                                 // squares with a piece, bit 0 = a1
     void gameJson(JsonObject o);
     void engineJson(JsonObject o);
 
 private:
-    static constexpr int HISTORY = 400;                // half-moves replayed to the engine
+    static constexpr int WORTH_KEEPING = 4;            // half-moves of a game that was broken off
     static constexpr int MAX_ENGINE_SETTINGS = 24;
 
     MotionCore& core_;
     Settings&   settings_;
     SemaphoreHandle_t lock_ = xSemaphoreCreateMutex(); // guards everything down to gen_
 
-    chess::Board  board_, start_;                      // start_ + hist_ = board_
-    op_move_t     hist_[HISTORY];
-    int           moves_ = 0;
+    chess::Board  board_;
+    pgn::Record   game_;                               // its start and moves lead to board_
+    uint32_t      startMs_ = 0;                        // of the game
     uint64_t      keys_[101];                          // positions since the last pawn move or capture
     int           nkeys_ = 0;
     chess::Result result_ = chess::Result::Ongoing;
@@ -52,6 +65,8 @@ private:
     const char*   opening_ = nullptr;                  // its name, if Simon knows it
     chess::MoveDetector detector_{12};                 // 12 ticks = 0.6 s at rest
     const char*   engineError_ = nullptr;
+    Sound         sound_;
+    GameArchive   archive_;                            // has its own lock
     std::atomic<uint32_t> gen_{0};                     // changes whenever a search is out of date
     std::atomic<bool>     thinking_{false};
 
@@ -59,15 +74,45 @@ private:
     void*   arena_ = nullptr;
     size_t  arenaBytes_ = 0;
     bool    engineReady_ = false;
-    int     engineSettings_ = 0;
+    int     engineSettings_ = 0, levelSetting_ = -1;
     const simon_setting_t* def_[MAX_ENGINE_SETTINGS];
     std::atomic<int32_t>   val_[MAX_ENGINE_SETTINGS];
 
+    // The chess clock: Simon's own (simon_clock.h). It stands still while the motors run.
+    simon_clock_t clock_;
+    const simon_time_preset_t* timing_ = nullptr;      // nullptr = no clock
+    char          winner_ = 0;                         // 'w', 'b', 0 = nobody (yet)
+    enum class King : uint8_t { Calm, Check, Mate, Gone } king_ = King::Calm;    // to be shown, or gone
+
+    // The last move the motors were given, in case it has to be made again
+    Command       lastPlay_{};
+    uint64_t      before_ = 0;                         // pieces before it
+    bool          mayRepeat_ = false, repeat_ = false, checkPlay_ = false;
+    uint32_t      nextId_ = 0x40000000;                // of our commands; those of the API count from 1
+    uint64_t      seen_ = 0;                           // what the sensors saw last
+
+    // Sorting: one piece at a time from sortNow_ to the position of the game
+    enum class Sort : uint8_t { No, Runs, Stopped };
+    std::atomic<Sort>     sort_{Sort::No};
+    std::atomic<bool>     paused_{false};
+    pieces::Position      sortNow_, sortBefore_;
+    int                   sortTries_ = 0;
+
     void commit(const chess::Move& m, const char* by, bool physical);   // holds lock_
+    void sortStep();
+    void repeatMove();
+    void runClock(const MotionState& m);
+    void keepClock();
+    bool showKing();
+    bool timeUp();                                     // holds lock_
+    int  kingSquare() const;                           // of the side to move
+    uint64_t onBoard() const;                          // pieces that should stand there; holds lock_
+    bool boardFits() const;                            // holds lock_
     void resetHistory();
+    RecordPtr snapshot(bool lock);
+    int level() const { return levelSetting_ < 0 ? 0 : val_[levelSetting_].load(); }
     void watchBoard();
     void think();
     bool engineTurn() const;
-    bool homeByItself(const MotionState& m) const;
     static void taskTrampoline(void* self);
 };

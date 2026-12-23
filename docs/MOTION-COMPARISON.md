@@ -102,6 +102,12 @@ every move. The other four points all come from our own way around other pieces.
 
 Centring one piece at speed 4 takes 1.51 s in the stock firmware and 1.50 s in ours.
 
+**Centring after homing** goes over every piece in both, also those in the outer lane, and
+takes about a minute. Both pull twice, from two sides, and leave every piece 1.5 mm to the right of
+the middle and 0.5 mm below it, no matter how it stood before (tried up to 18 mm off). Pieces in
+the lane are pulled only along it. If a piece is missing on its square, ours also searches around
+the square; the stock firmware pulls once and goes on.
+
 **Homing** from six starting positions ends at the right place in both. How far the
 motors pushed against a stop before they halted, in mm for each contact:
 
@@ -128,7 +134,7 @@ the board. Homing has since worked once on the real board, see
 | Corners with a piece | taken at full speed | slowed down, so that no motor changes its speed by more than 77 mm/s at once. b1-c3 at speed 4 takes 1.3 s instead of 1.0 s | at speed 3 the real board stopped at a corner |
 | Default speed | 4 (stored on our board) | 3 | a collision can be felt |
 | First step of homing | 25 mm to the left, without feeling for the stop | left out | grinds if the carriage stands at the left stop |
-| At power on | homes and centres all pieces | stays still until told to move | nothing should move unasked |
+| At power on | homes and centres all pieces | the same, but not after a crash, a voltage dip or on an untested board version. Can be turned off | a fault must not repeat itself for ever |
 | Short circuit or overheating of a driver | not seen to react | stops and switches the drivers off | protects the drivers |
 | Way around other pieces | own route | our route, see the table | keeps at least as much distance |
 | Magnet, if several reach the piece | random choice | the one with the shortest way | repeatable |

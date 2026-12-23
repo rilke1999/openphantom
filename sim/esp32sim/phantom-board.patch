@@ -38,10 +38,10 @@ index 11c12b0..27c867b 100644
          return Some(Box::new(ros_driver::RosDriver::with_sim(addr)));
 diff --git a/esp32/src/board/phantom.rs b/esp32/src/board/phantom.rs
 new file mode 100644
-index 0000000..b1e6cf3
+index 0000000..74eba26
 --- /dev/null
 +++ b/esp32/src/board/phantom.rs
-@@ -0,0 +1,583 @@
+@@ -0,0 +1,676 @@
 +//! The Phantom chessboard's mainboard (ESP32-D0WDQ6): a magnet carriage under the board on a
 +//! CoreXY belt drive, which moves the pieces, and a magnetic sensor under every square.
 +//!
@@ -67,7 +67,7 @@ index 0000000..b1e6cf3
 +//! `--board phantom[,rev=1|2][,fen=PLACEMENT][,wall=MM@SECONDS][,log=FILE]`: `fen` sets the pieces,
 +//! `wall` puts an obstacle at x = MM from that time on, met when moving right, `at=X/Y` is where the
 +//! carriage starts, `see=MM` how far a sensor sees its magnets, `off=e2/DX/DY` moves a piece off the
-+//! middle of its square (may be repeated), from `mute=SECONDS` on the drivers do not answer, `log` writes a timeline: `seconds kind key=value ...`.
++//! middle of its square (may be repeated), from `mute=SECONDS` on the drivers do not answer, `hands=FILE` moves pieces by hand (see `read_hands`), `log` writes a timeline: `seconds kind key=value ...`.
 +use esp_soc::board::{BoardEdge, BoardModel};
 +use esp_soc::uart::{UartInput, UartRoute};
 +use std::collections::VecDeque;
@@ -214,6 +214,9 @@ index 0000000..b1e6cf3
 +    Ok(pieces)
 +}
 +
++/// What a hand does: take the piece off a square, or put one down (none: the one lifted last).
++enum Touch { Lift(f64, f64), Put(Option<char>, f64, f64) }
++
 +struct Piece { name: char, x: f64, y: f64 }
 +struct Held { piece: usize, from: [f64; 2], clearance: f64 }
 +/// One logged movement: from the first step to a pause or a change of direction.
@@ -221,9 +224,15 @@ index 0000000..b1e6cf3
 +struct Move { start: u64, units: [i64; 2], count: [u64; 2], peak: [f64; 2], sent: [i64; 2], mark: (u64, [i64; 2]), from: [f64; 2], lost: u64 }
 +
 +pub struct Phantom {
-+    /// An obstacle for the carriage: millimetres and the cycle from which it is there.
 +    /// From this time on the drivers do not answer over UART.
 +    mute: Option<u64>,
++    /// A person's hand: the file its moves come from, how much of it is read, what is still to do.
++    hands: Option<String>,
++    hands_read: usize,
++    hands_look: u64,
++    hand: VecDeque<(u64, Touch)>,
++    lifted: Vec<char>,
++    /// An obstacle for the carriage: millimetres and the cycle from which it is there.
 +    wall: Option<(f64, u64)>,
 +    /// How far from its middle a sensor sees one of the carriage's magnets.
 +    see: f64,
@@ -237,6 +246,8 @@ index 0000000..b1e6cf3
 +    line_free: u64,
 +    reply: VecDeque<(u64, u32, u8)>,
 +    magnet: Option<usize>,
++    /// What the buzzer plays, in Hz.
++    tone: Option<u32>,
 +    /// Percent of the time each magnet is on, by PWM where the pin has it, else by its level.
 +    strength: [u8; 4],
 +    enabled: u64,
@@ -257,6 +268,7 @@ index 0000000..b1e6cf3
 +        let (mut pins, mut log, mut fen) = (REV2, None, START_FEN);
 +        let mut wall = None;
 +        let mut mute = None;
++        let mut hands = None;
 +        let (mut at, mut see) = (None, MAGNET_SENSOR_MM);
 +        let mut off = Vec::new();
 +        for o in options.split(',').skip(1) {
@@ -272,6 +284,7 @@ index 0000000..b1e6cf3
 +                }
 +                Some(("see", r)) => see = r.parse::<f64>().map_err(|_| format!("see={r}: expected millimetres"))?,
 +                Some(("mute", t)) => mute = Some((t.parse::<f64>().map_err(|_| format!("mute={t}: expected seconds"))? * CPU_HZ as f64) as u64),
++                Some(("hands", file)) if !file.is_empty() => hands = Some(file.to_string()),
 +                Some(("off", o)) => {
 +                    let mut part = o.split('/');
 +                    let square = part.next().map(str::as_bytes).filter(|s| s.len() == 2 && (b'a'..=b'h').contains(&s[0]) && (b'1'..=b'8').contains(&s[1]));
@@ -284,7 +297,7 @@ index 0000000..b1e6cf3
 +                    let number = |t: &str| t.parse::<f64>().map_err(|_| format!("wall={w}: expected MM@SECONDS"));
 +                    wall = Some((number(at)?, (number(from)? * CPU_HZ as f64) as u64));
 +                }
-+                _ => return Err(format!("unknown option '{o}'; phantom takes rev=1, rev=2, fen=PLACEMENT, wall=MM@SECONDS, at=X/Y, see=MM, mute=SECONDS, off=SQUARE/DX/DY and log=FILE")),
++                _ => return Err(format!("unknown option '{o}'; phantom takes rev=1, rev=2, fen=PLACEMENT, wall=MM@SECONDS, at=X/Y, see=MM, mute=SECONDS, hands=FILE, off=SQUARE/DX/DY and log=FILE")),
 +            }
 +        }
 +        let mut board = Self::new(pins, log).map_err(|e| format!("cannot write the log: {e}"))?;
@@ -296,6 +309,7 @@ index 0000000..b1e6cf3
 +        }
 +        board.wall = wall;
 +        board.mute = mute;
++        board.hands = hands;
 +        board.see = see;
 +        if let Some((x, y)) = at {
 +            board.drivers[0].units = ((y - x) * UNITS_PER_MM) as i64;
@@ -308,7 +322,7 @@ index 0000000..b1e6cf3
 +        drivers[0].units = ((START_MM[1] - START_MM[0]) * UNITS_PER_MM) as i64;
 +        drivers[1].units = ((START_MM[1] + START_MM[0]) * UNITS_PER_MM) as i64;
 +        Ok(Phantom {
-+            pins, mute: None, wall: None, see: MAGNET_SENSOR_MM, shorted: 0, drivers, output: 0, packet: Vec::new(), last_byte: 0, line_free: 0, reply: VecDeque::new(), magnet: None, strength: [0; 4], enabled: 0, next_look: 0, pieces: place(START_FEN).unwrap_or_default(), held: None,
++            pins, mute: None, hands: None, hands_read: 0, hands_look: 0, hand: VecDeque::new(), lifted: Vec::new(), wall: None, see: MAGNET_SENSOR_MM, shorted: 0, drivers, output: 0, packet: Vec::new(), last_byte: 0, line_free: 0, reply: VecDeque::new(), magnet: None, tone: None, strength: [0; 4], enabled: 0, next_look: 0, pieces: place(START_FEN).unwrap_or_default(), held: None,
 +            levels: [true; 5], edges: Vec::new(), moving: None, next_sample: 0, reads: 0,
 +            log: log.map(std::fs::File::create).transpose()?.map(std::io::BufWriter::new),
 +        })
@@ -319,6 +333,76 @@ index 0000000..b1e6cf3
 +    fn at(units: [i64; 2]) -> [f64; 2] {
 +        let (a, b) = (units[0] as f64 / UNITS_PER_MM, units[1] as f64 / UNITS_PER_MM);
 +        [(b - a) / 2.0, (a + b) / 2.0]
++    }
++    /// The hand's moves, one per line, read again whenever the file has grown:
++    /// `[SECONDS] e2e4` (a piece on e4 is taken off first), `[SECONDS] e2` (take off),
++    /// `[SECONDS] e4=P` (put on), each with `/DX/DY` at the end to miss the middle by millimetres.
++    /// At once: `wall MM`, `wall off`, `fen PLACEMENT` (all pieces anew, the lane empty) and
++    /// `show N`: every piece goes to the log, and the log to the disk.
++    fn read_hands(&mut self, cycle: u64) {
++        let Some(text) = self.hands.as_ref().and_then(|f| std::fs::read_to_string(f).ok()) else { return };
++        let Some(end) = text.rfind('\n').map(|i| i + 1).filter(|&e| e > self.hands_read) else { return };
++        let new = text[self.hands_read..end].to_string();
++        self.hands_read = end;
++        for line in new.lines() {
++            let mut words: Vec<&str> = line.split_whitespace().collect();
++            let at = words.first().and_then(|w| w.parse::<f64>().ok());
++            if at.is_some() { words.remove(0); }
++            let at = at.map_or(cycle, |t| (t * CPU_HZ as f64) as u64).max(cycle).max(self.hand.back().map_or(0, |h| h.0 + CPU_HZ / 5));
++            let Some(word) = words.first() else { continue };
++            if let (what @ ("wall" | "fen" | "show"), Some(arg)) = (*word, words.get(1)) {
++                match (what, arg.parse::<f64>(), place(arg)) {
++                    ("wall", Ok(x), _) => self.wall = Some((x, cycle)),
++                    ("wall", ..) => self.wall = None,
++                    ("fen", _, Ok(pieces)) => { self.pieces = pieces; self.held = None; self.lifted.clear(); self.sense(cycle); }
++                    _ => for i in 0..self.pieces.len() {
++                        let Piece { name, x, y } = self.pieces[i];
++                        self.note(cycle, format_args!("piece name={name} x={x:.2} y={y:.2}"));
++                    },
++                }
++                self.note(cycle, format_args!("hand {what} {arg}"));
++                if let Some(log) = &mut self.log { let _ = log.flush(); }
++                continue;
++            }
++            let parts: Vec<&str> = word.split('/').collect();
++            let off = |i: usize| parts.get(i).and_then(|t| t.parse::<f64>().ok()).unwrap_or(0.0);
++            let square = |t: &str| {
++                let b = t.as_bytes();
++                (b.len() >= 2 && (b'a'..=b'h').contains(&b[0]) && (b'1'..=b'8').contains(&b[1])).then(|| (mm(usize::from(b[0] - b'a') + 1), mm(usize::from(b[1] - b'0'))))
++            };
++            let (what, to) = (parts[0], parts[0].get(2..).and_then(square));
++            let Some((x, y)) = square(what) else { self.note(cycle, format_args!("warning hand does not understand: {line}")); continue };
++            let later = |ms: u64| at + CPU_HZ / 1000 * ms;
++            if let Some(piece) = what.get(2..).and_then(|t| t.strip_prefix('=')).and_then(|t| t.chars().next()) {
++                self.hand.push_back((at, Touch::Put(Some(piece), x + off(1), y + off(2))));
++            } else if let Some((tx, ty)) = to {
++                self.hand.push_back((at, Touch::Lift(tx, ty)));
++                self.hand.push_back((later(300), Touch::Lift(x, y)));
++                self.hand.push_back((later(700), Touch::Put(None, tx + off(1), ty + off(2))));
++            } else { self.hand.push_back((at, Touch::Lift(x, y))); }
++        }
++    }
++    fn touch(&mut self, cycle: u64) {
++        // while a magnet holds a piece the hand waits
++        while self.held.is_none() && self.hand.front().is_some_and(|h| h.0 <= cycle) {
++            match self.hand.pop_front() {
++                Some((_, Touch::Lift(x, y))) => {
++                    if let Some(i) = self.pieces.iter().position(|p| (p.x - x).abs() < 25.0 && (p.y - y).abs() < 25.0) {
++                        let p = self.pieces.remove(i);
++                        self.note(cycle, format_args!("hand lift piece={} x={:.2} y={:.2}", p.name, p.x, p.y));
++                        self.lifted.push(p.name);
++                    }
++                }
++                Some((_, Touch::Put(name, x, y))) => {
++                    if let Some(name) = name.or_else(|| self.lifted.pop()) {
++                        self.note(cycle, format_args!("hand put piece={name} x={x:.2} y={y:.2}"));
++                        self.pieces.push(Piece { name, x, y });
++                    }
++                }
++                None => {}
++            }
++            self.sense(cycle);
++        }
 +    }
 +    fn carriage(&self) -> [f64; 2] { Self::at([self.drivers[0].units, self.drivers[1].units]) }
 +    fn magnet_at(&self, m: usize) -> [f64; 2] { let c = self.carriage(); [c[0] - OFFSET[m][0], c[1] - OFFSET[m][1]] }
@@ -509,6 +593,15 @@ index 0000000..b1e6cf3
 +        // PWM changes arrive on no pin, so look at it every 100 us and after each GPIO change
 +        if cycle < self.next_look { return; }
 +        self.next_look = cycle + CPU_HZ / 10_000;
++        if self.hands.is_some() {
++            if cycle / (CPU_HZ / 50) != self.hands_look { self.hands_look = cycle / (CPU_HZ / 50); self.read_hands(cycle); }
++            self.touch(cycle);
++        }
++        let tone = clock(25).filter(|c| c.1 > 0).map(|c| c.0.round() as u32);
++        if tone != self.tone {
++            self.tone = tone;
++            match tone { Some(hz) => self.note(cycle, format_args!("sound hz={hz}")), None => self.note(cycle, format_args!("sound off")) }
++        }
 +        let strength = MAGNET.map(|pin| match clock(pin) {
 +            Some((_, duty)) => (100 - duty.min(65535) * 100 / 65535) as u8,
 +            None if self.enabled >> pin & 1 != 0 && !self.high(pin) => 100,

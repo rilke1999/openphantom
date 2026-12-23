@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "MotionCore.h"
+#include "BoardPins.h"
 #include "ChessBoard.h"
 #include <ArduinoJson.h>
 
@@ -56,8 +57,25 @@ bool MotionCore::enqueue(const Command& c) {
     return xQueueSendToFront(queue_, &c, 0) == pdTRUE;
 }
 
-void MotionCore::execute(const Command& c) {
-    { Lock l(lock_); state_.busy = true; state_.lastCmdId = c.id; state_.error = nullptr; }
+// White may sit at the far end (setting `turned`, "change sides" in GameController). Outside
+// this class everybody means the squares of the game. In here they are places on the board, so
+// turn them at the door: commands in execute(), the sensors in look().
+void MotionCore::turn(Command& c) const {
+    if (c.type == CmdType::MoveSquare || c.type == CmdType::Play || c.type == CmdType::King) {
+        c.fromFile = 9 - c.fromFile; c.fromRank = 9 - c.fromRank; c.toFile = 9 - c.toFile; c.toRank = 9 - c.toRank;
+        if (c.capFile) { c.capFile = 9 - c.capFile; c.capRank = 9 - c.capRank; }
+        if (c.rookFromFile) { c.rookFromFile = 9 - c.rookFromFile; c.rookToFile = 9 - c.rookToFile; }
+    }
+    uint64_t squares = 0;
+    for (int i = 0; i < 64; i++) if (c.squares >> i & 1) squares |= 1ULL << (63 - i);
+    c.squares = squares;
+}
+
+void MotionCore::execute(const Command& given) {
+    Command c = given;
+    if (settings_.get(Set::Turned)) turn(c);
+    // A Stop keeps the error of what it has stopped, for whoever asks later
+    { Lock l(lock_); state_.busy = true; state_.lastCmdId = c.id; if (c.type != CmdType::Stop) state_.error = nullptr; }
     lastActivityMs_ = millis();
     error_ = nullptr;
     bool ok = true;
@@ -83,6 +101,7 @@ void MotionCore::execute(const Command& c) {
         case CmdType::SetSpeed:   settings_.set(Set::Speed, c.speed); break;
         case CmdType::AutoSetup:  ok = autoSetup(c.target); break;
         case CmdType::Centre:     ok = centrePieces(c.squares, c.unseen); break;
+        case CmdType::King:       ok = kingInTrouble(c.fromFile, c.fromRank, c.mate); break;
         case CmdType::Stop:       setMagnet(0); abort_ = false; break;
         case CmdType::Jog:        ok = jog(c.x, c.y); break;
         case CmdType::DriverInfo: driverInfo(); break;
@@ -95,7 +114,8 @@ void MotionCore::execute(const Command& c) {
     refreshBoard();
     {
         Lock l(lock_);
-        state_.busy = false; state_.phase = "idle"; state_.error = error_;
+        state_.busy = false; state_.phase = "idle";
+        if (c.type != CmdType::Stop) state_.error = error_;
         state_.pos = kinematics::toBoard({pos_[0], pos_[1]}, stepsPerSquare());
     }
     JsonDocument d;
@@ -104,8 +124,18 @@ void MotionCore::execute(const Command& c) {
     char buf[160]; serializeJson(d, buf); publish(buf);
 }
 
+// Only after switching on or a wanted restart. After a crash or a voltage dip it could
+// go on for ever: homing, crash, homing. And only on the board version we have tested.
+bool MotionCore::mayHomeByItself() {
+    const esp_reset_reason_t why = esp_reset_reason();
+    const MotionState m = state();
+    return !OPENPHANTOM_SAFE_MODE && (why == ESP_RST_POWERON || why == ESP_RST_EXT || why == ESP_RST_SW)
+        && boardPins().version == TESTED_BOARD_VERSION && driversAnswered()
+        && !m.homed && !m.busy && !m.queued && !m.lastCmdId;     // not even with Stop
+}
 void MotionCore::idle() {
     settings_.flush();                 // here, because writing to flash stops both cores for a while
+    if (restFn_) restFn_();            // likewise
     if (millis() - lastScanMs_ >= SCAN_EVERY_MS) refreshBoard();
     if (!lastPowerMs_ || millis() - lastPowerMs_ >= BATTERY_EVERY_MS) readPower();
     // A magnet forgotten under a piece gets warm. The motors keep their low
@@ -294,9 +324,14 @@ bool MotionCore::home() {
     if (!homeSide(0, -1, 4, -1, 0, false)) return false;     // bottom, magnet 4 below rank 1
     setPosition(x(), STOP_BOTTOM_MM);
     setTier(quick.setup);
-    if (!shift(0, HOMING_LIFT_MM, quick.setup_mm_s, GAIN_SETUP)) return false;
+    // Right, with magnet 3 in the lane beside rank 2: that proves both stops. If a taken piece
+    // stands there, the sensor could not tell it from the magnet, so take the next free square.
+    int beside = 2;
+    const Matrix taken = scanBoard();
+    while (beside < 8 && taken.cell[beside][9]) beside++;
+    if (!shift(0, HOMING_LIFT_MM + (beside - 2) * magnets::SQUARE_MM, quick.setup_mm_s, GAIN_SETUP)) return false;
     setTier(slow.setup);
-    if (!homeSide(1, 0, 3, 9, 2, true)) return false;        // right, magnet 3 in the lane beside rank 2: proves both
+    if (!homeSide(1, 0, 3, 9, beside, true)) return false;
     setPosition(STOP_RIGHT_MM, y());
     { Lock l(lock_); state_.homed = true; }
     publish("{\"type\":\"home\",\"result\":\"ok\"}");
@@ -344,7 +379,15 @@ bool MotionCore::carry(int ff, int fr, int tf, int tr, SpeedClass s, bool game, 
     if (ok) rest();
     if (!ok || blind) return ok;
     delay(80);
-    const Matrix after = scanBoard();
+    Matrix after = scanBoard();
+    // It left its square and arrived too far off the middle to be seen: pull once at the
+    // new square before giving up. The stock firmware centres such squares too.
+    if (!after.cell[fr][ff] && !after.cell[tr][tf] && tf % 9 && tr % 9) {
+        setTier(SPEEDS[speed()].setup);
+        if (!pullTo(magnets::mm(tf), magnets::mm(tr), false)) return false;
+        delay(80);
+        after = scanBoard();
+    }
     if (after.cell[fr][ff] || !after.cell[tr][tf]) {
         // Perhaps only the piece was lost, perhaps the carriage hit something: in
         // SpreadCycle it cannot be felt. Do not trust the position any more.
@@ -431,7 +474,7 @@ bool MotionCore::playMove(const Command& c) {
 }
 
 // Pull every piece to the middle of its square, as the stock firmware does at
-// every start. Also where the game expects a piece that no sensor sees: it stands
+// every start; also taken pieces in the lane. Also where the game expects a piece that no sensor sees: it stands
 // too far off the middle, and nothing else would ever bring it back.
 bool MotionCore::centrePieces(uint64_t expected, bool onlyUnseen) {
     if (!state_.homed) return fail("not_homed");
@@ -453,6 +496,75 @@ bool MotionCore::centrePieces(uint64_t expected, bool onlyUnseen) {
         if (!wanted(f, r) && (onlyUnseen || !now.cell[r][f])) continue;
         if (!pullTo(magnets::mm(f), magnets::mm(r), now.cell[r][f])) return false;
     }
+    if (onlyUnseen) return true;
+    // Taken pieces, once round the board. No magnet reaches the four corners.
+    for (int i = 1; i <= 8; i++) if (now.cell[9][i]     && !pullAlongLane(i, 9)) return false;
+    for (int i = 8; i >= 1; i--) if (now.cell[i][9]     && !pullAlongLane(9, i)) return false;
+    for (int i = 8; i >= 1; i--) if (now.cell[0][i]     && !pullAlongLane(i, 0)) return false;
+    for (int i = 1; i <= 8; i++) if (now.cell[i][0]     && !pullAlongLane(0, i)) return false;
+    return true;
+}
+
+// At the rim there is no room to pull outwards, so only along it: 10 mm one way, and
+// back to 4 mm past the middle. Directions and lengths as in the stock firmware.
+bool MotionCore::pullAlongLane(int f, int r) {
+    const Speed& v = SPEEDS[speed()];
+    const bool side = f % 9 == 0;                             // left or right; else top or bottom
+    const float way = f == 0 || r == 0 ? -1.0f : 1.0f;
+    const float px = magnets::mm(f), py = magnets::mm(r);
+    int m = -1; float best = 0;
+    for (int k = 0; k < 4; k++) {
+        const float cx = px + magnets::MAGNET[k].dx, cy = py + magnets::MAGNET[k].dy, w = hypotf(cx - x(), cy - y());
+        if (!magnets::reaches(k, f, r) || (side ? fabsf(cy) > CARRIAGE_Y_MM - 10.5f : fabsf(cx) > CARRIAGE_X_MM - 10.5f) || (m >= 0 && w >= best)) continue;
+        m = k; best = w;
+    }
+    if (m < 0) return true;
+    if (!travel(px + magnets::MAGNET[m].dx, py + magnets::MAGNET[m].dy, v.setup_mm_s, GAIN_SETUP)) return false;
+    rest();
+    setMagnet(m + 1);
+    bool ok = shift(side ? 0 : 10 * way, side ? 10 * way : 0, v.setup_mm_s, GAIN_SETUP);
+    rest();
+    ok = ok && shift(side ? 0 : -14 * way, side ? -14 * way : 0, v.setup_mm_s, GAIN_SETUP);
+    rest();
+    setMagnet(0);
+    return ok;
+}
+
+// The nearest magnet that can pull a piece here to all sides without a stop in the way, or -1.
+int MotionCore::magnetFor(float px, float py) const {
+    int m = -1; float way = 0;
+    for (int k = 0; k < 4; k++) {
+        const float cx = px + magnets::MAGNET[k].dx, cy = py + magnets::MAGNET[k].dy, w = hypotf(cx - x(), cy - y());
+        if (fabsf(cx) > CARRIAGE_X_MM - 12.5f || fabsf(cy) > CARRIAGE_Y_MM - 12.5f || (m >= 0 && w >= way)) continue;
+        m = k; way = w;
+    }
+    return m;
+}
+
+// Check: the king trembles, 3 mm to each side. Mate: 6 mm and longer, then it leaves the board.
+// Slower than a move and within its own square, so that gears and neighbours are safe.
+bool MotionCore::kingInTrouble(int f, int r, bool mate) {
+    if (!state_.homed) return fail("not_homed");
+    if (!scanBoard().cell[r][f]) return true;                 // in a hand already
+    const float px = magnets::mm(f), py = magnets::mm(r);
+    const Speed& v = SPEEDS[speed()];
+    const int m = magnetFor(px, py);
+    if (m < 0) return true;
+    setPhase("king");
+    setTier(v.setup);
+    if (!travel(px + magnets::MAGNET[m].dx, py + magnets::MAGNET[m].dy, v.setup_mm_s, GAIN_SETUP)) return false;
+    rest();
+    setMagnet(m + 1);
+    const float w = mate ? 6 : 3;
+    bool ok = shift(-w, 0, v.setup_mm_s, GAIN_SETUP);
+    for (int i = mate ? 5 : 2; ok && i; i--) ok = shift(2 * w, 0, v.setup_mm_s, GAIN_SETUP) && shift(-2 * w, 0, v.setup_mm_s, GAIN_SETUP);
+    ok = ok && shift(w, 0, v.setup_mm_s, GAIN_SETUP);
+    rest();
+    setMagnet(0);
+    if (!ok || !pullTo(px, py, true)) return false;
+    if (!mate || clearToLane(f, r, speed(), true)) return true;
+    if (!state_.homed) return false;
+    error_ = nullptr;                                         // no way out: then it stays
     return true;
 }
 
@@ -460,12 +572,7 @@ bool MotionCore::centrePieces(uint64_t expected, bool onlyUnseen) {
 // piece come to rest.
 bool MotionCore::pullTo(float px, float py, bool seen) {
     const Speed& v = SPEEDS[speed()];
-    int m = -1; float way = 0;
-    for (int k = 0; k < 4; k++) {
-        const float cx = px + magnets::MAGNET[k].dx, cy = py + magnets::MAGNET[k].dy, w = hypotf(cx - x(), cy - y());
-        if (fabsf(cx) > CARRIAGE_X_MM - 12.5f || fabsf(cy) > CARRIAGE_Y_MM - 12.5f || (m >= 0 && w >= way)) continue;
-        m = k; way = w;
-    }
+    const int m = magnetFor(px, py);
     if (m < 0) return true;
     const float cx = px + magnets::MAGNET[m].dx, cy = py + magnets::MAGNET[m].dy;
 
@@ -481,8 +588,9 @@ bool MotionCore::pullTo(float px, float py, bool seen) {
         if (!ok) return false;
     }
 
-    // As stock: a little to the upper left, then back past the middle.
-    if (!travel(cx, cy, v.setup_mm_s, GAIN_SETUP)) return false;
+    // As stock: a little to the upper left, then back past the middle. The piece trails the
+    // magnet, so it stops short of 1.5 mm. Stock starts half a millimetre up and left.
+    if (!travel(cx - 0.5f, cy + 0.5f, v.setup_mm_s, GAIN_SETUP)) return false;
     rest();
     setMagnet(m + 1);
     bool ok = shift(-10, 10, v.setup_mm_s, GAIN_SETUP);
@@ -499,10 +607,11 @@ bool MotionCore::autoSetup(const char* target) {
     chess::Board want;
     if (strcmp(target, "startpos") && !want.setFen(target)) return fail("bad_fen");
     if (!state_.homed) return fail("not_homed");
+    const bool turned = settings_.get(Set::Turned);
     for (int moves = 0; moves < 64; moves++) {
         setPhase("snapping");
         const Matrix have = scanBoard();
-        auto wanted = [&](int f, int r) { return f >= 1 && f <= 8 && r >= 1 && r <= 8 && want.at((r - 1) * 8 + f - 1); };
+        auto wanted = [&](int f, int r) { if (turned) { f = 9 - f; r = 9 - r; } return f >= 1 && f <= 8 && r >= 1 && r <= 8 && want.at((r - 1) * 8 + f - 1); };
         // Closest pair of a surplus piece and a square that lacks one. A lane
         // piece is a source, but it is not in the way if nothing is missing.
         int best = 999, ff = 0, fr = 0, tf = 0, tr = 0, sf = -1, sr = -1;
@@ -546,9 +655,17 @@ Matrix MotionCore::scanBoard() {
     return m;
 }
 
+Matrix MotionCore::look() {
+    const Matrix here = scanBoard();
+    if (!settings_.get(Set::Turned)) return here;
+    Matrix m;
+    for (int r = 0; r < BOARD_N; r++) for (int f = 0; f < BOARD_N; f++) m.cell[r][f] = here.cell[BOARD_N - 1 - r][BOARD_N - 1 - f];
+    return m;
+}
+
 void MotionCore::refreshBoard() {
     lastScanMs_ = millis();
-    const Matrix m = scanBoard();
+    const Matrix m = look();
     { Lock l(lock_); if (m == board_) return; board_ = m; }
     JsonDocument d;
     d["type"] = "board"; d["pieces_detected"] = m.count();

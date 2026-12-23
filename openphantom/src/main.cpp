@@ -11,6 +11,7 @@
 // ============================================================================
 #include <Arduino.h>
 #include <Preferences.h>
+#include "StartSign.h"
 #include "BoardPins.h"
 #include "ConfigPortal.h"
 #include "Console.h"
@@ -18,6 +19,8 @@
 #include "Memory.h"
 #include "MotionCore.h"
 #include "RestAdapter.h"
+#include "BleAdapter.h"
+#include <esp_bt.h>
 #include "Settings.h"
 
 static Settings       settings;
@@ -26,10 +29,36 @@ static MotionCore     core(settings);
 static GameController game(core, settings);
 static RestAdapter    rest(core, game, settings, net);
 static Console        console(core, settings, net);
+static BleAdapter     ble(core, settings);
+
+// The two radios are never on together: next to WiFi and Simon there is not enough memory
+// for Bluetooth (docs/MEMORY-AND-RADIO.md). Changing between them takes a restart.
+static bool bluetooth = false;
+
+// Crashes in a row, kept in memory that survives a restart. If Bluetooth mode cannot even
+// start, the board goes back to WiFi instead of restarting for ever.
+RTC_NOINIT_ATTR static uint32_t crashes;
+static bool keepsCrashing() {
+    const esp_reset_reason_t why = esp_reset_reason();
+    const bool crashed = why == ESP_RST_PANIC || why == ESP_RST_INT_WDT || why == ESP_RST_TASK_WDT || why == ESP_RST_WDT;
+    crashes = crashed ? crashes + 1 : 0;               // after power on its content is random
+    return crashes >= BLUETOOTH_CRASHES;
+}
+
+// Two pieces on the middle squares: Bluetooth, four: WiFi (StartSign.h). Only after power on:
+// a restart that changes the radio must not be undone by pieces that still stand there.
+static Matrix signSeen;
+static StartSign signOnBoard() {
+    if (esp_reset_reason() != ESP_RST_POWERON) return StartSign::None;
+    const Matrix m = core.look();
+    for (int i = 0; i < 5; i++) { delay(20); if (!(core.look() == m)) return StartSign::None; }    // a hand is still at work
+    signSeen = m;
+    return startSign(m.cell);
+}
 
 // Counts starts that were switched off again at once (config.h, RESET_STARTS).
 static Preferences starts;
-static bool        counting = false;
+static int         counting = 0;
 static bool resetAsked() {
     starts.begin("op_starts", false);
     const int before = starts.getInt("quick", 0);
@@ -37,8 +66,8 @@ static bool resetAsked() {
     const bool reset = n >= RESET_STARTS;
     if (reset) n = 0;
     if (n != before) starts.putInt("quick", n);
-    counting = n > 0;
-    if (n > 1) Serial.printf("Quick start %d of %d; the last one resets all settings\n", n, RESET_STARTS);
+    counting = n;
+    if (n > 1) Serial.printf("Quick start %d; %d reset all settings\n", n, RESET_STARTS);
     return reset;
 }
 
@@ -58,7 +87,34 @@ void setup() {
         Serial.printf("WARNING: untested board version. This firmware has only been tested on version %d.\n", TESTED_BOARD_VERSION);
     const bool reset = resetAsked();
     settings.begin();
-    Serial.printf("TMC drivers: %s\n", core.begin() ? "both answered" : "NO ANSWER (check TMC_RX_PIN / TMC_TX_PIN)");
+    bluetooth = settings.get(Set::Radio) == 1 && !reset;
+    const bool drivers = core.begin();     // also the sensors
+    const StartSign sign = signOnBoard();
+    if (sign != StartSign::None && !reset) {
+        bluetooth = sign == StartSign::Bluetooth;
+        Serial.printf("Pieces on the middle squares: %s\n", bluetooth ? "Bluetooth" : "WiFi");
+        settings.set(Set::Radio, bluetooth); settings.flush();
+        // Pawns, on loan from their squares: they go back there after homing
+        pieces::Position now;
+        if (signPawns(signSeen.cell, now)) { if (bluetooth) ble.startsFrom(now); else game.sortFrom(now); }
+    }
+    if (keepsCrashing() && bluetooth) {
+        Serial.println("Bluetooth mode keeps crashing: back to WiFi");
+        bluetooth = false;
+        settings.set(Set::Radio, 0); settings.flush();
+    }
+    // Linking the Bluetooth library reserves its memory. Give back what this mode does not
+    // use, before anything else wants a large piece.
+    esp_bt_controller_mem_release(bluetooth ? ESP_BT_MODE_CLASSIC_BT : ESP_BT_MODE_BTDM);
+    Serial.printf("TMC drivers: %s\n", drivers ? "both answered" : "NO ANSWER (check TMC_RX_PIN / TMC_TX_PIN)");
+    if (bluetooth) {
+        ble.begin();
+        console.radioReport = [] { ble.report(); };
+        console.begin();
+        core.startTask();
+        Serial.printf("Ready, %u bytes of heap free\n", (unsigned)freeMemory());
+        return;
+    }
     game.begin();                          // before WiFi: needs one large block of memory
 
     net.begin();
@@ -76,9 +132,12 @@ void setup() {
 }
 
 void loop() {
-    if (counting && millis() > RESET_START_MS) { starts.putInt("quick", 0); counting = false; }
-    net.tick();
-    rest.tick();
+    if (crashes && millis() > CRASH_FREE_MS) crashes = 0;
+    if (counting && millis() > RESET_START_MS) {
+        starts.putInt("quick", 0);
+        counting = 0;
+    }
+    if (!bluetooth) { net.tick(); rest.tick(); }
     console.tick();
     delay(20);
 }

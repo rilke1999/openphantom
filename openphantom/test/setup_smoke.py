@@ -4,8 +4,9 @@
 
     test/setup_smoke.py http://127.0.0.1:8080     (sim/esp32sim/run-openphantom.sh)
 
-ERASES the settings at the end, network and password included. So it refuses to
-run unless the firmware reports safe mode and has neither of the two stored.
+ERASES the settings at the end, network and password included, and leaves one finished
+game. So it refuses to run unless the firmware reports safe mode and has neither of the
+two stored.
 """
 import hashlib, http.client, json, os, socket, sys, time, urllib.parse
 
@@ -76,8 +77,8 @@ check("nothing stored", (call("GET", "/api/v1/status")[1]["wifi_ssid"], call("GE
 # With one, nothing is
 PW = 'correct horse, "battery"'
 check("set", call("POST", "/api/v1/password", {"password": PW})[0], 200)
-for path in ("/", "/index.html", "/api/v1/status", "/api/v1/board", "/api/v1/ticket", "/api/v1/networks", "/nothing"): check("closed " + path, send("GET", path)[0], 401)
-for path in ("/stop", "/home", "/wifi", "/password", "/reset", "/config"): check("closed POST " + path, call("POST", "/api/v1" + path, {"confirm": True, "password": ""})[0], 401)
+for path in ("/", "/index.html", "/api/v1/status", "/api/v1/board", "/api/v1/ticket", "/api/v1/networks", "/api/v1/games", "/api/v1/games/all.pgn", "/nothing"): check("closed " + path, send("GET", path)[0], 401)
+for path in ("/stop", "/home", "/wifi", "/password", "/reset", "/config", "/time"): check("closed POST " + path, call("POST", "/api/v1" + path, {"confirm": True, "password": ""})[0], 401)
 check("closed events", websocket()[0], 401)
 check("page with login", send("GET", "/", None, answer(nonce(), "GET", "/", PW))[0], 200)
 check("status with login", call("GET", "/api/v1/status", password=PW)[1].get("password_set"), True)
@@ -119,7 +120,10 @@ check("stream closed", closed(), True)
 check("remove", call("POST", "/api/v1/password", {"password": ""}, "another one")[0], 200)
 check("open again", send("GET", S)[0], 200)
 
-# Reset
+# Reset. Finished games survive it, and every restart
+for m in (None, "f2f3", "e7e5", "g2g4", "d8h4"): call("POST", "/api/v1/game/" + ("move" if m else "new"), {"move": m} if m else {})
+time.sleep(1); games = call("GET", "/api/v1/games")[1]["games"]; pgn = send("GET", "/api/v1/games/all.pgn")[1]
+check("game kept", games[0]["result"], "0-1")
 check("not confirmed", call("POST", "/api/v1/reset", {})[1].get("error"), "not_confirmed")
 call("POST", "/api/v1/config", {"speed": 2}); call("POST", "/api/v1/password", {"password": PW})
 low = call("GET", S, password=PW)[1]["heap_low"]
@@ -130,5 +134,6 @@ for _ in range(40):
     except OSError: time.sleep(1)
 check("password gone", s.get("password_set"), False)
 check("setting back", next(x["value"] for x in call("GET", "/api/v1/config")[1]["settings"] if x["name"] == "speed"), speed["default"])
+check("games still there", (call("GET", "/api/v1/games")[1]["games"], send("GET", "/api/v1/games/all.pgn")[1]), (games, pgn))
 print(f"{checks} checks, {fails} failed; lowest free heap {low}")
 sys.exit(bool(fails))

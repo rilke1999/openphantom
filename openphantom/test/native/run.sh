@@ -7,4 +7,8 @@ out="$(mktemp -d)"; trap 'rm -rf "$out"' EXIT
 san="-O2 -g -Wall -Wextra -fsanitize=address,undefined"
 for f in lib/simon/src/*.c; do ${CC:-cc} -std=c11 $san -c "$f" -o "$out/$(basename "$f").o" & done; wait
 ${CXX:-c++} -std=gnu++17 $san -Iinclude -Ilib/simon/src test/native/test_core.cpp "$out"/*.o -o "$out/test_core"
+${CXX:-c++} -std=gnu++17 $san -Itest/native/stub -Iinclude -Isrc test/native/test_archive.cpp src/GameArchive.cpp -o "$out/test_archive"
+${CXX:-c++} -std=gnu++17 $san -Iinclude test/native/test_phantom.cpp -o "$out/test_phantom"
+"$out/test_archive"
+"$out/test_phantom"
 "$out/test_core"

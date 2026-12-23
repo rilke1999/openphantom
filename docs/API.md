@@ -1,6 +1,12 @@
 # Phantom chessboard: Bluetooth LE API
 
-Unofficial. Compiled 2026-12-23 from public code. **Nothing here has been tested on your board yet.**
+Unofficial. Compiled 2026-12-23 from public code.
+
+> **What stock 0.3.3 really does, message by message: [BLE-BEHAVIOUR.md](BLE-BEHAVIOUR.md)**, seen by
+> running it on the emulated board. Where the two pages differ, that one is right. In short: the letter
+> after the matrix is the colour of the hand's side; `06` carries a number as a byte; after an app's move
+> come `08`, `0C`, `Board Playing`; `02` waits for the app's turn and needs the ` E` at its end; in an
+> error report `0` is a piece and `1` an empty square; `MATRIX` stays silent; `0E` moves the pieces.
 
 Each claim carries its source:
 

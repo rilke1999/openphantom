@@ -14,6 +14,7 @@ class Console {
 public:
     Console(MotionCore& core, Settings& s, ConfigPortal& net) : core_(core), settings_(s), net_(net) {}
     void begin();          // before the motion task starts
+    void (*radioReport)() = nullptr;    // "net" in Bluetooth mode, where there is no WiFi
     void tick();           // from loop()
 private:
     MotionCore& core_;

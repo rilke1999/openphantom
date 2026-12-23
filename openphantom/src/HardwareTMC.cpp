@@ -28,8 +28,10 @@ bool HardwareTMC::begin() {
     release();                          // no current until the first move
     // Here and not at the first move: without this task nothing would feel a
     // collision, so if there is no memory for it, nothing may move.
+    // More urgent than the web server (10): a flood of requests kept it waiting so long that
+    // moves were given up. It only waits for the bus most of the time.
     bus_ = xSemaphoreCreateMutex();
-    if (!bus_ || xTaskCreatePinnedToCore(&HardwareTMC::watchTask, "tmcload", 3072, this, 2, nullptr, 0) != pdPASS) {
+    if (!bus_ || xTaskCreatePinnedToCore(&HardwareTMC::watchTask, "tmcload", 3072, this, 11, nullptr, 0) != pdPASS) {
         Serial.println("ERROR: no memory for watching the motor load, motors stay off");
         ok = false;
     }

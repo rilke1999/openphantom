@@ -460,8 +460,8 @@ enter:
         f->eval = (int16_t)simon_evaluate(s, f->alpha, f->beta);
         if (f->beta - f->alpha == 1 && f->beta < MATE_BOUND && f->beta > -MATE_BOUND) {
             /* So far ahead that the few plies left will not change it. */
-            v = f->eval - 90 * f->depth;
-            if (f->depth <= 3 && v >= f->beta) goto leave;
+            v = f->eval - 80 * f->depth;
+            if (f->depth <= 6 && v >= f->beta) goto leave;
             /* If even passing keeps the advantage, a move will too - except
              * in endgames, where having to move can be the whole trouble. */
             if (f->depth >= 2 && f->eval >= f->beta && f[-1].mode != MODE_NULL
@@ -499,6 +499,16 @@ next:
         goto next;
     }
     if (s->ply == 0) s->move_first = s->nodes;
+    /* Near the leaves the list of quiet moves, best first, is not followed to its
+     * end: after the ninth move at depth 1, the 18th at 2, the 33rd at 3 hardly
+     * any changes the result.  Only the losing captures are still tried. */
+    if (f->stage == STAGE_QUIETS && f->depth <= 3 && !f->in_check
+        && f->beta - f->alpha == 1 && f->best > -MATE_BOUND
+        && f->tried >= 6 + 3 * f->depth * f->depth) {
+        f->next = f->list;
+        f->stage = STAGE_LOSING;
+        goto next;
+    }
     if (!simon_make(s, f, m)) goto next;
     f->tried++;
     f[1].in_check = (uint8_t)simon_gives_check(s, f);

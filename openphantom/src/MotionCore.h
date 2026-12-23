@@ -29,7 +29,7 @@
 
 using kinematics::BoardPos;
 
-enum class CmdType : uint8_t { Home, MoveSquare, Play, GotoXY, Magnet, SetSpeed, AutoSetup, Centre, Stop,
+enum class CmdType : uint8_t { Home, MoveSquare, Play, GotoXY, Magnet, SetSpeed, AutoSetup, Centre, King, Stop,
                                Jog, DriverInfo, RawScan };   // bring-up, see Console.h
 
 struct Command {
@@ -43,6 +43,7 @@ struct Command {
     SpeedClass speed;                             // SetSpeed, moves
     char    target[92];                           // AutoSetup: "startpos" or a FEN
     uint64_t squares;                             // Centre: pieces the game expects, bit 0 = a1
+    bool    mate;                                 // King: shake it more, and take it off the board
     bool    unseen;                               // Centre: only those no sensor sees
     uint32_t id;                                  // to match results over the API
 };
@@ -61,6 +62,7 @@ struct MotionState {
 
 class MotionCore {
 public:
+    Matrix look();                                       // the board as the game sees it; from outside only before startTask()
     explicit MotionCore(Settings& s);
 
     bool begin();          // drivers, sensors, magnet. False: a driver is silent.
@@ -71,11 +73,13 @@ public:
     Matrix board();                     // last scan, in board orientation
     String lastHit() ;                    // the last stop by load in a move, as JSON
     bool driversAnswered() const { return tmc_.answered(); }
+    bool mayHomeByItself();             // after this kind of start, on this board, and nobody was faster
 
     // Event sink (WebSocket). publish() lets other modules use the same stream.
     using EventFn = std::function<void(const char* json)>;
     void onEvent(EventFn fn) { eventFn_ = fn; }
     void onConsole(EventFn fn) { consoleFn_ = fn; }
+    void onRest(std::function<void()> fn) { restFn_ = fn; }      // called again and again while nothing moves: may write to flash
     void publish(const char* json) { if (eventFn_) eventFn_(json); if (consoleFn_) consoleFn_(json); }
 
 private:
@@ -91,6 +95,9 @@ private:
     bool playMove(const Command& c);
     bool centrePieces(uint64_t expected, bool onlyUnseen);
     bool pullTo(float px, float py, bool seen);
+    bool pullAlongLane(int f, int r);
+    bool kingInTrouble(int f, int r, bool mate);
+    int  magnetFor(float px, float py) const;
     bool carry(int ff, int fr, int tf, int tr, SpeedClass s, bool game, bool blind = false);
     bool haul(float x, float y, const path::Point* p, int n, SpeedClass s, bool game);
     bool clearToLane(int f, int r, SpeedClass s, bool game);
@@ -144,8 +151,10 @@ private:
     QueueHandle_t     queue_ = nullptr;
     SemaphoreHandle_t lock_  = nullptr;
     EventFn           eventFn_, consoleFn_;
+    std::function<void()> restFn_;
 
     static void taskTrampoline(void* self);
     void taskLoop();
     void execute(const Command& c);
+    void turn(Command& c) const;
 };

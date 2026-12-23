@@ -3,8 +3,10 @@
 #include "BoardPins.h"
 #include "Memory.h"
 #include <AsyncJson.h>
+#include <WebResponseImpl.h>
 #include <WiFi.h>
 #include <page_gz.h>
+#include <sys/time.h>
 
 // Below this, no more pages and queries: running out of memory restarts the board.
 static constexpr size_t LOW_MEMORY = 28 * 1024;
@@ -63,6 +65,33 @@ private:
     const char* data_;
     String      head_;
     size_t      headSent_ = 0;
+};
+// One game, or all kept ones from the oldest on, written as they are sent.
+class PgnResponse : public AsyncAbstractResponse {
+public:
+    PgnResponse(RecordPtr first, GameArchive* more, const String& name, bool chunked) : game_(std::move(first)), text_(*game_), more_(more) {
+        _code = 200; _contentType = "application/x-chess-pgn";
+        _sendContentLength = false; _chunked = chunked;            // else the end of the connection is the end
+        addHeader("Content-Disposition", (String("attachment; filename=\"openphantom-") + name + ".pgn\"").c_str());
+        addHeader("Cache-Control", "no-store");
+    }
+    bool _sourceValid() const override { return true; }
+    size_t _fillBuffer(uint8_t* out, size_t max) override {
+        // Working out the notation takes time, and this task goes before the one that reads the motor
+        // load. A small piece and a pause each time, or a move under way stops for want of readings.
+        vTaskDelay(pdMS_TO_TICKS(PAUSE_MS));
+        for (;;) {
+            const size_t n = text_.fill(reinterpret_cast<char*>(out), min(max, PIECE));
+            if (n || !more_) return n;
+            if (!more_->next(*game_)) return 0;                    // without new memory: a file cut short would look complete
+            text_ = pgn::Writer(*game_);
+        }
+    }
+private:
+    static constexpr size_t PIECE = 512, PAUSE_MS = 5;
+    RecordPtr    game_;
+    pgn::Writer  text_;
+    GameArchive* more_;
 };
 // Too much at once: a browser tries again by itself.
 static void replyBusy(AsyncWebServerRequest* r) {
@@ -129,6 +158,7 @@ void RestAdapter::begin() {
     server_.on("/api/v1/board",  HTTP_GET, [this](AsyncWebServerRequest* r) { getBoard(r); });
     server_.on("/api/v1/config", HTTP_GET, [this](AsyncWebServerRequest* r) { getConfig(r); });
     server_.on("/api/v1/game",   HTTP_GET, [this](AsyncWebServerRequest* r) { JsonDocument d; game_.gameJson(d.to<JsonObject>()); reply(r, 200, d); });
+    server_.on("/api/v1/games",  HTTP_GET, [this](AsyncWebServerRequest* r) { getGames(r); });      // and all below it
     server_.on("/api/v1/engine", HTTP_GET, [this](AsyncWebServerRequest* r) {
         JsonDocument d; JsonObject o = d.to<JsonObject>(); game_.engineJson(o);
         o["enabled"] = settings_.get(Set::EngineOn) != 0;
@@ -154,9 +184,9 @@ void RestAdapter::begin() {
     post("/api/v1/networks", [this](AsyncWebServerRequest* r, JsonObjectConst) { net_.search(); replyOk(r); });
 
     // Motion
-    post("/api/v1/home",      [this](AsyncWebServerRequest* r, JsonObjectConst) { Command c{}; c.type = CmdType::Home; submit(r, c); });
+    post("/api/v1/home",      [this](AsyncWebServerRequest* r, JsonObjectConst) { game_.wake(); Command c{}; c.type = CmdType::Home; submit(r, c); });
     post("/api/v1/centre", [this](AsyncWebServerRequest* r, JsonObjectConst) { Command c{}; c.type = CmdType::Centre; c.squares = game_.pieces(); submit(r, c); });
-    post("/api/v1/stop",      [this](AsyncWebServerRequest* r, JsonObjectConst) { Command c{}; c.type = CmdType::Stop; submit(r, c); });
+    post("/api/v1/stop",      [this](AsyncWebServerRequest* r, JsonObjectConst) { game_.pause(); Command c{}; c.type = CmdType::Stop; submit(r, c); });
     post("/api/v1/setup",     [this](AsyncWebServerRequest* r, JsonObjectConst b) {
         Command c{}; c.type = CmdType::AutoSetup;
         const char* t = b["target"] | "startpos";
@@ -190,12 +220,19 @@ void RestAdapter::begin() {
     post("/api/v1/password", [this](AsyncWebServerRequest* r, JsonObjectConst b) { postPassword(r, b); });
     post("/api/v1/reset",    [this](AsyncWebServerRequest* r, JsonObjectConst b) { postReset(r, b); });
     post("/api/v1/config", [this](AsyncWebServerRequest* r, JsonObjectConst b) { postConfig(r, b); });
+    post("/api/v1/radio",  [this](AsyncWebServerRequest* r, JsonObjectConst b) { postRadio(r, b); });
     post("/api/v1/wifi",   [this](AsyncWebServerRequest* r, JsonObjectConst b) { postWifi(r, b); });
+
+    post("/api/v1/time",   [this](AsyncWebServerRequest* r, JsonObjectConst b) { postTime(r, b); });
 
     // Game and engine
     post("/api/v1/game/new", [this](AsyncWebServerRequest* r, JsonObjectConst b) {
-        const char* e = game_.newGame(b["fen"].as<const char*>());
+        const char* e = game_.newGame(b["fen"].as<const char*>(), b["clock"].as<const char*>());
         if (e) replyError(r, 400, e); else replyOk(r);
+    });
+    post("/api/v1/game/change_sides", [this](AsyncWebServerRequest* r, JsonObjectConst) {
+        const char* e = game_.changeSides();
+        if (e) replyError(r, 409, e); else replyOk(r);
     });
     post("/api/v1/game/move", [this](AsyncWebServerRequest* r, JsonObjectConst b) {
         const char* e = game_.play(b["move"] | "", b["physical"] | true);
@@ -204,15 +241,21 @@ void RestAdapter::begin() {
     post("/api/v1/engine", [this](AsyncWebServerRequest* r, JsonObjectConst b) { postEngine(r, b); });
 
     auto page = [this](AsyncWebServerRequest* r) {
-        if (pages_ >= MAX_PAGES) { replyBusy(r); return; }
-        pages_++;
-        r->onDisconnect([this]() { pages_--; });
+        if (tooMany(r, MAX_PAGES)) return;
         r->send(new PageResponse(PAGE_GZ, sizeof PAGE_GZ));
     };
     server_.on("/", HTTP_GET, page);
     server_.on("/index.html", HTTP_GET, page);
     server_.onNotFound([](AsyncWebServerRequest* r) { replyError(r, 404, "not_found"); });
     server_.begin();
+}
+
+// Counts what is long to send; true if this one has been turned away.
+bool RestAdapter::tooMany(AsyncWebServerRequest* r, int most) {
+    if (pages_ >= most) { replyBusy(r); return true; }
+    pages_++;
+    r->onDisconnect([this]() { pages_--; });
+    return false;
 }
 
 void RestAdapter::tick() {
@@ -274,6 +317,60 @@ void RestAdapter::getConfig(AsyncWebServerRequest* r) {
     reply(r, 200, d);
 }
 
+// /games?before=ID, /games/ID.pgn, /games/current.pgn, /games/all.pgn
+void RestAdapter::getGames(AsyncWebServerRequest* r) {
+    static constexpr int PER_REPLY = 20;
+    GameArchive& kept = game_.archive();
+    const String what = r->url().substring(strlen("/api/v1/games"));
+    if (!what.length()) {
+        uint32_t id = GameArchive::NEWEST;
+        if (r->hasParam("before")) {
+            char* end; const String& s = r->getParam("before")->value();
+            id = strtoul(s.c_str(), &end, 10);
+            if (!isdigit((unsigned char)s[0]) || *end) { replyError(r, 400, "bad_id"); return; }
+        }
+        JsonDocument d; JsonArray a = d["games"].to<JsonArray>();
+        for (int n = 0; n < PER_REPLY; n++) {
+            const RecordPtr g = kept.before(id);
+            if (!g) break;
+            id = g->id;
+            JsonObject o = a.add<JsonObject>(); char t[28];
+            o["id"] = id;
+            pgn::dateText(g->date, t);          o["date"] = t;
+            pgn::playerText(*g, true, t);       o["white"] = t;
+            pgn::playerText(*g, false, t);      o["black"] = t;
+            o["result"] = pgn::scoreText(g->score); o["moves"] = g->count;
+        }
+        reply(r, 200, d);
+        return;
+    }
+    RecordPtr g; String name = what.substring(1, what.length() - 4);        // between "/" and ".pgn"
+    if (what.endsWith(".pgn")) {
+        if (name == "current") g = game_.record();
+        else if (name == "all") g = kept.after(0);
+        else if (isdigit((unsigned char)name[0])) {
+            char* end; const uint32_t id = strtoul(name.c_str(), &end, 10);
+            if (!*end && id && id < GameArchive::NEWEST) g = kept.before(id + 1);
+            if (g && g->id != id) g.reset();
+        }
+    }
+    if (!g) { replyError(r, 404, "not_found"); return; }
+    if (tooMany(r, MAX_PAGES - 1)) return;                 // slow downloads must not lock out the page and its stop button
+    auto* out = new PgnResponse(std::move(g), name == "all" ? &kept : nullptr, name, r->version());
+    r->send(out);
+}
+
+// The board asks no server for the time; the page tells it. The system clock then runs
+// in local time, which is all that the date of a game needs.
+void RestAdapter::postTime(AsyncWebServerRequest* r, JsonObjectConst b) {
+    const JsonVariantConst off = b["offset_minutes"];
+    const uint32_t t = b["unix"] | 0u; const int minutes = off | 0;
+    if (t < pgn::CLOCK_SET + 86400 || t > INT32_MAX - 86400 || (!off.isNull() && !off.is<int>()) || abs(minutes) > 14 * 60) { replyError(r, 400, "bad_time"); return; }
+    const timeval now = { (time_t)(t + minutes * 60), 0 };
+    settimeofday(&now, nullptr);
+    replyOk(r);
+}
+
 // All or nothing: check every value before storing the first.
 void RestAdapter::postConfig(AsyncWebServerRequest* r, JsonObjectConst b) {
     for (JsonPairConst p : b) {
@@ -283,9 +380,23 @@ void RestAdapter::postConfig(AsyncWebServerRequest* r, JsonObjectConst b) {
         const int32_t v = p.value().as<int32_t>();
         if (v < Settings::def(i).min || v > Settings::def(i).max) { replyError(r, 400, "out_of_range", p.key().c_str()); return; }
     }
+    // The radio is chosen at start, so another one means a restart
+    const bool other = b["radio"].is<int32_t>() && b["radio"].as<int32_t>() != settings_.get(Set::Radio);
+    if (other && core_.state().busy) { replyError(r, 409, "busy"); return; }
     for (JsonPairConst p : b) settings_.set((Set)Settings::find(p.key().c_str()), p.value().as<int32_t>());
+    if (other) { restartSoon(r); return; }
     game_.wake();
     replyOk(r);
+}
+
+// {"mode": "bluetooth"}. "wifi" is accepted too: it is what the board has now.
+void RestAdapter::postRadio(AsyncWebServerRequest* r, JsonObjectConst b) {
+    const char* mode = b["mode"] | "";
+    if (!strcmp(mode, "wifi")) { replyOk(r); return; }
+    if (strcmp(mode, "bluetooth")) { replyError(r, 400, "bad_mode", "bluetooth or wifi"); return; }
+    if (core_.state().busy) { replyError(r, 409, "busy"); return; }
+    settings_.set(Set::Radio, 1);
+    restartSoon(r);
 }
 
 void RestAdapter::postEngine(AsyncWebServerRequest* r, JsonObjectConst b) {

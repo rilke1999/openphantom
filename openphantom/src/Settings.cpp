@@ -9,13 +9,18 @@ static const SettingDef DEFS[] = {
     { "hold_current",  "Current between moves (mA)",            "motion", 50,  600,   TMC_REST_mA },
     { "stall_jump",    "Load change that means a collision",    "motion", 20,  500,   STALL_JUMP },
     { "home_start",    "Home by itself after switching on",   "motion", 0,   1,     1 },
-    { "centre_home",   "Centre after homing (0 no, 1 unseen pieces, 2 all)", "motion", 0, 2, 1 },
+    { "centre_home",   "Centre after homing (0 no, 1 unseen pieces, 2 all)", "motion", 0, 2, 2 },
     { "invert_a",      "Reverse motor A",                     "wiring", 0,   1,     0 },
     { "invert_b",      "Reverse motor B",                     "wiring", 0,   1,     0 },
     { "flip_ranks",    "Sensor row 1 is rank 8",              "wiring", 0,   1,     0 },
+    { "turned",        "White sits at the far end (0 no, 1 yes)",      "board",  0, 1, 0 },
+    { "sound",         "Sound (0 off, 1 quiet, 3 loud)",       "board",  0,   3,     2 },
+    { "king_show",     "The king shakes in check and leaves when mated",   "board",  0, 1, 1 },
     { "engine_on",     "Engine plays",                        "engine", 0,   1,     0 },
     { "engine_side",   "Engine colour (0 white, 1 black)",    "engine", 0,   1,     1 },
-    { "engine_ms",     "Engine time per move (ms)",           "engine", 50,  600000, 3000 },
+    { "engine_ms",     "Engine time per move (ms)",           "engine", 50,  600000, 5000 },
+    { "radio",         "Radio (0 WiFi, 1 Bluetooth for the original app)", "radio", 0, 1, 0 },
+    { "radio_log",     "Copy Bluetooth messages to the USB console",       "radio", 0, 1, 0 },
 };
 static constexpr uint32_t EXTRAS = 1u << 31;
 static_assert((int)Set::Count < 31, "one bit each in changed_");

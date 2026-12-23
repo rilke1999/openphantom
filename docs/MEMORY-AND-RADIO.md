@@ -222,7 +222,7 @@ The Bluetooth build contains only a small test service, not the full protocol of
 
 A variant of 1 is two separate programs, WiFi in slot 1 and Bluetooth in slot 2. It solves the flash problem without a new layout, but gives up OTA and the original firmware in slot 2, and there are two builds to maintain. Second choice.
 
-**How a user changes mode.** On the page: a button "Use with the phone app". From Bluetooth mode the original app has no such button, so a physical way is needed. The firmware already counts quick power cycles for the reset (`main.cpp`, `resetAsked()`). Five of them erase the settings (`RESET_STARTS`). If the board has counted exactly three when the 6-second window ends, it could toggle the mode. Show the mode with a sound or a movement of the magnet. If no phone connects in Bluetooth mode for a long time, do *not* switch by itself; that would be confusing.
+**How a user changes mode.** On the page, by a command, or with pawns on the middle squares when switching on ([BLUETOOTH.md](BLUETOOTH.md)). If no phone connects in Bluetooth mode for a long time, do *not* switch by itself; that would be confusing.
 
 ## 8. What comparable projects do (question 7)
 

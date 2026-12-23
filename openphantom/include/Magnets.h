@@ -39,5 +39,11 @@ inline bool reachable(float x, float y) {
     for (int m = 0; m < 4; m++) if (reaches(m, x, y)) return true;
     return false;
 }
+// One magnet reaches both ends, and so all of the straight way between them. Around the
+// corners of the lane there are places that can be reached, but not from one another.
+inline bool carries(float x, float y, float tx, float ty) {
+    for (int m = 0; m < 4; m++) if (reaches(m, x, y) && reaches(m, tx, ty)) return true;
+    return false;
+}
 
 } // namespace magnets

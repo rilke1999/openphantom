@@ -6,324 +6,524 @@
 <title>OpenPhantom</title>
 <link rel="icon" href="data:,">
 <style>
-  :root{color-scheme:dark;--bg:#10131a;--panel:#191e29;--line:#2a3140;--txt:#e6e9ef;--mut:#9aa3b5;--acc:#6d98ff;--ok:#39c07a;--bad:#ff8a8a;--warn:#e9b44c;--l:#b9c2d0;--d:#6c7890}
-  *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.5 system-ui,sans-serif}
-  header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 18px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:1}
-  h1{font-size:18px;margin:0}h1 span{color:var(--acc)}
-  h2{font-size:15px;margin:0 0 10px}h3{font-size:13px;margin:16px 0 4px;color:var(--mut)}
-  #dot{width:10px;height:10px;border-radius:50%;background:var(--bad)}#dot.on{background:var(--ok)}
-  main{margin:0 auto;padding:16px}
-  #play{display:grid;gap:16px;max-width:640px;margin:0 auto}
-  #settings{max-width:1000px;margin:0 auto;display:grid;gap:16px;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
-  #settings>.bar{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center}.bar h2{font-size:18px;margin:0}
-  .col{display:grid;gap:16px}
-  #mode{width:112px}#gear{display:grid;place-items:center;padding:7px}#gear[aria-expanded=true]{border-color:var(--acc);color:var(--acc)}
-  #wait{color:var(--warn);font-size:14px}
-  #homing{display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid var(--warn);border-radius:8px;padding:8px 12px;margin-top:12px;font-size:14px}
-  section,details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
-  summary{cursor:pointer;font-weight:600}details[open] summary{margin-bottom:10px}
-  #safe,#untested,#login{display:none;background:#33290f;color:var(--warn);padding:10px 18px;font-size:14px}
-  [hidden]{display:none!important}
-  label{display:grid;grid-template-columns:1fr 130px;gap:10px;align-items:center;margin:8px 0;font-size:14px}
-  input,select{width:100%;padding:8px;background:#0e1118;border:1px solid var(--line);border-radius:6px;color:var(--txt);font:inherit}
-  input[type=checkbox]{width:20px;height:20px;justify-self:start}
-  button{cursor:pointer;border:1px solid var(--line);background:#252d3d;color:var(--txt);padding:8px 13px;border-radius:6px;font:inherit}
-  button:hover{border-color:var(--acc)}button.main{background:var(--acc);border-color:var(--acc);color:#0b1020}
-  button.stop{background:#a32f2f;border-color:#a32f2f;color:#fff;margin-left:auto}
-  button:disabled{opacity:.45;cursor:not-allowed}
-  :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-  .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
-  .mut{color:var(--mut);font-size:13px}p{margin:8px 0}
-  dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0;font-size:14px}dt{color:var(--mut)}dd{margin:0;text-align:right}
-  #board{display:grid;grid-template:repeat(8,minmax(0,1fr))/repeat(8,minmax(0,1fr));aspect-ratio:1;border-radius:6px;overflow:hidden}
-  #board button{all:unset;box-sizing:border-box;cursor:pointer;display:grid;place-items:center;position:relative;color:#11141b;font-size:min(8.5vw,54px);line-height:1}
-  #board button:focus-visible{outline:3px solid var(--acc);outline-offset:-3px}
-  #board .l{background:var(--l)}#board .d{background:var(--d)}#board .w{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000}
-  #board .sel{box-shadow:inset 0 0 0 4px var(--acc)}#board .last{box-shadow:inset 0 0 0 3px var(--warn)}
-  #board i{position:absolute;right:5%;top:5%;width:16%;height:16%;border-radius:50%;background:var(--ok);border:1px solid #0b1020}
-  #board i.miss{background:var(--bad)}
-  #log{white-space:pre-wrap;font:12px/1.5 ui-monospace,monospace;color:var(--mut);max-height:180px;overflow:auto;margin:0}
-  #wifi.first{grid-column:1/-1;border-color:var(--acc)}
-  #saved{border:1px solid var(--ok);border-radius:8px;padding:12px 14px;margin-top:10px}#saved a{color:var(--acc)}
-  #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);max-width:92vw;background:#22402f;border:1px solid var(--ok);border-radius:8px;padding:10px 16px;z-index:2}
-  #toast.bad{background:#472626;border-color:var(--bad)}
-  #turn{font-weight:600;margin:10px 0 0}
-  @media(max-width:760px){#settings{grid-template-columns:minmax(0,1fr)}header{gap:7px;padding:10px 12px}#fw{display:none}h1{font-size:16px}#mode{width:86px}header button,#mode{padding:7px 9px}}
+:root{color-scheme:light dark;--bg:#f2f4f8;--panel:#fff;--edge:#7e8899;--txt:#161b26;--mut:#545e72;--acc:#2456d6}
+@media(prefers-color-scheme:dark){:root{--bg:#10131a;--panel:#191e29;--edge:#6b7690;--txt:#e6e9ef;--mut:#a3acbd;--acc:#7da3ff}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.45 system-ui,sans-serif}
+h1{font-size:18px;margin:0;overflow:hidden}h1 span,a{color:var(--acc)}h2{font-size:17px;margin:0 0 8px}h3{font-size:15px;margin:16px 0 4px}p{margin:8px 0}
+.mut,dt{color:var(--mut);font-size:15px}
+header{display:flex;align-items:center;gap:8px;padding:8px 16px;position:sticky;top:0;background:var(--panel);z-index:2}
+#dot{flex:none;width:12px;height:12px;border-radius:50%;border:2px solid #d9453f}#dot.on{background:#2a9d5f;border-color:#2a9d5f}
+button,input,select,summary{min-height:44px;font:inherit;color:inherit}
+button,input,select{border:1px solid var(--edge);border-radius:8px;padding:8px 12px;background:var(--bg)}
+button,summary{cursor:pointer}
+.main{background:var(--acc);color:var(--bg);font-weight:600}.stop,#toast.bad{background:#b02a2a;color:#fff}header .stop{margin-left:auto;font-weight:600}
+:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}h2:focus{outline:0}
+input,select{width:100%;padding:8px;background:var(--panel)}
+input[type=checkbox]{width:22px;height:22px;min-height:0;margin:0}
+#mode{width:112px}#gear{display:grid;place-items:center;padding:0;flex:0 0 44px}#gear[aria-expanded=true]{color:var(--acc)}
+section,details{background:var(--panel);border-radius:10px;padding:12px 16px}
+details{padding:0 16px}section details{padding:0}details[open]{padding-bottom:12px}summary{font-weight:600;padding:10px 0}
+label{display:grid;grid-template-columns:1fr 140px;gap:10px;align-items:center;min-height:44px;margin:6px 0}
+.btns{display:flex;flex-wrap:wrap;gap:8px}form .btns{margin-top:12px}
+.note{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;border-left:5px solid #d08a1d;background:var(--panel);padding:10px 12px}
+.bad{border-color:#d9453f}.note span{flex:1 1 200px}
+main>div{display:grid;gap:12px;max-width:1040px;margin:0 auto;padding:12px 16px;align-items:start}
+#play{grid-template:auto 1fr/minmax(0,min(620px,100vh - 170px)) minmax(300px,1fr)}
+#left{grid-row:1/3}#side,#notes,.col{display:grid;gap:12px}#notes:empty{display:none}
+#turn{min-height:58px}#head{font-size:22px;font-weight:700;line-height:1.25}
+.who{display:flex;align-items:center;gap:8px;height:34px;overflow:hidden;white-space:nowrap}
+.clock{font-variant-numeric:tabular-nums;font-weight:600;padding:2px 8px;border-radius:6px;background:var(--edge)}.clock.low{background:#b3261e;color:#fff}
+.who i{flex:none;width:14px;height:14px;border-radius:50%;border:2px solid var(--edge);background:#fff}.bl i{background:#11141b}
+.now b{color:var(--acc)}
+#wrap{position:relative}.off #board{opacity:.45}
+#board{display:grid;grid-template:repeat(8,1fr)/repeat(8,1fr);aspect-ratio:1;container-type:inline-size}
+#board button{all:unset;cursor:pointer;display:grid;place-items:center;position:relative;color:#11141b;background:var(--c);min-width:0}
+#board b{font:9.6cqw/1 sans-serif}
+.l{--c:#c3cbd8}.d{--c:#7a879f}.l.last{--c:#e3cd7c}.d.last{--c:#b89a45}
+#board .w{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000}
+#board .sel{box-shadow:inset 0 0 0 4px #1746c4}#board button:focus-visible{outline:3px solid #1746c4;outline-offset:-3px}
+#board button::before,#board button::after{content:attr(data-r);position:absolute;left:3px;top:3px;font:600 11px/1 system-ui;color:#11141b;text-shadow:none}#board button::after{content:attr(data-f);left:auto;top:auto;right:3px;bottom:3px}
+#board i{position:absolute;right:3px;top:3px;padding:3px 6px;border-radius:9px;font:700 13px/1 system-ui;background:#b02a2a;color:#fff;text-shadow:none}
+#promo{position:absolute;inset:auto 3% 45%}
+#moves{margin:0;max-height:190px;overflow:auto}
+#games a{display:block;padding:11px 0}
+#log{white-space:pre-wrap;font-size:12px;height:180px;overflow:auto;margin:0}
+#settings{grid-template-columns:repeat(2,minmax(0,1fr))}
+.bar,.first{grid-column:1/-1}.first{outline:2px solid var(--acc)}.bar{display:flex;justify-content:space-between;align-items:center}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0 0 12px}dd{margin:0;text-align:right}
+#toast{position:fixed;inset:auto 16px 16px;margin:auto;max-width:560px;text-align:center;background:var(--txt);color:var(--bg);border-radius:8px;padding:12px 16px;z-index:3}#toast:empty{opacity:0;pointer-events:none}
+@media(max-width:800px){#play,#settings{grid-template:none/minmax(0,1fr)}#play{max-width:620px}#left{grid-row:auto}}
+@media(max-width:640px){header{padding:6px 10px}h1{font-size:15px}#mode{width:88px}main>div{gap:8px;padding:8px 10px}#wrap{margin:0 -10px}}
+@media(max-width:360px){h1{display:none}}
 </style>
 </head>
 <body>
 <header>
-  <div id="dot"></div><h1>Open<span>Phantom</span></h1><span id="fw" class="mut">connecting</span>
-  <button class="stop" onclick="post('/stop')">Stop</button>
-  <select id="mode" aria-label="Who moves the pieces" onchange="setMode(this.value)">
-    <option value="bluetooth" disabled>Bluetooth (not built yet)</option><option value="wifi">WiFi</option><option value="simon">Simon</option>
-  </select>
-  <button id="gear" aria-label="Settings" title="Settings" aria-controls="settings" aria-expanded="false" onclick="location.hash=location.hash==='#settings'?'':'settings'">
-    <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="11" cy="11" r="8" stroke-width="3.4" stroke-dasharray="3.14 3.14"/><circle cx="11" cy="11" r="5" stroke-width="3"/></svg>
-  </button>
+ <div id="dot"></div><h1>Open<span>Phantom</span></h1>
+ <button class="stop" onclick="stop()">Stop</button>
+ <select id="mode" aria-label="Who moves the pieces" onchange="setMode(this.value)">
+  <option value="bluetooth">Bluetooth (original app)</option><option value="wifi">WiFi</option><option value="simon">Simon</option>
+ </select>
+ <button id="gear" aria-label="Settings" aria-expanded="false" onclick="location.hash=location.hash==='#settings'?'':'settings'">
+  <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="11" cy="11" r="8" stroke-width="3.4" stroke-dasharray="3.14 3.14"/><circle cx="11" cy="11" r="5" stroke-width="3"/></svg>
+ </button>
 </header>
-<div id="login">This board has a password. The user name is <b>phantom</b>. <button onclick="location.reload()">Log in</button></div>
-<div id="untested"></div>
-<div id="safe">Safe mode: motors and magnet are locked in this firmware build. Sensors, game and settings work; make the engine's moves by hand.</div>
-<div id="toast" role="status" hidden></div>
+<div id="login" class="note bad" role="alert" hidden><span>This board has a password. The user name is <b>phantom</b>.</span><button onclick="location.reload()">Log in</button></div>
 <main>
-  <div id="play">
-    <section>
-      <div id="board" aria-label="Chess board"></div>
-      <p id="turn" aria-live="polite"></p>
-      <p id="opening" class="mut" hidden></p>
-      <p id="wait" role="status" hidden></p>
-      <div id="homing" hidden><span>The board has to find its zero point before it can move pieces or Simon can play.</span><button class="mot main" onclick="post('/home')">Home</button></div>
-      <p class="mut">Click a piece, then its target. Green dot: the sensor sees a piece. Red dot: the sensor and the game disagree.</p>
-      <div class="btns">
-        <button class="main" onclick="post('/game/new')">New game</button>
-        <button class="mot" onclick="post('/setup',{target:'startpos'})">Fill start squares</button>
-        <button onclick="$('fen').hidden=!$('fen').hidden">Set position</button>
-      </div>
-      <form id="fen" hidden onsubmit="event.preventDefault();post('/game/new',{fen:this.f.value.trim()})">
-        <label style="grid-template-columns:1fr auto"><input name="f" aria-label="FEN" placeholder="FEN"><button>Set</button></label>
-      </form>
-    </section>
-    <section><h2>Events</h2><pre id="log"></pre></section>
+ <div id="play">
+  <div id="turn" role="status"><div id="head"></div><div id="sub" class="mut"></div></div>
+  <div id="left">
+   <div class="who" id="top"></div>
+   <div id="wrap" class="off">
+    <div id="board" role="group" aria-label="Chess board, arrow keys and Enter"></div>
+    <div id="promo" class="note" role="group" aria-label="Promotion" hidden></div>
+   </div>
+   <div class="who" id="bottom"></div>
   </div>
-  <div id="settings" hidden>
-    <div class="bar"><h2>Settings</h2><button onclick="location.hash=''">Back to the board</button></div>
-    <div class="col">
-    <section>
-      <h2>Simon</h2>
-      <p class="mut" id="ename"></p>
-      <form id="engine" onsubmit="saveEngine(event)"></form>
-    </section>
-    <section>
-      <h2>Board</h2>
-      <dl id="status"></dl>
-      <div class="btns">
-        <button class="mot main" onclick="post('/home')">Home</button>
-        <button class="mot" onclick="post('/centre')">Centre the pieces</button>
-      </div>
-    </section>
-    </div>
-    <div class="col">
-    <details><summary>Motion settings</summary><form id="config" onsubmit="saveConfig(event)"></form></details>
-    <details id="wifi" ontoggle="if(this.open)loadNets()"><summary>WiFi</summary>
-      <p class="mut" id="wifinote"></p>
-      <form id="wifiform" onsubmit="saveWifi(event)">
-        <label>Network<select id="nets" onchange="pickNet()"></select></label>
-        <label id="other" hidden>Name of the network<input name="ssid" maxlength="32" autocapitalize="off" autocorrect="off"></label>
-        <label>WiFi password<input name="pass" type="password" maxlength="63" autocomplete="off"></label>
-        <label>Name on the network<input name="hostname" id="hn" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9\-]*"></label>
-        <label id="ownrow">New password for this page (optional)<input name="own" type="password" minlength="8" maxlength="63" autocomplete="new-password"></label>
-        <div class="btns"><button class="main">Save and restart</button><button type="button" id="again" onclick="loadNets(true)">Search again</button></div>
-      </form>
-      <div id="saved" role="status" hidden></div>
-    </details>
-    <details><summary>Password for this page</summary>
-      <p class="mut" id="pwnote"></p>
-      <form onsubmit="savePassword(event)">
-        <label>New password<input name="own" type="password" minlength="8" maxlength="63" required autocomplete="new-password"></label>
-        <label>Repeat it<input name="again" type="password" maxlength="63" required autocomplete="new-password"></label>
-        <div class="btns"><button class="main">Save password</button><button type="button" id="pwoff" onclick="removePassword()">Remove password</button></div>
-      </form>
-    </details>
-    <details><summary>Reset</summary>
-      <p class="mut">Erases all settings, the WiFi network and the password, and restarts. The board then opens the network "OpenPhantom-setup"; this page is at http://192.168.4.1 there.</p>
-      <p class="mut">Without this page: unplug the cable, switch the board on, wait two seconds, switch it off, wait two seconds. Do this four times, then switch it on and leave it on.</p>
-      <div class="btns"><button class="stop" style="margin:0" onclick="resetAll()">Reset all settings</button></div>
-    </details>
-    </div>
+  <div id="side">
+   <div id="notes" role="status"></div>
+   <div class="btns">
+    <button id="newbtn" class="main" aria-expanded="false" onclick="openNew()">New game</button>
+    <button id="swap" aria-expanded="false" onclick="openSides()" hidden>Change sides</button>
+    <button onclick="turned=!turned;draw()">Flip view</button>
+   </div>
+   <section id="sides" hidden>
+    <h2 tabindex="-1">Change sides</h2>
+    <p id="sidestext"></p>
+    <div class="btns"><button class="main" id="carry" onclick="changeSides()">Carry the pieces</button><button id="colours" onclick="swapSides()">Swap colours only</button><button onclick="openSides(false)">Cancel</button></div>
+   </section>
+   <form id="new" hidden onsubmit="newGame(this.elements);return false"><section>
+    <h2 tabindex="-1">New game</h2>
+    <label>You play<select name="you" onchange="$('lvl').hidden=this.value==='both'"><option value="white">White</option><option value="black">Black</option><option value="both">Both sides</option></select></label>
+   <label id="lvl">Simon's strength<select name="level"></select></label>
+    <label>Clock<select name="clock"></select></label>
+    <label>Position (FEN), if not the usual one<input name="fen" autocorrect="off"></label>
+    <div class="btns"><button class="main" id="start"></button><button type="button" onclick="openNew(false)">Cancel</button></div>
+   </section></form>
+   <section hidden><h2>Moves</h2><ol id="moves" tabindex="0" aria-label="Moves"></ol></section>
+   <details id="games" hidden><summary>Games (download as PGN)</summary><div></div></details>
+   <details><summary>Events</summary><pre id="log" tabindex="0" aria-label="Events"></pre></details>
   </div>
+ </div>
+ <div id="settings" hidden>
+  <div class="bar"><h2 tabindex="-1">Settings</h2><button onclick="location.hash=''">Back</button></div>
+  <div class="col">
+  <section>
+   <h2 id="ename">Simon</h2>
+   <form id="engine" onsubmit="saveEngine(this.elements);return false"></form>
+  </section>
+  <section>
+   <h2>Board</h2>
+   <dl id="status"></dl>
+   <div class="btns">
+    <button class="mot" onclick="post('/home')">Home</button>
+    <button class="mot" onclick="post('/centre')">Centre pieces</button>
+    <button class="mot" onclick="post('/setup',{target:'startpos'})">Fill start squares</button>
+   </div>
+     <form id="config" onsubmit="saveConfig(this.elements);return false"></form>
+  </section>
+  </div>
+  <div class="col">
+  <details id="wifi" ontoggle="if(this.open)loadNets()"><summary>WiFi</summary>
+   <p class="mut" id="wifinote"></p>
+   <form id="wifiform" onsubmit="saveWifi(this.elements);return false">
+    <label>Network<select id="nets" onchange="pickNet()"></select></label>
+    <label id="other" hidden>Name of the network<input name="ssid" maxlength="32" autocapitalize="off" autocorrect="off"></label>
+    <label>WiFi password<input name="pass" type="password" maxlength="63" autocomplete="off"></label>
+    <label>Show the password<input type="checkbox" onchange="this.form.pass.type=this.checked?'text':'password'"></label>
+    <label>Name of the board in the network<input name="hostname" id="hn" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9\-]*" autocapitalize="off" autocorrect="off"></label>
+    <div class="btns"><button class="main">Save and restart</button><button type="button" id="again" onclick="loadNets(true)">Search again</button></div>
+   </form>
+   <div id="saved" hidden>
+     <b>Saved. The board restarts in a few seconds.</b><p id="steps"></p>
+     <p id="join" role="status">Waiting for the board&hellip;</p>
+     <p class="mut">If it cannot join, it opens the network "OpenPhantom-setup" again after about 40 seconds. This page then tells you why.</p>
+    </div>
+  </details>
+  <details><summary>Password for this page</summary>
+   <p class="mut" id="pwnote"></p>
+   <form id="pwform" onsubmit="savePassword(this.elements);return false">
+    <label>New password<input name="own" type="password" minlength="8" maxlength="63" required autocomplete="new-password"></label>
+    <label>Repeat it<input name="again" type="password" maxlength="63" required autocomplete="new-password"></label>
+    <div class="btns"><button class="main">Save password</button><button type="button" id="pwoff" onclick="removePassword()">Remove password</button></div>
+   </form>
+  </details>
+  <details><summary>Motor and sensor settings</summary>
+   <p class="mut">Wrong values can do damage.</p>
+   <form id="expert" onsubmit="saveConfig(this.elements);return false"></form>
+  </details>
+  <details><summary>Reset</summary>
+   <p class="mut">Erases all settings, the WiFi network and the password. The board restarts; join its network "OpenPhantom-setup" and open http://192.168.4.1. Without this page: unplug the cable, switch the board on and off four times, two seconds each, then switch it on and leave it on.</p>
+   <div class="btns"><button class="stop" onclick="resetAll()">Reset</button></div>
+  </details>
+  </div>
+ </div>
 </main>
+<div id="toast" role="alert"></div>
 <script>
-// Served by the board itself. For development: open the file with ?host=<address>.
+// Served by the board. For development: open the file with ?host=<address>
 const BASE='http://'+(new URLSearchParams(location.search).get('host')||location.host)+'/api/v1';
-const $=id=>document.getElementById(id);
+const $=id=>document.getElementById(id),sleep=ms=>new Promise(f=>setTimeout(f,ms));
 const el=(t,p={},...c)=>{const e=Object.assign(document.createElement(t),p);e.append(...c);return e;};
-let game={},matrix=null,sel=null,safe=false,eng=null;
-let toastTimer;
-const toast=(m,bad)=>{const t=$('toast');t.textContent=m;t.className=bad?'bad':'';t.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.hidden=true,bad?7000:4000);};
-const done=m=>{log(m);toast(m);};
+const text=(id,t)=>{if($(id).textContent!==t)$(id).textContent=t;};
+const btn=(t,f,c='')=>el('button',{type:'button',className:c,onclick:f},t);
+let st={},game={},matrix=null,eng=null,sel=null,turned=false,toastTimer;
 const log=m=>{const l=$('log');l.textContent=(new Date().toLocaleTimeString()+'  '+m+'\n'+l.textContent).slice(0,8000);};
-
-const ERR={safe_mode:'motion is locked in safe mode',not_homed:'home the board first',driver_silent:'a motor driver does not answer',
-  no_end_stop:'the end stop was not found; see the motion settings',magnet_not_seen:'something is in the way of the carriage, or a sensor is covered; clear the way and home again',no_load_reading:'the motor drivers stopped reporting their load; home the board again',no_piece:'the sensor sees no piece there',occupied:'the target square is occupied',
-  no_path:'no way through between the pieces',not_verified:'the piece did not arrive',blocked:'the carriage hit something; clear the way and home the board again',driver_fault:'a motor driver reports a short circuit or overheating; switch the board off',stopped:'stopped; home the board again',illegal_move:'not a legal move',
-  login_required:'log in first',bad_page_password:'the password needs 8 to 63 plain characters',bad_password:'a WiFi password has 8 to 63 characters',busy:'wait until the board has finished moving',
-  network_not_found:'network not found',wifi_password_refused:'the WiFi password was probably wrong',not_joined:'could not join',
-  engine_turn:"it is the engine's turn",game_over:'the game is over',bad_fen:'not a usable FEN',out_of_range:'value out of range',pieces_missing:'not enough pieces on the board'};
-const say=j=>(ERR[j.error]||j.error)+(j.detail?' ('+j.detail+')':'');
-
-async function get(p,n=3){const r=await fetch(BASE+p,{signal:AbortSignal.timeout(5000)});if(r.status===503&&n){await new Promise(f=>setTimeout(f,500));return get(p,n-1);}if(!r.ok)throw Error(r.status);return r.json();}
-async function post(p,b){
-  try{
-    const r=await fetch(BASE+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})});
-    const j=await r.json();
-    if(j.error){log(say(j));toast(say(j),true);}
-    refresh();return !j.error;
-  }catch(e){log('No reply from the board');toast('No reply from the board',true);return false;}
+const toast=(m,bad)=>{const t=$('toast');log(m);t.className=bad?'bad':'';t.textContent=m;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.textContent='',bad?8000:2500);};
+// What to do about an error; the others are readable as they are
+const ERR={board_differs:'The pieces do not stand as shown here. Put them right first',occupied:'Another piece stands there',not_homed:'Home the board first',driver_silent:'The motors do not answer. Is the board switched on? USB is not enough',
+ no_end_stop:'The end stop was not found. Home the board again',magnet_not_seen:'The carriage ran into something. Clear it, then home the board',no_piece:'The board does not see the piece. Put it in the middle of its square',lane_full:'No room for captured pieces. Take some away',
+ no_path:'No way through between the pieces. Make the move by hand',not_verified:'The piece did not arrive. Put it on its square, then home the board',blocked:'The carriage ran into something. Clear it, then home the board',driver_fault:'A motor is too hot or short-circuited. Switch the board off',
+ engine_turn:"It is Simon's turn",game_over:'The game is over. Start a new one',bad_fen:'That is not a complete FEN',bad_page_password:'The password needs 8 to 63 plain characters',bad_password:'A WiFi password has 8 to 63 characters',busy:'The board is busy. Try again in a moment',queue_full:'The board is busy. Try again in a moment',
+ network_not_found:'Network not found. Only 2.4 GHz works',wifi_password_refused:'The password was probably wrong',not_joined:'The router did not let it in'};
+const say=e=>(ERR[e]||cap(e.replace(/_/g,' ')))+'.';
+const ask=(p,o)=>fetch(BASE+p,{signal:AbortSignal.timeout(5000),...o});
+async function get(p,n=3){const r=await ask(p);if(r.status===503&&n){await sleep(700);return get(p,n-1);}if(!r.ok)throw Error(r.status);return r.json();}
+async function post(p,b={}){
+ let ok=false;
+ try{
+  const r=await ask(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+  if(r.status===401)needLogin();
+  else{const j=await r.json();ok=!j.error;if(!ok)toast(say(j.error),true);}
+ }catch(e){toast('The board did not answer. Try again.',true);}
+ refresh();return ok;
 }
-
-let state='',waitTimer,waitText='';
-let running=false,again=false,locked=false,setupShown=false,stored='';
-function needLogin(){locked=true;$('login').style.display='block';$('dot').className='';$('fw').textContent='not logged in';scrollTo(0,0);}
-async function refresh(){
-  if(locked)return;
-  if(running){again=true;return;}
-  running=true;
+async function stop(){for(let i=0;i<3;i++)if(await post('/stop'))return toast('Stop sent');toast('Stop failed. Use the power switch!',true);}
+// Events say when to ask the board: one request at a time, none while hidden.
+const STATUS=1,GAME=2,BOARD=4,ENGINE=8,ALL=15;
+let due=0,running=false,locked=false,misses=0,busy=false,pollTimer,ws=null,wait=2000;
+function needLogin(){locked=true;$('login').hidden=false;draw();scrollTo(0,0);}
+async function refresh(what=STATUS|GAME){
+ due|=what;
+ if(running||locked||document.hidden)return;
+ running=true;
+ while(due&&!locked){
+  const w=due;due=0;
   try{
-    const s=await get('/status');state=s.state;game=await get('/game');matrix=(await get('/board')).matrix;
-    $('dot').className='on';$('fw').textContent='firmware '+s.firmware;
-    $('untested').style.display=s.board_tested?'none':'block';
-    $('untested').textContent='Untested board: '+(s.board_version?'this is mainboard version '+s.board_version:'the mainboard version was not recognised')+'. This firmware has only been tested on version 2. Pins may differ; keep the power switch within reach.';
-    safe=s.safe_mode;$('safe').style.display=safe?'block':'none';
-    document.querySelectorAll('.mot').forEach(b=>b.disabled=safe);
-    $('status').replaceChildren(...[['State',s.state],['Homed',s.homed?'yes':'no'],['Motor drivers',s.drivers_answered?'answering':'no answer'],
-      ['Pieces seen',s.pieces_detected],['Battery',s.battery_pct==null?'unknown':s.battery_pct+' %'+(s.charging?', charging':s.charged?', charged':s.external_power?', plugged in':'')],['Address',s.hostname+'.local, '+s.ip]].flatMap(([k,v])=>[el('dt',{textContent:k}),el('dd',{textContent:v})]));
-    $('homing').hidden=safe||s.homed||s.state!=='idle';
-    if(!$('hn').value)$('hn').value=s.hostname;
-    stored=s.wifi_ssid;
-    if(s.setup_ap&&!setupShown){setupShown=true;$('wifi').className='first';document.querySelector('.bar').after($('wifi'));$('wifi').open=true;location.hash='settings';}
-    $('ownrow').hidden=s.password_set;$('pwoff').hidden=!s.password_set;
-    $('wifinote').textContent=s.wifi_error?'Could not join "'+s.wifi_ssid+'": '+(ERR[s.wifi_error]||s.wifi_error):s.setup_ap?'Choose your WiFi network, so that the board can join it.':'Joined "'+s.wifi_ssid+'".';
-    $('pwnote').textContent=(s.password_set?'A password is set.':'No password: everyone in your network can use the board.')+' The user name is always "phantom". Do not reuse an important password: the connection is not encrypted.';
-    draw();
-  }catch(e){if(e.message==='401')needLogin();else{$('dot').className='';$('fw').textContent='not connected';}}
-  running=false;if(again){again=false;refresh();}
+   if(w&STATUS){st=await get('/status');showStatus();}
+   if(w&BOARD)matrix=(await get('/board')).matrix;
+   if(w&GAME){game=await get('/game');clockAt=Date.now();record();}
+   if(w&ENGINE||!eng){eng=await get('/engine');showMode();}
+   misses=0;
+  }catch(e){
+   due=0;
+   if(e.message==='401')needLogin();
+   misses++;busy=e.message==='503';
+  }
+  draw();await sleep(600);
+ }
+ running=false;clearTimeout(pollTimer);
+ pollTimer=setTimeout(()=>refresh(ws?STATUS|GAME|ENGINE:ALL),misses||st.busy?2000:10000);
 }
-
-const GLYPH={k:'\u265A',q:'\u265B',r:'\u265C',b:'\u265D',n:'\u265E',p:'\u265F'};
-function squares(){                       // FEN -> {e2:'P', ...}
-  const o={};(game.fen||'').split(' ')[0].split('/').forEach((row,i)=>{let f=0;for(const c of row){if(c>'0'&&c<'9')f+=+c;else o['abcdefgh'[f++]+(8-i)]=c;}});return o;
+function showStatus(){
+ const s=st,bat=s.battery_pct;
+ document.querySelectorAll('.mot').forEach(b=>b.disabled=s.safe_mode);
+ $('status').replaceChildren(...Object.entries({Now:PHASE[s.state]||(s.homed?'Ready':'Not homed'),Motors:s.drivers_answered?'answering':'no answer','Pieces seen':s.pieces_detected,
+  Battery:bat==null?'unknown':bat+' %'+(s.charging?', charging':''),Address:s.hostname+'.local, '+s.ip,Firmware:s.firmware}).flatMap(([k,v])=>[el('dt',{},k),el('dd',{},v)]));
+ if(!$('hn').value)$('hn').value=s.hostname;
+ const w=$('wifi');
+ if(s.setup_ap&&!w.className){w.className='first';document.querySelector('.bar').after(w);w.open=true;location.hash='settings';}
+ $('pwoff').hidden=!s.password_set;
+ text('wifinote',s.wifi_error?'Could not join "'+s.wifi_ssid+'": '+say(s.wifi_error):s.setup_ap?'Choose your WiFi network, so that the board can join it.':'Joined "'+s.wifi_ssid+'".');
+ text('pwnote',(s.password_set?'A password is set.':'No password: everyone in your network can use the board.')+' Do not reuse an important password: the connection is not encrypted.');
+}
+const PHASE={homing:'Finding the zero point',centring:'Centring the pieces',snapping:'Setting up the pieces',moving:'Moving a piece',king:'The king is in trouble'};
+const NAME={k:'king',q:'queen',r:'rook',b:'bishop',n:'knight',p:'pawn'},START='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
+const glyph=c=>'\u265A\u265B\u265C\u265D\u265E\u265F'['kqrbnp'.indexOf(c.toLowerCase())]+'\uFE0E',cap=s=>s[0].toUpperCase()+s.slice(1),pretty=m=>m.replace(/(..)(..)/,'$1\u2013$2');
+const side=w=>w?'White':'Black',level=()=>eng.settings.find(s=>s.name==='level');
+const simon=()=>eng&&eng.enabled?eng.side:'',flip=()=>turned!==(simon()?simon()==='white':!!game.turned);
+function squares(fen=game.fen||''){       // FEN -> {e2:'P', ...}
+ const o={};fen.split(' ')[0].split('/').forEach((row,i)=>{let f=0;for(const c of row){if(c>'0'&&c<'9')f+=+c;else o['abcdefgh'[f++]+(8-i)]=c;}});return o;
+}
+// The board only tells the last move: this browser keeps the list.
+let rec={m:[],fen:START};
+try{rec=JSON.parse(localStorage.game);}catch(e){}
+function record(){
+ const n=game.moves,a=rec.m,l=game.last_move;
+ if(!n)rec={m:[],fen:game.fen};
+ else if(a.length===n-1)a.push(l);
+ else if(a[n-1]!==l)rec={m:[...Array(n-1).fill('?'),l],fen:START};
+ try{localStorage.game=JSON.stringify(rec);}catch(e){}
 }
 function draw(){
-  const p=squares(),b=$('board'),last=game.last_move||'',focus=document.activeElement?.dataset?.sq;
-  const live=matrix&&matrix.some(x=>x.some(y=>y));   // no dots while no piece is seen at all
-  b.replaceChildren();
-  for(let r=8;r>=1;r--)for(let f=1;f<=8;f++){
-    const s='abcdefgh'[f-1]+r,c=p[s],seen=matrix&&matrix[r][f];
-    const q=el('button',{className:((r+f)%2?'l':'d')+(c&&c<'a'?' w':'')+(s===sel?' sel':(last.slice(0,2)===s||last.slice(2,4)===s)?' last':''),
-      textContent:c?GLYPH[c.toLowerCase()]+'\uFE0E':'',title:s,onclick:()=>click(s,c)});
-    q.dataset.sq=s;q.setAttribute('aria-label',s+(c?' '+(c<'a'?'white ':'black ')+{k:'king',q:'queen',r:'rook',b:'bishop',n:'knight',p:'pawn'}[c.toLowerCase()]:' empty')+(seen?', piece seen':''));
-    if((seen||c)&&live)q.append(el('i',{className:!!seen===!!c?'':'miss'}));
-    b.append(q);if(focus===s)q.focus();
-  }
-  const R={checkmate:'Checkmate',stalemate:'Stalemate',repetition:'Draw by repetition',fifty_moves:'Draw by the fifty-move rule',material:'Draw, not enough material'};
-  waiting(p,live);
-  $('opening').hidden=!game.opening;$('opening').textContent='Opening: '+game.opening;
-  $('turn').textContent=game.result!=='ongoing'?(R[game.result]||''):(game.turn==='white'?'White':'Black')+' to move'+(game.check?', check':'')+(game.engine_thinking?', engine is thinking':'')+(last?' (last: '+last+' by '+game.last_by+')':'');
+ const on=!locked&&!misses&&game.fen,W=game.turn==='white',S=simon(),his=S===game.turn,over=game.result!=='ongoing',l=game.last_move,byS=game.last_by==='engine';
+ $('dot').className=on?'on':'';$('wrap').className=on?'':'off';
+ text('head',locked?'Log in to play':misses>1?busy?'The board is busy':'No connection to the board':!game.fen?'Connecting to the board':
+  game.winner?(game.result==='time'?'Time is up: ':'Checkmate: ')+(!S?cap(game.winner)+' wins':S===game.winner?'Simon wins':'you win'):game.result==='time'?'Time is up: draw, there is nothing left to win with':over?'Draw: '+game.result.replace('_',' '):
+  game.sorting==='running'?'Carrying the pieces':PHASE[st.state]?(byS&&st.state==='moving'?'Simon is moving':PHASE[st.state]):
+  his?(st.homed||st.safe_mode?'Simon is thinking':'Simon waits for the board'):(S?'Your move':side(W)+' to move')+(game.check?': check!':''));
+ text('sub',l?(byS?'Simon':S?'You':side(!W))+' played '+pretty(l)+(game.opening?', '+game.opening:''):his?'':'Move a piece, on the board or here');
+ $('swap').hidden=over||game.sorting==='running'||(!S&&st.safe_mode);if($('swap').hidden&&!$('sides').hidden)openSides(false);
+ const m=rec.m.map(pretty),k=$('moves');
+ if(k.title!==''+m){k.title=''+m;k.parentNode.hidden=!m[0];k.replaceChildren(...m.flatMap((x,i)=>i%2?[]:[el('li',{},x,m[i+1]?'\u2003'+m[i+1]:'')]));k.scrollTop=1e6;}
+ drawBoard();notes();
 }
-// What keeps the board from following the game? Not shown at once: a piece may just be in a hand.
-function waiting(p,live){
-  const miss=[],extra=[];
-  if(live&&state==='idle')for(let r=8;r>=1;r--)for(let f=1;f<=8;f++){const s='abcdefgh'[f-1]+r;if(p[s]&&!matrix[r][f])miss.push(s);if(!p[s]&&matrix[r][f])extra.push(s);}
-  const n=miss.length+extra.length,and=a=>a.join(', ');
-  const t=!n||game.board_matches?'':n>8?'Set up the position: '+n+' squares differ (red dots).':
-    (miss.length?'The board does not see the piece on '+and(miss)+'. Put it in the middle of its square, or complete your move. ':'')+(extra.length?'Not expected here: '+and(extra)+'.':'');
-  if(t===waitText)return;
-  waitText=t;clearTimeout(waitTimer);$('wait').hidden=true;
-  if(t)waitTimer=setTimeout(()=>{$('wait').textContent=t;$('wait').hidden=false;},3000);
+function players(p){
+ const n=(o,c)=>Object.values(o).filter(x=>x===c).length,all=squares(rec.fen);
+ for(const w of [true,false]){
+  const name=side(w).toLowerCase(),e=$(w!==flip()?'bottom':'top'),lv=level();
+  e.className=(w?'who':'who bl')+(game.result==='ongoing'&&game.turn===name?' now':'');
+  e.replaceChildren(el('i'),el('b',{},side(w)+(simon()?simon()===name?', Simon ('+lv.choices[lv.value]+')':', you':'')),
+   el('span',{className:'clock',id:w?'cw':'cb'}),el('span',{className:'mut'},[...(w?'qrbnp':'QRBNP')].map(c=>glyph(c).repeat(Math.max(0,n(all,c)-n(p,c)))).join('')));
+ }
 }
-function click(s,c){
-  const mine=c&&(c<'a')===(game.turn==='white');
-  if(sel&&sel!==s&&!mine){
-    let m=sel+s;const p=squares()[sel];
-    if(p&&p.toLowerCase()==='p'&&(s[1]==='8'||s[1]==='1')){const q=(prompt('Promote to q, r, b or n','q')||'q')[0].toLowerCase();m+=q;}
-    sel=null;post('/game/move',{move:m});
-  }else sel=sel===s||!mine?null:s;
-  draw();
+// The board keeps the time; the page counts on from what it said last
+let clockAt=0;
+function drawClocks(){
+ const c=game.clock,gone=c&&c.running?Date.now()-clockAt:0;
+ for(const [id,name] of [['cw','white'],['cb','black']]){
+  const e=$(id);if(!e)continue;
+  e.hidden=!c;if(!c)continue;
+  const ms=Math.max(0,c[name+'_ms']-(game.turn===name?gone:0)),t=Math.ceil(ms/1000),p=x=>(''+x).padStart(2,0);
+  const now=t>=3600?Math.floor(t/3600)+':'+p(Math.floor(t/60)%60)+':'+p(t%60):Math.floor(t/60)+':'+p(t%60);
+  if(e.textContent!==now)e.textContent=now;
+  e.classList.toggle('low',ms<20000);
+ }
 }
-
-// Build form rows from a list of settings the board describes itself.
+setInterval(drawClocks,200);
+let swapNote='',miss=[],extra=[],diff='/',diffShown=false,diffTimer;
+// Made once, so that focus and clicks survive an update
+const cells=Array.from({length:64},(_,i)=>{
+ const b=el('button',{tabIndex:i===52?0:-1,onclick:()=>click(b.dataset.sq),onfocus:()=>{cells.forEach(c=>c.tabIndex=-1);b.tabIndex=0;}},el('b'),el('i'));
+ b.onkeydown=e=>{const d={ArrowLeft:-1,ArrowRight:1,ArrowUp:-8,ArrowDown:8}[e.key],t=i+d;
+  if(e.key==='Escape'){sel=null;drawBoard();}
+  if(d){e.preventDefault();if(t>=0&&t<64&&(d%8===0||t>>3===i>>3))cells[t].focus();}};
+ $('board').append(b);return b;});
+function drawBoard(){
+ const p=squares(),l=game.last_move||'',turn=flip();
+ const live=matrix&&!PHASE[st.state]&&matrix.some(x=>x.some(y=>y));
+ miss=[];extra=[];
+ cells.forEach((b,i)=>{
+  const f=turn?7-i%8:i%8,r=turn?(i>>3)+1:8-(i>>3),s='abcdefgh'[f]+r,c=p[s],wrong=live&&!matrix[r][f+1]===!!c;
+  if(wrong)(c?miss:extra).push(s);
+  b.className=((r+f)%2?'d':'l')+(c<'a'?' w':'')+(s===sel?' sel':'')+(l.slice(0,2)===s||l.slice(2,4)===s?' last':'');
+  Object.assign(b.dataset,{sq:s,r:i%8?'':r,f:i>55?s[0]:''});
+  b.firstChild.textContent=c?glyph(c):'';
+  const mark=b.lastChild;mark.hidden=!wrong;mark.textContent=c?'?':'!';
+  b.setAttribute('aria-label',s+(c?' '+side(c<'a')+' '+NAME[c.toLowerCase()]:' empty')+(wrong?c?', not seen by the board':', unexpected piece':''));
+  b.setAttribute('aria-pressed',s===sel);
+ });
+ if(eng)players(p);drawClocks();
+}
+function click(s){
+ const p=squares(),c=p[s],W=game.turn==='white',mine=c&&(c<'a')===W,from=sel;
+ $('promo').hidden=true;sel=null;
+ if(game.result!=='ongoing')toast(say('game_over'));
+ else if(simon()===game.turn)toast(say('engine_turn'));
+ else if(mine)sel=from===s?null:s;
+ else if(!from)toast(c?'It is '+side(W)+"'s turn.":'Tap one of your pieces first.');
+ else if('Pp'.includes(p[from])&&from[1]===(W?'7':'2')&&s[1]===(W?'8':'1'))promote(from+s);
+ else post('/game/move',{move:from+s});
+ drawBoard();
+}
+function promote(m){
+ const box=$('promo'),end=()=>{box.hidden=true;cells.find(b=>b.tabIndex===0).focus();};
+ box.replaceChildren('Turn the pawn into a',el('div',{className:'btns'},...[...'qrbn'].map(q=>btn(cap(NAME[q]),()=>{end();post('/game/move',{move:m+q});})),btn('Cancel',end)));
+ box.onkeydown=e=>{if(e.key==='Escape')end();};
+ box.hidden=false;box.querySelector('button').focus();
+}
+// What the board needs, and a button that helps
+function notes(){
+ const n=[],add=(...x)=>n.push(x),home=['Home',()=>post('/home')],idle=st.state==='idle',can=st.homed&&!st.safe_mode;
+ if(misses>1&&!busy)add('Is the board switched on, and this device in the same WiFi?',1);
+ if(st.board_tested===false)add('This firmware was never tested on this mainboard. Keep the power switch within reach.',1);
+ if(idle&&!st.safe_mode){
+  if(st.last_error)add(say(st.last_error),1,...(st.homed?[]:home));
+  else if(!st.homed)add('The board has to find its zero point before it can move pieces.',0,...home);
+ }
+ if(game.paused&&idle&&can&&simon()===game.turn&&game.result==='ongoing')add('Simon waits because of Stop.',0,'Go on',()=>post('/engine').then(()=>refresh(GAME)));
+ if(swapNote)add(swapNote);
+ if(eng&&eng.error)add('Simon found no move.',1,'Try again',()=>post('/engine').then(()=>refresh(ENGINE)));
+ if(game.sorting==='stopped')add('Not every piece is on its new square yet.',0,can&&'Go on',()=>post('/game/change_sides'));
+ if(game.sorting)miss=extra=[];
+ // Differences only after 3 s: a piece may be in a hand
+ const d=miss+'/'+extra,count=miss.length+extra.length,on=' on '+miss.join(', ');
+ if(d!==diff){diff=d;diffShown=false;clearTimeout(diffTimer);if(count)diffTimer=setTimeout(()=>{diffShown=true;refresh(GAME);},3000);}
+ if(diffShown){
+  if(count>8)add('Set up the pieces as shown: '+count+' squares differ.'+(can?' The board can do it, but cannot tell pieces apart.':''),0,can&&'Fill squares',()=>post('/setup',{target:game.fen}));
+  else if(!extra.length)add('The board does not see the piece'+on+'. Put it in the middle of its square, or finish your move.',0,can&&'Centre pieces',()=>post('/centre'));
+  else add((game.board_matches?'Not a legal move. ':'')+'There should be '+(miss.length?'a piece'+on+' and none':'no piece')+' on '+extra.join(', ')+'.');
+ }
+ if(st.safe_mode)add("Safe mode: the board never moves pieces. Make Simon's moves by hand.");
+ const key=n.map(x=>x[0]+x[2]).join();
+ if($('notes').key===key)return;
+ $('notes').key=key;
+ $('notes').replaceChildren(...n.map(([t,bad,b,f])=>el('div',{className:'note '+(bad?'bad':'')},el('span',{},t),b?btn(b,f,'main'):'')));
+}
+function openNew(on=$('new').hidden){
+ const f=$('new').elements,lv=eng&&level();
+ $('new').hidden=!on;$('newbtn').setAttribute('aria-expanded',on);
+ if(!on||!lv)return $('newbtn').focus();
+ f.level.replaceChildren(...lv.choices.map((t,k)=>el('option',{value:k},t)));f.level.value=lv.value;
+ f.clock.replaceChildren(el('option',{value:''},'No clock'),...(eng.clocks||[]).map(c=>el('option',{value:c.name},c.title)));f.clock.value=localStorage.clock||'';if(!f.clock.value)f.clock.value='';
+ f.you.value=!eng.ready||!simon()&&game.moves?'both':simon()==='white'?'black':'white';
+ f.you.disabled=!eng.ready;f.you.onchange();
+ text('start',game.moves&&game.result==='ongoing'?'End this game and start':'Start');
+ $('new').querySelector('h2').focus();$('new').scrollIntoView({block:'nearest'});
+}
+async function newGame(f){
+ const you=f.you.value,fen=f.fen.value.trim(),was=simon(),b=$('start');
+ b.disabled=true;sel=null;
+ // Simon pauses, or it might still move in the old game
+ if(!was||await post('/engine',{enabled:false})){
+  localStorage.clock=f.clock.value;
+  if(await post('/game/new',{...(fen?{fen}:{}),clock:f.clock.value})){
+   if(you==='both'||await post('/engine',{enabled:true,side:you==='white'?'black':'white',settings:{level:+f.level.value}})){f.fen.value='';openNew(false);scrollTo(0,0);}
+  }else if(was)await post('/engine',{enabled:true});
+ }
+ b.disabled=false;refresh(ENGINE);
+}
+function openSides(on=$('sides').hidden){
+ const me=simon()==='white'?'White':'Black';
+ $('sides').hidden=!on;$('swap').setAttribute('aria-expanded',on);
+ if(!on)return $('swap').focus();
+ $('carry').hidden=!!st.safe_mode;$('colours').hidden=!simon();
+ $('sidestext').textContent=(st.safe_mode?'':'The motors carry every piece to the other end, one at a time, which takes about three minutes. The board stays where it is'+(simon()?', and you play '+me:'')+'. Keep your hands off until it is done. ')+(simon()?'"Swap colours only" moves nothing.':'');
+ $('sides').querySelector('h2').focus();
+}
+async function changeSides(){
+ sel=null;if(await post('/game/change_sides')){openSides(false);toast('The pieces change ends. Stop ends it.');}
+ refresh(ENGINE);
+}
+async function swapSides(){
+ openSides(false);
+ const W=simon()==='white';sel=null;
+ if(await post('/engine',{side:W?'black':'white'}))toast('You play '+side(W)+' now.');
+ refresh(ENGINE);
+}
+// Hidden if the firmware stores no games
+async function loadGames(){
+ try{
+  const g=(await get('/games')).games;
+  $('games').lastChild.replaceChildren(...g.map(x=>el('a',{href:BASE+'/games/'+x.id+'.pgn',download:x.id+'.pgn'},x.date+'  '+x.white+' \u2013 '+x.black+'  '+x.result+', '+x.moves+' moves')));
+  $('games').hidden=!g.length;
+ }catch(e){}
+}
+// The board describes its settings itself
 function rows(list){return list.map(s=>{
-  let i;
-  if(s.choices){i=el('select',{name:s.name},...s.choices.map((t,k)=>el('option',{value:s.min+k,textContent:t})));i.value=s.value;}
-  else if(s.min===0&&s.max===1)i=el('input',{type:'checkbox',name:s.name,checked:!!s.value});
-  else i=el('input',{type:'number',name:s.name,min:s.min,max:s.max,value:s.value,required:true});
-  return el('label',{title:'Default '+s.default+', range '+s.min+' to '+s.max},s.title,i);
+ let i;
+ if(s.choices){i=el('select',{name:s.name},...s.choices.map((t,k)=>el('option',{value:s.min+k},t)));i.value=s.value;}
+ else if(s.min===0&&s.max===1)i=el('input',{type:'checkbox',name:s.name,checked:!!s.value});
+ else i=el('input',{type:'number',name:s.name,min:s.min,max:s.max,value:s.value,required:true});
+ return el('label',{title:'Default '+s.default+', range '+s.min+' to '+s.max},s.title,i);
 });}
-const values=(form,list)=>Object.fromEntries(list.map(s=>{const i=form.elements[s.name];return [s.name,i.type==='checkbox'?+i.checked:+i.value];}));
-const saveRow=()=>el('div',{className:'btns'},el('button',{className:'main',textContent:'Save'}));
-
+const values=(f,list)=>Object.fromEntries(list.filter(s=>f[s.name]).map(s=>{const i=f[s.name];return [s.name,i.type==='checkbox'?+i.checked:+i.value];}));
+const saveRow=()=>el('div',{className:'btns'},el('button',{className:'main'},'Save'));
+// Shown to everyone; the others are for repairs
+const EASY={speed:['Speed of the pieces',['Silent','Slow','Medium','Fast','Blitz']],home_start:['Home after switching on'],centre_home:['Centre pieces after homing',['Never','Unseen ones','All']]};
 let cfg=[];
 async function loadForms(){
-  cfg=(await get('/config')).settings.filter(s=>s.group!=='engine');
-  const f=$('config');f.replaceChildren();
-  for(const g of [...new Set(cfg.map(s=>s.group))])f.append(el('h3',{textContent:g[0].toUpperCase()+g.slice(1)}),...rows(cfg.filter(s=>s.group===g)));
-  f.append(saveRow());
-  eng=await get('/engine');
-  $('ename').textContent=eng.name+(eng.error?': '+say(eng):'')+', '+Math.round(eng.arena_bytes/1024)+' KB of memory';
-  const side=el('select',{name:'side'},el('option',{value:'white',textContent:'White'}),el('option',{value:'black',textContent:'Black'}));side.value=eng.side;
-  showMode();
-  $('engine').replaceChildren(el('label',{},'Simon plays',side),
-    el('label',{},'Time per move (ms)',el('input',{type:'number',name:'max_millis',min:50,max:600000,value:eng.max_millis,required:true})),
-    ...rows(eng.settings.filter(s=>s.name!=='move_time')),saveRow());
+ cfg=(await get('/config')).settings.filter(s=>s.group!=='engine'&&s.name!=='radio');
+ for(const s of cfg)if(EASY[s.name]){[s.title,s.choices]=EASY[s.name];s.group='';}
+ $('config').replaceChildren(...rows(cfg.filter(s=>!s.group)),saveRow());
+ $('expert').replaceChildren(...[...new Set(cfg.map(s=>s.group))].filter(g=>g).flatMap(g=>[el('h3',{},cap(g)),...rows(cfg.filter(s=>s.group===g))]),saveRow());
+ eng=await get('/engine');showMode();
+ $('ename').textContent=eng.name;
+ const own=eng.settings.filter(s=>s.name!=='move_time'&&s.name!=='level');
+ $('engine').replaceChildren(...rows([level()]),
+  el('label',{},'Seconds per move, at most',el('input',{type:'number',name:'secs',min:.05,max:600,step:'any',value:eng.max_millis/1000,required:true})),
+  el('details',{},el('summary',{},'More about Simon'),...rows(own)),saveRow());
 }
-async function saveConfig(e){e.preventDefault();if(await post('/config',values(e.target,cfg)))done('Settings saved');}
-async function saveEngine(e){e.preventDefault();const f=e.target.elements;
-  if(await post('/engine',{side:f.side.value,max_millis:+f.max_millis.value,settings:values(e.target,eng.settings.filter(s=>s.name!=='move_time'))}))done('Simon\'s settings saved');}
-// Who moves the pieces: this page and the API alone, or Simon as the opponent.
+async function saveConfig(f){if(await post('/config',values(f,cfg)))toast('Saved');}
+async function saveEngine(f){
+ if(await post('/engine',{max_millis:Math.round(f.secs.value*1000),settings:values(f,eng.settings)}))toast('Saved');refresh(ENGINE);}
 function showMode(){
-  $('mode').value=eng&&eng.enabled?'simon':'wifi';
+ $('mode').value=eng&&eng.enabled?'simon':'wifi';
 }
 async function setMode(m){
-  const ok=await post('/engine',{enabled:m==='simon'});
-  try{eng=await get('/engine');}catch(e){}
-  showMode();
-  if(ok)done(m==='simon'?'Simon plays '+eng.side+'.':'Moves come from this page or the API.');
+ if(m==='bluetooth'){
+  if(confirm('Bluetooth is for the original Phantom app. The board restarts, and this page and Simon are off until you go back to WiFi: switch it off, put a piece on each of d4, e4, d5 and e5, and switch it on.')&&await post('/radio',{mode:'bluetooth'}))toast('The board restarts in Bluetooth mode. Open the Phantom app.');
+  return showMode();
+ }
+ const ok=await post('/engine',{enabled:m==='simon'});
+ try{eng=await get('/engine');}catch(e){}
+ showMode();draw();
+ if(ok)toast(m==='simon'?'Simon plays '+eng.side+'.':'Moves come from this page or the API.');
 }
-function view(){
-  const on=location.hash==='#settings';
-  $('settings').hidden=!on;$('play').hidden=on;$('gear').setAttribute('aria-expanded',on);scrollTo(0,0);
+function view(e){
+ const on=location.hash==='#settings';
+ $('settings').hidden=!on;$('play').hidden=on;$('gear').setAttribute('aria-expanded',on);scrollTo(0,0);
+ if(on)loadForms().catch(()=>toast('The settings did not load. Open them again.',true));
+ if(e)(on?document.querySelector('.bar h2'):$('gear')).focus();
 }
-addEventListener('hashchange',view);view();
-// Networks the board can see. The search takes a moment, so ask until it is done.
 async function loadNets(search){
-  if(search)await post('/networks');
-  $('again').disabled=true;$('again').textContent='Searching';
-  for(let i=0;i<10;i++){
-    try{
-      const n=await get('/networks'),old=$('nets').value||'n'+stored;
-      $('nets').replaceChildren(...n.networks.map(x=>el('option',{value:'n'+x.ssid,textContent:x.ssid+(x.signal<-75?' (weak)':'')+(x.open?' (open)':'')})),el('option',{value:'o',textContent:'Other network'}));
-      if([...$('nets').options].some(o=>o.value===old&&old!=='o'))$('nets').value=old;
-      pickNet();
-      if(!n.searching&&(n.networks.length||search))break;
-      if(!n.searching&&!search){search=true;await post('/networks');}
-    }catch(e){}
-    await new Promise(r=>setTimeout(r,1000));
-  }
-  $('again').disabled=false;$('again').textContent='Search again';
+ if(search)await post('/networks');
+ $('again').disabled=true;$('again').textContent='Searching';
+ for(let i=0;i<10;i++){
+  try{
+   const n=await get('/networks'),old=$('nets').value||'n'+st.wifi_ssid;
+   $('nets').replaceChildren(...n.networks.map(x=>el('option',{value:'n'+x.ssid},x.ssid+(x.signal<-75?' (weak)':'')+(x.open?' (open)':''))),el('option',{value:'o'},'Other network'));
+   if([...$('nets').options].some(o=>o.value===old&&old!=='o'))$('nets').value=old;
+   pickNet();
+   if(!n.searching){if(n.networks.length||search)break;search=true;await post('/networks');}
+  }catch(e){}
+  await sleep(1000);
+ }
+ $('again').disabled=false;$('again').textContent='Search again';
 }
-function pickNet(){const o=$('nets').value==='o';$('other').hidden=!o;$('wifiform').elements.ssid.required=o;}
-async function saveWifi(e){e.preventDefault();const f=e.target.elements,v=$('nets').value,ssid=v==='o'?f.ssid.value:v.slice(1),host=f.hostname.value||'openphantom',at='http://'+host+'.local';
-  if(!await post('/wifi',{ssid,pass:f.pass.value,hostname:host,page_password:f.own.value}))return;
-  done('Saved. The board restarts.');$('wifiform').hidden=true;$('wifinote').hidden=true;
-  $('saved').replaceChildren(el('b',{textContent:'Saved. The board restarts in a few seconds and joins "'+ssid+'".'}),
-    el('p',{textContent:'1. Connect this device to "'+ssid+'" as well.'}),el('p',{},'2. Open ',el('a',{href:at,textContent:at}),f.own.value?'. The user name is "phantom".':'.'),
-    el('p',{className:'mut',textContent:'If the board cannot join, the network "OpenPhantom-setup" appears again after about 40 seconds, and this page tells you why.'}));
-  $('saved').hidden=false;$('saved').scrollIntoView({block:'center'});}
-async function savePassword(e){e.preventDefault();const f=e.target.elements;
-  if(f.own.value!==f.again.value){toast('The two passwords differ',true);return;}
-  if(await post('/password',{password:f.own.value})){e.target.reset();done('Password saved. Log in as "phantom".');}}
-async function removePassword(){if(confirm('Remove the password? Everyone in your network can then use the board.')&&await post('/password',{password:''}))done('Password removed');}
-async function resetAll(){if(confirm('Erase all settings, the WiFi network and the password?')&&await post('/reset',{confirm:true}))done('Erased. The board restarts and opens the network "OpenPhantom-setup".');}
-
+function pickNet(){$('other').hidden=!($('wifiform').ssid.required=$('nets').value==='o');}
+async function saveWifi(f){
+ const v=$('nets').value,ssid=v==='o'?f.ssid.value:v.slice(1),host=f.hostname.value||'openphantom',at='http://'+host+'.local';
+ if(!await post('/wifi',{ssid,pass:f.pass.value,hostname:host}))return;
+ const link=()=>el('a',{href:at},at),tell=(...x)=>$('join').replaceChildren(...x);
+ $('wifiform').hidden=$('wifinote').hidden=true;$('saved').hidden=false;
+ $('steps').replaceChildren('Connect this device to "'+ssid+'" as well, then open ',link());
+ $('saved').scrollIntoView({block:'center'});
+ // At the new address we only learn whether something answers.
+ locked=true;if(ws)ws.close();
+ for(let i=0;i<60;i++){
+  await sleep(i?3000:12000);
+  let s={setup_ap:true};
+  try{const r=await ask('/status');s=r.ok?await r.json():{};}
+  catch(x){try{await fetch(at,{mode:'no-cors',signal:AbortSignal.timeout(3000)});s={};}catch(y){}}
+  if(s.wifi_error)return tell('The board could not join: '+say(s.wifi_error)+' ',btn('Choose again',()=>location.reload(),'main'));
+  if(!s.setup_ap)return tell('The board is in "'+ssid+'" now'+(s.ip?', at '+s.ip:'')+'. Open ',link());
+ }
+ tell('Nothing heard from the board. Is this device in "'+ssid+'"?');
+}
+async function savePassword(f){
+ if(f.own.value!==f.again.value)toast('The two passwords differ',true);
+ else if(await post('/password',{password:f.own.value})){$('pwform').reset();toast('Password saved. Log in as "phantom".');}}
+async function removePassword(){if(confirm('Remove the password?')&&await post('/password',{password:''}))toast('Password removed');}
+async function resetAll(){if(confirm('Erase all settings?')&&await post('/reset',{confirm:true}))toast('Erased. The board restarts.');}
 function onEvent(m){
-  if(m.type==='board'){matrix=m.matrix;draw();return;}
-  if(m.type==='motion')log(m.ok?'Motion finished':'Motion failed: '+say(m));
-  else if(m.type==='home')log(m.result==='ok'?'Homed':'Homing');
-  else if(m.type==='game')log(m.event==='new'?'New game':m.move+' by '+m.by+(m.swap_piece?'. Replace the pawn by hand':'')+(m.result?', '+m.result:''));
-  else if(m.type==='engine')log(m.event==='error'?'Engine error: '+say(m):'Engine is thinking');
-  else if(m.type!=='seek'&&m.type!=='home_check'&&m.type!=='hit')log(JSON.stringify(m));
-  refresh();
+ if(m.type==='board'){matrix=m.matrix;draw();}
+ else if(m.type==='motion'){if(m.ok)log('Movement finished');else toast(say(m.error),true);refresh();}
+ else if(m.type==='home'){log(m.result==='ok'?'Homed':'Homing');refresh(STATUS);}
+ else if(m.type==='game'){
+  if(m.event==='wrong_move')return toast('Not a legal move',true);
+  if(m.event==='time_up'){log('Time is up');loadGames();return refresh();}
+  if(m.event[0]==='s'||m.event==='repeat'){log({sorted:'All pieces are in place',repeat:'The interrupted move is made again'}[m.event]||'Carrying the pieces stopped');return refresh();}
+  log(m.event==='new'?'New game':pretty(m.move)+' by '+m.by+(m.result?', '+m.result:''));sel=null;
+  swapNote=m.swap_piece?'Replace the pawn on '+m.move.slice(2,4)+' by a '+NAME[m.swap_piece.toLowerCase()]+' by hand.':'';
+  if(!m.move)rec={m:[],fen:START};else if(rec.m.at(-1)!==m.move)rec.m.push(m.move);
+  refresh();if(!m.move||m.result)loadGames();
+ }
+ else if(m.type==='clock')refresh(GAME);
+ else if(m.type==='engine'){log('Simon: '+(m.error||m.event));refresh(GAME|ENGINE);}
+ else if(m.type==='error')toast(say(m.error),true);
 }
-async function openWs(){                 // not every browser can log in on a WebSocket: a ticket does it
-  let t;try{t=(await get('/ticket')).ticket;}catch(e){if(e.message==='401')needLogin();else setTimeout(openWs,2000);return;}
-  const w=new WebSocket(BASE.replace('http','ws')+'/events?ticket='+t);
-  w.onmessage=e=>{try{onEvent(JSON.parse(e.data));}catch(x){log('Bad event: '+x.message);}};
-  w.onopen=()=>{refresh();loadForms().catch(()=>log('Could not load the settings'));};
-  w.onclose=()=>{$('dot').className='';$('fw').textContent='reconnecting';setTimeout(openWs,2000);};
+async function openWs(){
+ if(ws||locked||document.hidden)return;
+ const again=()=>{ws=null;setTimeout(openWs,wait);wait=Math.min(wait*2,30000);};
+ try{
+  ws=true;
+  ws=new WebSocket(BASE.replace('http','ws')+'/events?ticket='+(await get('/ticket')).ticket);
+  ws.onmessage=e=>{wait=2000;onEvent(JSON.parse(e.data));};
+  ws.onopen=()=>{
+   refresh(ALL);
+   // The board has no clock; its games need a date
+   const now=new Date();
+   ask('/time',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({unix:Math.floor(now/1000),offset_minutes:-now.getTimezoneOffset()})}).catch(()=>{});
+  };
+  ws.onclose=()=>{again();refresh(STATUS);};
+ }catch(e){again();}
 }
-openWs();setInterval(refresh,10000);
+document.onvisibilitychange=()=>{openWs();refresh(ALL);};
+addEventListener('hashchange',view);
+draw();view();refresh(ALL);openWs();loadGames();
 </script>
 </body>
 </html>

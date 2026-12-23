@@ -2,8 +2,8 @@
 
 Open firmware for the Phantom magnetic chessboard. It replaces the stock firmware
 with an **open WiFi REST API** — move pieces, read the board, home and calibrate
-over HTTP — and keeps the option of a **Bluetooth compatibility mode**, not
-built yet, so that the original app can work again.
+over HTTP — and has a **[Bluetooth mode](../docs/BLUETOOTH.md)** for the original
+app, so far tested in emulation only.
 
 - **MCU:** ESP32-WROOM (ESP32-D0WDQ6, 4 MB flash)
 - **Motion:** two TMC2209 steppers on a CoreXY gantry carrying an electromagnet
@@ -23,7 +23,8 @@ built yet, so that the original app can work again.
 
 > Status: **experimental, but it plays.** Homing, moves, a capture and castling have
 > worked on one real board, of mainboard version 2, each of them only a few times
-> ([findings](../docs/HARDWARE-FINDINGS.md)). Bluetooth is not implemented yet. The
+> ([findings](../docs/HARDWARE-FINDINGS.md)). Bluetooth mode has only
+> run in emulation. The
 > chess engine [Simon](lib/simon/README.md) plays on the board itself. The default build is **safe mode**: it
 > reads the sensors but moves nothing.
 
@@ -52,8 +53,8 @@ Requires [PlatformIO](https://platformio.org/).
 
 ```bash
 git clone https://github.com/rilke1999/openphantom
-cd openphantom
-pio run                 # build
+cd openphantom/openphantom
+pio run                 # build, safe mode
 pio run -t upload       # flash over USB-C (board auto-resets)
 pio device monitor -b 115200
 ```
@@ -87,7 +88,7 @@ post /setup '{"target":"startpos"}'
 ```
 
 **The board moves by itself:** 7 seconds after switching on it finds its zero point, then it
-pulls pieces that no sensor sees to the middle of their squares. Keep your hands off, or
+pulls every piece to the middle of its square, which takes about a minute. Keep your hands off, or
 press Stop before. Both can be turned off in the settings (`home_start`, `centre_home`).
 
 A WebSocket at `/api/v1/events` streams live board changes and motion phases, and
@@ -98,8 +99,8 @@ the built-in web UI (served at `/`) wraps all of this.
 ```
   REST / WebSocket ─┐
   web UI ───────────┼─► RestAdapter ─► command queue ─► MotionCore ─► TMC2209 ×2
-  (BLE compat, later)┘                                   │  CoreXY · homing
-                                                         │  magnet · sensors
+  or, in Bluetooth mode:                                 │  CoreXY · homing
+  original app ─► BleAdapter ─► command queue ─► …       │  magnet · sensors
 ```
 
 `MotionCore` is the single owner of motion, state and safety; adapters only
@@ -113,16 +114,15 @@ enqueue commands, so two sources can never move the carriage at once.
 | `src/MotionCore.*` | homing, transport, centering, magnet, command queue |
 | `src/Sensors.*` | mux scan → occupancy matrix, change detection |
 | `src/RestAdapter.*` | HTTP + WebSocket API, serves the web UI |
+| `src/BleAdapter.*`, `include/PhantomLink.h` | Bluetooth mode: radio side, and the session without hardware |
+| `src/GameController.*`, `lib/simon` | the game: rules, moves by hand, Simon |
 | `src/Login.*`, `include/Digest.h` | optional password |
 | `src/ConfigPortal.*` | WiFi provisioning + NVS settings |
 | `data/index.html` | web configuration/control UI |
 
 ## Roadmap
 
-- **Phase 1 (now):** WiFi REST control, web UI, calibration. Bench-tune the `TUNE`
-  constants (steps-per-square, StallGuard, battery-empty).
-- **Phase 2:** Bluetooth compatibility adapter so the stock app still works.
-- **Phase 3:** move-detection events, FEN auto-setup, Home-Assistant discovery.
+What is missing, in which order, and the goals in numbers: [../docs/ROADMAP.md](../docs/ROADMAP.md).
 
 ## Bring-up & testing
 

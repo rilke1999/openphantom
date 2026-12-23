@@ -170,6 +170,8 @@ static constexpr float    TRAJ_POINT_SPACING = 0.5f;  // squares between path po
 //  (brownout) does not count.
 // ---------------------------------------------------------------------------
 static constexpr int      RESET_STARTS       = 5;
+static constexpr uint32_t BLUETOOTH_CRASHES  = 3;      // so many crashes in a row lead back to WiFi...
+static constexpr uint32_t CRASH_FREE_MS      = 60000;  // ...unless the board ran this long in between
 static constexpr uint32_t RESET_START_MS     = 6000;
 // Homing by itself waits until the quick starts above are over, and leaves time to press Stop.
 static constexpr uint32_t HOME_START_MS      = RESET_START_MS + 1000;

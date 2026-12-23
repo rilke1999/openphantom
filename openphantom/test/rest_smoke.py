@@ -4,8 +4,9 @@
 
     test/rest_smoke.py http://127.0.0.1:8080     (sim/esp32sim/run-openphantom.sh)
 
-Starts new games and changes settings, then puts the settings back. Refuses to
-run unless the firmware reports safe mode, so it can never move anything.
+Plays games, 30 of which stay in the list of finished games, and changes settings, then
+puts the settings back. Refuses to run unless the firmware reports safe mode, so it can
+never move anything.
 """
 import gzip, json, sys, time, urllib.error, urllib.request
 
@@ -21,6 +22,12 @@ def call(path, body=None, raw=None, ctype="application/json"):
         t = e.read()
         try: return e.code, json.loads(t)
         except ValueError: return e.code, {"raw": t.decode(errors="replace")}
+
+def pgn(name):
+    """Status, headers and text of /games/NAME.pgn"""
+    try:
+        with urllib.request.urlopen(f"{base}/api/v1/games/{name}.pgn", timeout=20) as r: return r.status, r.headers, r.read().decode()
+    except urllib.error.HTTPError as e: return e.code, e.headers, ""
 
 def check(name, got, want):
     global fails, checks
@@ -52,6 +59,8 @@ cfg = {x["name"]: x for x in call("/config")[1]["settings"]}
 error("unknown", "/config", {"nope": 1}, 400, "unknown_setting")
 error("range", "/config", {"speed": 2, "stall_jump": 99999}, 400, "out_of_range")
 error("type", "/config", {"speed": "fast"}, 400, "not_a_number")
+error("radio", "/radio", {"mode": "fm"}, 400, "bad_mode"); error("radio, nothing", "/radio", {}, 400, "bad_mode")
+error("change sides, motors locked", "/game/change_sides", {}, 409, "safe_mode")
 val = lambda n: next(x["value"] for x in call("/config")[1]["settings"] if x["name"] == n)
 check("nothing half stored", val("speed"), cfg["speed"]["value"])
 check("store", call("/config", {"speed": 2})[0], 200); check("stored", val("speed"), 2)
@@ -93,6 +102,64 @@ check("engine played", replies >= 3, True)
 call("/engine", {"side": "white"}); call("/game/new", {}); call("/engine", {"enabled": False}); call("/game/new", {})
 time.sleep(1); check("no stray move", call("/game")[1]["moves"], 0)
 call("/engine", {k: old[k] for k in ("enabled", "side", "max_millis")})
+
+# Finished games are kept and come back as PGN
+def games(query=""): return call("/games" + query)[1]["games"]
+def kept_after(last):
+    for _ in range(30):                           # written when the board is at rest
+        g = games()
+        if g and g[0]["id"] > last: return g[0]
+        time.sleep(0.1)
+    return {}
+for bad in ({}, {"unix": 5}, {"unix": "now"}, {"unix": 1798070399, "offset_minutes": 9999}): error(f"time {bad}", "/time", bad, 400, "bad_time")
+check("time", call("/time", {"unix": 1798066799, "offset_minutes": 60})[0], 200)     # one second to midnight, local time
+call("/game/new", {}); time.sleep(0.5); last = games()[0]["id"]
+check("nothing to keep", call("/game/new", {})[0], 200); call("/game/move", {"move": "e2e4"}); call("/game/new", {}); time.sleep(0.5)
+check("one move is not kept", games()[0]["id"], last)
+for m in ("f2f3", "e7e5", "g2g4", "d8h4"): call("/game/move", {"move": m})
+g = kept_after(last); check("kept", (g.get("white"), g.get("black"), g.get("result"), g.get("moves")), ("Human", "Human", "0-1", 4))
+last = g["id"]; code, head, text = pgn(last)
+check("date", g["date"] in ("2026.12.23", "2026.12.24"), True)
+check("file", (code, head["Content-Type"], head["Content-Disposition"]), (200, "application/x-chess-pgn", f'attachment; filename="openphantom-{last}.pgn"'))
+check("text", (text.split("\n\n")[1], f'[Date "{g["date"]}"]' in text, '[Result "0-1"]' in text), ("1. f3 e5 2. g4 Qh4# 0-1", True, True))
+check("same as the running game", pgn("current")[2], text)
+call("/game/new", {}); time.sleep(0.5); check("kept once", games()[0]["id"], last)
+fen = "4k3/P7/8/8/8/8/8/4K3 w - - 0 60"; call("/game/new", {"fen": fen})
+for m in ("a7a8n", "e8e7", "a8c7", "e7d6"): call("/game/move", {"move": m})
+check("running", pgn("current")[2].split("\n\n")[1], "60. a8=N Ke7 61. Nc7 Kd6 *" if call("/game")[1]["result"] == "ongoing" else "60. a8=N {Not enough material} 1/2-1/2")
+g = kept_after(last); check("draw", (g["result"], g["moves"], f'[FEN "{fen}"]' in pgn(g["id"])[2]), ("1/2-1/2", 1, True)); last = g["id"]
+call("/game/new", {})
+for m in ("e2e4", "e7e5", "g1f3", "b8c6", "f1b5"): call("/game/move", {"move": m})
+call("/game/new", {}); g = kept_after(last); check("broken off", (g["result"], g["moves"], pgn(g["id"])[2].split("\n\n")[1]), ("*", 5, "1. e4 e5 2. Nf3 Nc6 3. Bb5 *")); last = g["id"]
+# Sides that change hands
+call("/engine", {"enabled": True, "side": "black", "max_millis": 50, "settings": {"level": 3}})
+def turn(m, who="white"):
+    call("/game/move", {"move": m})
+    for _ in range(50):
+        if call("/game")[1]["turn"] == who: return
+        time.sleep(0.1)
+turn("a2a3"); turn("h2h3"); call("/engine", {"enabled": False})
+for m in ("a7a6", "a7a5", "b7b6", "h7h6"):
+    call("/game/move", {"move": "b2b3" if call("/game")[1]["turn"] == "white" else m})
+    if call("/game/move", {"move": m})[0] == 200: break
+call("/game/new", {}); g = kept_after(last); check("both names", (g["white"], g["black"]), ("Human", "Human and Simon 3"))
+check("comment", "{Human takes over}" in pgn(g["id"])[2].replace("\n", " "), True); last = g["id"]
+# Lists and files
+ids = [x["id"] for x in games()]; check("newest first", (ids, len(ids) <= 20), (sorted(ids, reverse=True), True))
+check("older ones", [x["id"] for x in games(f"?before={ids[1]}")][:2], ids[2:4]); check("before all", games("?before=1"), [])
+error("before what", "/games?before=x", None, 400, "bad_id")
+for bad in ("0", "999999", "x", "", "4294967295", "99999999999", str(last) + "x"): check(f"no file {bad!r}", pgn(bad)[0], 404)
+check("no such thing", call("/games/3")[0], 404)
+for i in range(22):                               # longer than one reply
+    call("/game/new", {})
+    for m in ("f2f3", "e7e5", "g2g4", "d8h4"): call("/game/move", {"move": m})
+    last = kept_after(last).get("id", last)
+check("one page of the list", len(games()), 20)
+code, _, text = pgn("all"); n = text.count("[Event "); listed = 0; before = ""
+while g := games(before): listed += len(g); before = f"?before={g[-1]['id']}"
+check("all of them", (code, n, text.endswith("0-1\n\n"), max(map(len, text.split("\n"))) <= 80), (200, listed, True, True))
+call("/engine", {k: old[k] for k in ("enabled", "side", "max_millis")})
+call("/engine", {"settings": {"level": next(x["value"] for x in old["settings"] if x["name"] == "level")}}); call("/game/new", {})
 
 e = call("/status")[1]
 print(f"{checks} checks, {fails} failed; engine {old['name']}, heap free {e['heap_free']}, lowest {e['heap_low']}")

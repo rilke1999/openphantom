@@ -1,4 +1,4 @@
-# Phantom chessboard without the iOS app
+# OpenPhantom: open firmware for the Phantom chessboard
 
 > **⚠️ Experimental — and that's the whole point.** Flashing custom firmware
 > replaces the manufacturer's software. If you try it, you quite possibly **void
@@ -20,11 +20,59 @@
 > Details: [docs/HARDWARE-FINDINGS.md](docs/HARDWARE-FINDINGS.md). What is missing and
 > what comes next: [docs/ROADMAP.md](docs/ROADMAP.md).
 
-Status 2026-12-23. Protocol reference: [docs/API.md](docs/API.md). Findings from the stock 3.x firmware: [docs/STOCK-FIRMWARE-FINDINGS.md](docs/STOCK-FIRMWARE-FINDINGS.md). **Custom-firmware plan (WiFi REST): [docs/CUSTOM-FIRMWARE.md](docs/CUSTOM-FIRMWARE.md).** Bring-up & testing vs stock: [docs/BRINGUP-AND-TESTING.md](docs/BRINGUP-AND-TESTING.md). Read-only probe: [tools/phantom_probe.py](tools/phantom_probe.py). Firmware images: [firmware/](firmware/).
+OpenPhantom runs on the board itself. Plug it in, open `http://openphantom.local`, play.
+No app, no account, no cloud. MIT licence.
 
-**You very likely do not need the app, new firmware or a screwdriver.** The board is controlled over unprotected Bluetooth LE, the protocol is largely known, and two open-source projects already drive it. None of this has been tried on your board yet.
+## What it does
 
-## What exists
+| | Status (2026-12-23) |
+|---|---|
+| Homing, moves, captures, castling by the board's motors | works on one real board, each tried a few times |
+| **Simon**, a chess engine on the board | plays on the real board; no complete game yet |
+| Chess clock, beeps, king in check and mated, change of sides by the motors, games as PGN | tested in emulation only |
+| Web page and [REST API](docs/REST.md) over WiFi | works on the real board |
+| Homes by itself at start, moves pieces back to the middle of their squares | tested in emulation only |
+| [Bluetooth mode](docs/BLUETOOTH.md) for the original Phantom app | tested in emulation only, not with the app yet |
+| WiFi setup from the phone, reset without a cable | works, see [REST.md](docs/REST.md#wifi-and-reset) |
+
+> **The board moves by itself**: it homes about 7 seconds after it is switched on, and may then
+> move pieces to the middle of their squares. Both can be switched off in the settings.
+
+## Try it
+
+1. **Back up your board first.** 4 MB over USB-C, no screwdriver. Only this copy brings the
+   original firmware back: [how](openphantom/README.md#build--flash).
+2. Build and flash: [openphantom/README.md](openphantom/README.md). The default build is **safe
+   mode**: it reads the sensors and moves nothing. Start with that.
+3. Read what to check before the motors are allowed to run:
+   [docs/BRINGUP-AND-TESTING.md](docs/BRINGUP-AND-TESTING.md).
+
+No board at hand, or careful with yours? The firmware also runs in an emulator with a model of
+the board, motors and pieces included: [sim/esp32sim](sim/esp32sim/README.md).
+
+## Where to find things
+
+| | |
+|---|---|
+| [openphantom/](openphantom/README.md) | the firmware, its web page and its tests |
+| [sim/esp32sim/](sim/esp32sim/README.md) | the emulated board, and the comparison with the original firmware |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | what is missing, and the goals in numbers |
+| [docs/REST.md](docs/REST.md) | the WiFi interface |
+| [docs/BLUETOOTH.md](docs/BLUETOOTH.md) | Bluetooth mode |
+| [docs/API.md](docs/API.md), [docs/BLE-BEHAVIOUR.md](docs/BLE-BEHAVIOUR.md) | the original's Bluetooth protocol, and how the original behaves |
+| [docs/ENGINE-API.md](docs/ENGINE-API.md) | plug in your own chess engine |
+| [docs/HARDWARE-FINDINGS.md](docs/HARDWARE-FINDINGS.md) | pins, sensors, motors, mainboard versions |
+| [docs/STOCK-FIRMWARE-FINDINGS.md](docs/STOCK-FIRMWARE-FINDINGS.md) | findings from the stock 3.x firmware |
+| [docs/MEMORY-AND-RADIO.md](docs/MEMORY-AND-RADIO.md) | memory, and why WiFi and Bluetooth do not run together |
+
+## Without new firmware
+
+The stock firmware can be controlled over Bluetooth as it is: without pairing, by any program
+that knows the [protocol](docs/API.md). The projects below do that. [tools/phantom_probe.py](tools/phantom_probe.py)
+only reads: it shows the firmware version and what a board offers
+(`uv run tools/phantom_probe.py --listen 60`).
+
+## What else exists
 
 | Item | Finding |
 |---|---|
@@ -38,53 +86,8 @@ Status 2026-12-23. Protocol reference: [docs/API.md](docs/API.md). Findings from
 
 So the "open firmware" promise is partly met: real source was published, but it is outdated and, without a licence, not open source in the usual sense.
 
-## Options
-
-| | Option | Opening the board | Risk | Verdict |
-|---|---|---|---|---|
-| 1 | Control it from your Mac over Bluetooth with Python | No | Low | **Start here** |
-| 2 | Home Assistant integration | No | Low | Good second step. Firmware 0.3.2+ needs an ESP32 as Bluetooth proxy (about $10) |
-| 3 | Your own bridge (ESP32 or Mac) offering HTTP or MQTT | No | Low | The open API you were promised, built on option 1 |
-| 4 | Flash the published 0.1.6 source | Maybe | **High** | Not now |
-
-### Why not flash now
-
-- 0.1.6 is a downgrade: older protocol, probably incompatible with the current app and both community projects.
-- The 0.3.x image is not public, so **you could not go back** without first copying your board's flash.
-- It drives motors and electromagnets, and hardware revisions may differ.
-
-The source is usable, though. It does not compile as published on a Mac because of one misspelled include (`preferences.h` should be `Preferences.h`); with that corrected it builds to an 895 KB image, 68 % of its slot. Nothing was flashed.
-
-## Firmware (findings from the stock 3.x firmware)
-
-Full detail in [docs/STOCK-FIRMWARE-FINDINGS.md](docs/STOCK-FIRMWARE-FINDINGS.md). The headlines:
-
-- **The chip is a classic ESP32** (Wi-Fi + Bluetooth in silicon), but the firmware **does not use Wi-Fi** — the Wi-Fi driver isn't even linked in. The board is BLE-only. Wi-Fi would need your own firmware.
-- **Updates are not signature-checked.** The board accepts any valid ESP32 image over Bluetooth. Good for you (flash your own firmware, no case-opening), but it means anyone in Bluetooth range could reflash it — the link is unauthenticated.
-- **Two extra characteristics in 0.3.2+** (`250e79ac-…`, `8214eea7-…`) are an on-board debug **log**, not needed for play.
-- **The Linux/BlueZ write failure is not a firmware lock** — it's a 23-byte MTU issue on BlueZ. The command channel accepts 512-byte writes.
-
-## USB-C — carries data (from the FCC internal photos)
-
-The FCC internal photos for FCC ID **2BD3K-PHANTOM** (applicant Wonder Substance Inc, granted 2024-03-18, 2402–2480 MHz = Bluetooth only) show the mainboard. Findings:
-
-- The MCU is an **ESP32-WROOM** module (PCB antenna, labelled "BT/WIFI ANT") — classic ESP32, matching the firmware.
-- **A 16-pin SOIC sits immediately beside the USB-C connector**, in the exact spot and package of a **CH340-class USB-to-UART bridge**. So the USB-C is wired for **data (USB serial)**, not charge-only.
-- **Power comes in through a separate barrel jack** next to it — the USB-C is a data/service port, not the power input.
-
-**CONFIRMED on hardware (2026-12-23):** plugging the board into a Mac over USB-C enumerated `/dev/cu.usbserial-110`, a **CH340** bridge (USB `0x1A86:0x7523`). The ESP32 boots and streams its 115200 debug log over USB-C on USB power alone; a reset shows the full boot + calibration banner. So USB-C is a working **serial console** and the primary flash path. See [tools/serial-capture.md](tools/serial-capture.md) and [docs/OpenPhantom-Spec.md](docs/OpenPhantom-Spec.md). (esptool auto-reset into *download* mode — DTR/RTS timing — still to be confirmed for one-cable flashing.) The stock firmware accepts **no commands** over serial, so with stock firmware USB-C is good for logs, backup and flashing — control needs custom firmware ([OpenPhantom](docs/OpenPhantom-Spec.md)).
-
-## Next steps
-
-1. Close the Phantom app and switch the board on. **Do not accept a firmware update for now**: 0.3.2 and 0.3.3 made Linux access harder.
-2. Run the probe in **Terminal.app** and allow Bluetooth when asked:
-   `uv run phantom_probe.py --listen 60`
-3. Move a pawn by hand while it listens. The saved JSON shows the firmware version, the protocol generation and any undocumented characteristics.
-4. Plug in USB-C and do the check above.
-
 ## Not verified
 
-- Everything on your physical board: firmware version, characteristics, behaviour.
-- Whether 0.3.x accepts unsigned updates over Bluetooth, as the 0.1.6 source does.
-- The points where sources disagree, listed in [docs/API.md](docs/API.md).
 - The original Kickstarter wording: the page refused automated access.
+- Mainboard version 1: never tried.
+- The points where sources disagree, listed in [docs/API.md](docs/API.md).

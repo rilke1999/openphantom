@@ -3,7 +3,7 @@
 ## What runs today
 
 - `test/native/run.sh`: chess rules (perft), hand-move detection, routing between
-  pieces, Simon. On the desktop, no hardware, a few seconds.
+  pieces, Simon, PGN, the store of games under power cuts, the Bluetooth session. On the desktop, no hardware, a few seconds.
 - `test/rest_smoke.py`: the REST API of a running firmware. Works against
   `sim/esp32sim/run-openphantom.sh`, which boots the real binary in emulation.
 

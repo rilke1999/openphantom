@@ -13,7 +13,7 @@ have been **measured on a real board**, not when the code is written.
 | WiFi, web page, REST API | Free memory once fell to 9 KB during a game |
 | Recognising moves made by hand | Stops working when a piece stands too far off the middle |
 | | Centring: built, only tested in emulation |
-| | Bluetooth and the original app: not built |
+| | Bluetooth mode for the original app: built, only tested in emulation |
 | | Mainboard version 1: never tried |
 
 ## Rules for every stage
@@ -71,7 +71,7 @@ does with the stock firmware. The protocol is described in [API.md](API.md).
 - Bluetooth and WiFi together do not leave enough memory next to Simon
   ([audit](MEMORY-AND-RADIO.md)). Decided: one firmware with two modes. WiFi mode has the page, the API and
   Simon; Bluetooth mode has the original app and no Simon. Changing the mode restarts the board.
-- A way back to WiFi mode without the page, for example three quick starts.
+- A way to change the mode without the page: pawns on the middle squares when switching on. Built, only tested in emulation.
 - The app's own firmware update must not damage the board or our settings.
 
 **Goals:** every command in API.md compared, no unexplained difference. 5 complete games with
@@ -88,7 +88,7 @@ the original app. The goals of stage 3 still hold.
 
 ## Later
 
-Chess clocks, thinking on the person's time, sounds, a show mode with famous games, online
+Thinking on the person's time, a show mode with famous games, online
 play, encrypted connections.
 
 ## Smaller code, assembler?

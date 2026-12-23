@@ -52,9 +52,9 @@ inline void moveText(const Move& m, char out[6]) {
     squareName(m.from, out); squareName(m.to, out + 2); out[4] = m.promo; out[5] = 0;
 }
 
-enum class Result : uint8_t { Ongoing, Checkmate, Stalemate, Repetition, FiftyMoves, Material };
+enum class Result : uint8_t { Ongoing, Checkmate, Stalemate, Repetition, FiftyMoves, Material, Time };
 inline const char* resultName(Result r) {
-    static const char* const n[] = {"ongoing","checkmate","stalemate","repetition","fifty_moves","material"};
+    static const char* const n[] = {"ongoing","checkmate","stalemate","repetition","fifty_moves","material","time"};
     return n[(int)r];
 }
 
@@ -65,6 +65,7 @@ public:
     char at(int s) const { return sq_[s]; }          // 'P'..'k', 0 = empty
     bool whiteToMove() const { return white_; }
     uint16_t halfmoves() const { return half_; }
+    uint16_t fullmoves() const { return full_; }     // number of the next move, from 1
 
     // One bit per occupied square.
     uint64_t occupancy() const {
@@ -308,12 +309,21 @@ private:
 class MoveDetector {
 public:
     explicit MoveDetector(int need = 10) : need_(need) {}
-    void reset() { synced_ = false; lifted_ = 0; stable_ = 0; }
+    void reset() { wrong_ = synced_ = false; lifted_ = 0; stable_ = 0; }
+
+    // The board's own move has arrived, the sensors have confirmed it: no need to see the
+    // whole position at rest first. The answer may already be in a hand.
+    void trust() { synced_ = true; }
 
     // True once the real board has matched the game position since reset().
     bool synced() const { return synced_; }
 
+    // After feed(): the pieces have just come to rest in a way that no legal move leads to.
+    // Told once. A piece in the hand, or half of a castling, is not wrong.
+    bool wrong() const { return wrong_; }
+
     bool feed(const Board& b, uint64_t occ, Move& out) {
+        wrong_ = false;
         const uint64_t want = b.occupancy();
         if (synced_) lifted_ |= want & ~occ;
         stable_ = (occ == last_) ? stable_ + 1 : 0;
@@ -321,22 +331,31 @@ public:
         if (stable_ != need_) return false;          // judge each resting state once
         if (occ == want) { synced_ = true; lifted_ = 0; return false; }
         if (!synced_) return false;
+        const uint64_t extra = occ & ~want, missing = want & ~occ;
+        bool onTheWay = false;                       // to some legal move
         Move list[218]; int found = 0;
         const int n = b.moves(list, 218);
         for (int i = 0; i < n; i++) {
             if (list[i].promo && list[i].promo != 'q') continue;
             const int cap = b.captureSquare(list[i]);
-            if (cap >= 0 && !(lifted_ >> cap & 1)) continue;
             Board t(b); t.apply(list[i]);
-            if (t.occupancy() == occ) { out = list[i]; found++; }
+            const uint64_t then = t.occupancy();
+            onTheWay |= !(extra & ~then) && !(missing & then);
+            if (cap >= 0 && !(lifted_ >> cap & 1)) continue;
+            if (then == occ) { out = list[i]; found++; }
         }
+        // A piece was taken off, its square is full again, and the piece that is missing
+        // cannot take it: an illegal capture.
+        const uint64_t taken = lifted_ & ~missing;
+        const bool capture = !extra && !found && taken && missing && !(missing & (missing - 1));
+        wrong_ = found == 0 && ((extra && !onTheWay) || capture);
         return found == 1;
     }
 
 private:
     int need_, stable_ = 0;
     uint64_t last_ = 0, lifted_ = 0;
-    bool synced_ = false;
+    bool synced_ = false, wrong_ = false;
 };
 
 } // namespace chess
