@@ -337,6 +337,7 @@ function notes(){
  if(swapNote)add(swapNote);
  if(eng&&eng.error)add('Simon found no move.',1,'Try again',()=>post('/engine').then(()=>refresh(ENGINE)));
  if(game.sorting==='stopped')add('Not every piece is on its new square yet.',0,can&&'Go on',()=>post('/game/change_sides'));
+ if(game.sorting==='waiting')add(game.to?'Please put the piece'+(game.from?' that comes from '+game.from:'')+' on '+game.to+'. Then the board goes on.':'A piece'+(game.from?' from '+game.from:'')+' is on its way to the edge of the board. Please put it there, then the board goes on.');
  if(game.sorting)miss=extra=[];
  // Differences only after 3 s: a piece may be in a hand
  const d=miss+'/'+extra,count=miss.length+extra.length,on=' on '+miss.join(', ');
@@ -495,7 +496,7 @@ function onEvent(m){
  else if(m.type==='game'){
   if(m.event==='wrong_move')return toast('Not a legal move',true);
   if(m.event==='time_up'){log('Time is up');loadGames();return refresh();}
-  if(m.event[0]==='s'||m.event==='repeat'){log({sorted:'All pieces are in place',repeat:'The interrupted move is made again'}[m.event]||'Carrying the pieces stopped');return refresh();}
+  if(m.event[0]==='s'||m.event==='repeat'){log({sorted:'All pieces are in place',sort_waits:'A piece lies between two squares',repeat:'The interrupted move is made again'}[m.event]||'Carrying the pieces stopped');return refresh();}
   log(m.event==='new'?'New game':pretty(m.move)+' by '+m.by+(m.result?', '+m.result:''));sel=null;
   swapNote=m.swap_piece?'Replace the pawn on '+m.move.slice(2,4)+' by a '+NAME[m.swap_piece.toLowerCase()]+' by hand.':'';
   if(!m.move)rec={m:[],fen:START};else if(rec.m.at(-1)!==m.move)rec.m.push(m.move);

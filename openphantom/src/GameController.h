@@ -94,6 +94,7 @@ private:
     // Sorting: one piece at a time from sortNow_ to the position of the game
     enum class Sort : uint8_t { No, Runs, Stopped };
     std::atomic<Sort>     sort_{Sort::No};
+    std::atomic<bool>     sortWaits_{false};           // for a person: a piece lies between two squares
     std::atomic<bool>     paused_{false};
     pieces::Position      sortNow_, sortBefore_;
     int                   sortTries_ = 0;

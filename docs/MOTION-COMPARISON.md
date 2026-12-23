@@ -144,8 +144,8 @@ the board. Homing has since worked once on the real board, see
 
 | Function of the stock firmware | OpenPhantom |
 |---|---|
-| Play over Bluetooth with the maker's app | planned as a mode |
-| Sounds | missing |
+| Play over Bluetooth with the maker's app | built as a [mode](BLUETOOTH.md), not tried with the app yet |
+| Sounds | a few tones; not heard on a real board yet |
 | Homing with infrared sensors | not planned; marked as not working on our board |
 | Firmware update over Bluetooth | missing; over USB only |
 | Battery percentage on version 1 boards (estimated from time) | reported as unknown |

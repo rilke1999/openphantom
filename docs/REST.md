@@ -127,7 +127,8 @@ memory and whether the router answers.
   a time (about three minutes with all of them), and Simon takes the other colour. So you play the other colour from the same seat. It
   needs a homed board whose pieces stand as in the game (`not_homed`, `board_differs`).
   Meanwhile `GET /game` has `sorting: "running"`. After `/stop` it is `"stopped"`; home, and
-  the same command goes on, provided the piece that was on its way stands on its old or its new square.
+  the same command goes on. If a piece lies between two squares, it is `"waiting"` until somebody
+  has put the piece that comes from `from` on `to` (one of them is missing for a place at the edge).
   `turned: true` means that White sits at the far end. Squares keep their names of the game.
 - Simon moves only if the board fits the game: nothing on a square that should be empty, and
   at most two pieces too far off the middle to be seen.

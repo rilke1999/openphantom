@@ -460,28 +460,44 @@ def sides(a):
         b.play("d2d4", "hand"); b.play("c2c4")
     b.setup(START, "white"); simon("opening a new game"); b.play(some(), "hand")
 
+def carried(b, what):
+    """Wait for the end of a change of sides."""
+    t = b.now
+    b.until(lambda: "sorting" not in b.get("/game"), 600, "the pieces to change ends"); b.rest(); b.matches()
+    b.note(f"{what}: {b.now - t:.0f} s"); b.check(what)
+
 def turn(a):
-    """the motors carry all pieces to the other end, also after Stop, and the game goes on"""
+    """the motors carry all pieces to the other end, and the game goes on there"""
     b = Board(a, "turn"); yield b
-    def carried(what):
-        t = b.now
-        b.until(lambda: "sorting" not in b.get("/game"), 600, "the pieces to change ends"); b.rest(); b.matches()
-        b.note(f"{what}: {b.now - t:.0f} s"); b.check(what)
     for m in "e2e4", "d7d5", "e4d5": b.play(m)                # one piece in the tray
     b.engine("white"); b.engine(None)                         # so that Simon is black after the change
     b.post("/game/change_sides"); b.turned = True
     if b.api("/game/move", {"move": "d8d5"}).get("error") != "busy": b.wrong("a move is accepted while the pieces change ends")
-    carried("everything at the other end")
+    carried(b, "everything at the other end")
     b.play("d8d5"); b.play("b1c3", "hand"); b.play("d5a5", "hand")
     b.engine("black"); b.play("g1f3"); b.play(b.rnd.choice(b.pos.moves()), "hand")
-    b.engine(None)
-    b.post("/game/change_sides"); b.turned = False; b.pause(20); b.events(); carrying(b)
+
+def turnstop(a):
+    """Stop while the pieces change ends; the person puts one right, and it goes on"""
+    b = Board(a, "turnstop"); yield b
+    b.setup("4k3/pp6/8/8/8/8/6PP/4K3 w - - 0 1")
+    b.post("/game/change_sides"); b.turned = True; b.pause(4); b.events()
+    # Until it has let go of a piece between two squares
+    b.until(lambda: any(abs((v / 50 + 3.5) % 1 - 0.5) < 0.2 for _, *at in b.look() for v in at), 60, "a piece between two squares")
     b.post("/stop"); b.rest(); b.pause(1)
     if b.get("/game").get("sorting") != "stopped": b.wrong("Stop does not stop the change of sides")
     b.home(); b.post("/game/change_sides"); b.pause(3)
-    # The piece that Stop left between two squares goes on by hand
-    b.note("after Stop: " + str(b.get("/game").get("sorting")) + ", " + b.state())
-    b.refill(); b.post("/game/new", fen=b.pos.key() + " 0 1"); b.anew(b.pos.key() + " 0 1"); b.matches(); b.check("Stop in the middle, put right by hand")
+    g = b.get("/game"); b.note(f"after Stop: {g.get('sorting')}, from {g.get('from')} to {g.get('to')}")
+    if g.get("sorting") == "waiting":                         # the person puts the piece where the page says
+        there = ["."] * 64
+        for p, x, y in b.look():
+            f, r = 3.5 - x / 50, 3.5 - y / 50
+            off = 50 * math.hypot(f - round(f), r - round(r))
+            if off > 8 and -0.5 < f < 7.5 and -0.5 < r < 7.5: sq = number(g["to"]) if g.get("to") else None
+            else: sq = 8 * round(r) + round(f) if 0 <= round(f) < 8 and 0 <= round(r) < 8 else None
+            if sq is not None: there[sq] = p
+        b.hand("fen " + "/".join("".join(c if c != "." else "1" for c in there[8 * r:8 * r + 8]) for r in range(7, -1, -1))[::-1]); b.tray = []
+    carried(b, "goes on after Stop"); b.play(b.rnd.choice(b.pos.moves()))
 
 def king(a):
     """check: the king trembles on its square; mate: it shakes and leaves the board. Simon on and off"""
@@ -674,7 +690,7 @@ def obstacle(a):
     b.setup("4k3/8/8/8/R7/8/8/4K3 w - - 0 1"); blocked("with a piece", "a4h4", 40)
     b.play("e8e7"); b.play("h4a4")
 
-SCENARIOS = {f.__name__: f for f in (game, captures, castling, pawns, sides, turn, sign, king, clock, stop, unhomed, quick, centre, obstacle)}
+SCENARIOS = {f.__name__: f for f in (game, captures, castling, pawns, sides, turn, turnstop, sign, king, clock, stop, unhomed, quick, centre, obstacle)}
 
 
 def run(a, key):

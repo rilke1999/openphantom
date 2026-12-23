@@ -402,10 +402,14 @@ void GameController::sortStep() {
     {
         Lock l(lock_);
         if (!fits(sortNow_)) {
-            if (!fits(sortBefore_)) return;            // a person has to look; goes on when the board is right
+            if (!fits(sortBefore_)) {                  // a person has to look; goes on when the board is right
+                if (!sortWaits_) { sortWaits_ = true; core_.publish("{\"type\":\"game\",\"event\":\"sort_waits\"}"); }
+                return;
+            }
             sortNow_ = sortBefore_;                    // the last piece has not moved
             if (++sortTries_ > 2) { sort_ = Sort::Stopped; core_.publish("{\"type\":\"game\",\"event\":\"sort_stopped\"}"); return; }
         } else if (memcmp(&sortNow_, &sortBefore_, sizeof sortNow_)) sortTries_ = 0;
+        sortWaits_ = false;
         pieces::Position goal;
         for (int s = 0; s < 64; s++) goal.at[chess::rankOf(s) + 1][chess::fileOf(s) + 1] = board_.at(s);
         int ff, fr, tf, tr;
@@ -530,7 +534,14 @@ void GameController::gameJson(JsonObject o) {
     if (opening_) o["opening"] = opening_;
     o["board_matches"] = result_ == chess::Result::Ongoing ? detector_.synced() : seen_ == onBoard();
     o["turned"] = settings_.get(Set::Turned) != 0;     // White sits at the far end
-    if (sort_ != Sort::No) o["sorting"] = sort_ == Sort::Runs ? "running" : "stopped";
+    if (sort_ != Sort::No) o["sorting"] = sort_ == Sort::Stopped ? "stopped" : sortWaits_ ? "waiting" : "running";
+    if (sort_ == Sort::Runs && sortWaits_) {
+        for (int r = 1; r <= 8; r++) for (int f = 1; f <= 8; f++) {      // the piece that is under way
+            char name[3]; chess::squareName((r - 1) * 8 + f - 1, name);
+            if (sortBefore_.at[r][f] && !sortNow_.at[r][f]) o["from"] = String(name);
+            if (!sortBefore_.at[r][f] && sortNow_.at[r][f]) o["to"] = String(name);
+        }
+    }
     if (paused_) o["paused"] = true;
     o["engine_thinking"] = thinking_.load();
 }
