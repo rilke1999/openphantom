@@ -32,7 +32,8 @@ No app, no account, no cloud. MIT licence.
 - **The king** trembles in check. Mated, he shakes and leaves the board.
 - **Beeps** for a move that is not legal, and when the time is up.
 - **Games are kept** on the board, about 120 of them. Download them from the page as PGN.
-- **With the original Phantom app** instead: [Bluetooth mode](docs/BLUETOOTH.md), without web page and Simon.
+- **With the original Phantom app** instead: [Bluetooth mode](docs/BLUETOOTH.md), without web page and Simon. The app's show of famous games
+  runs there too.
 
 **Choosing the mode without a screen:** push pawns to the middle squares, then switch the board on.
 Two side by side (d4 and e4) mean Bluetooth, all four (d4, e4, d5, e5) mean WiFi. The motors
@@ -49,7 +50,7 @@ take the pawns home afterwards.
 | Chess clock, beeps, king in check and mated, change of sides by the motors, games as PGN | tested in emulation only |
 | Choosing the mode with pawns on the middle squares | tested in emulation only |
 | Web page and [REST API](docs/REST.md) over WiFi | works on the real board |
-| [Bluetooth mode](docs/BLUETOOTH.md) for the original Phantom app | plays with the app and its Stockfish on the real board: a game of 11 moves each, all pieces put back afterwards. The show of famous games is missing |
+| [Bluetooth mode](docs/BLUETOOTH.md) for the original Phantom app | plays with the app and its Stockfish on the real board: a game of 11 moves each, all pieces put back afterwards. Pawn promotion and the show of famous games: built, tested in emulation only |
 | WiFi setup from the phone, reset without a cable | works, see [REST.md](docs/REST.md#wifi-and-reset) |
 
 > **The board moves by itself**: it homes about 7 seconds after it is switched on, then pulls

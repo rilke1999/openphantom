@@ -21,3 +21,7 @@ openphantom/.pio/
 
 # esp32sim stock images (vendor binaries sliced from the backup, local only)
 /sim/esp32sim/stock/
+
+# Tools, recordings and analysis of this project that stay on this computer: they contain
+# findings and parts of vendor files
+/local/

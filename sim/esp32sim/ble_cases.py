@@ -47,7 +47,7 @@ UUID = {
     "SCULPTURE": "7eeaef37-1078-4462-9fcc-1a2a1152da45", "LOG": "250e79ac-f0d7-43cc-ad6a-63544b5c6663",
     "LOG_CONTROL": "8214eea7-9748-4b70-809b-5a45b6096ccc",
 }
-SUBSCRIBE = ("GAME", "STATE", "SELECT_MODE", "MATRIX", "DIAG", "BATTERY")
+SUBSCRIBE = ("GAME", "STATE", "SELECT_MODE", "MATRIX", "DIAG", "BATTERY", "SCULPTURE")
 
 
 def matrix(fen):
@@ -60,6 +60,7 @@ POSITIONS = {
     "START": matrix(START),
     "CASTLE": matrix("rnbqkbnr/pppppppp/8/8/2B5/5N2/PPPPPPPP/RNBQK2R"),
     "CENTRE": matrix("rnbqkbnr/pppp1ppp/8/4p3/3P4/8/PPP1PPPP/RNBQKBNR"),
+    "PROMOTE": matrix("1nbqkbnr/Pppppppp/8/8/8/8/1PPPPPPP/RNB1KBNR"),     # the white queen lies in the lane
     "OPEN": matrix("rnbqkbnr/pppp1ppp/4p3/8/3P4/5N2/PPP1PPPP/RNBQKB1R"),
 }
 
@@ -387,6 +388,106 @@ CASES["screen"] = [
         sleep 0.5
         piece g1 K
         piece f1 R
+    """),
+]
+
+CASES["promote"] = [
+    ("promote_hand", "a pawn moved to the last rank by hand: the app answers with the letter of the piece", r"""
+        connect
+        sleep 1
+        game PROMOTE W 1
+        hand a7a8
+        see GAME ~ ^\x03M 1 a7-a8$
+        write GAME 03 "Q"
+        see STATE ~ ^BLE Playing$ in 20
+        sleep 0.5
+        piece a8 Q
+    """),
+    ("promote_app", "the app's pawn: the letter stands at the end of the move", r"""
+        write GAME 02 "M h7-h6 E"
+        see STATE ~ ^Board Playing$ in 12
+        game START W 2
+        game PROMOTE W 2
+        write GAME 02 "M a7-a8 Q"
+        see GAME ~ ^\x08CLEAN in 25
+        then GAME ~ ^\x0c
+        then STATE ~ ^Board Playing$
+        sleep 0.5
+        piece a8 Q
+    """),
+    ("sensors_asked", "opcode 08 without anything: 100 characters, 0 is a piece", r"""
+        write GAME 08
+        see GAME ~ ^\x08[01]{100}$
+    """),
+]
+
+CASES["menu"] = [
+    ("menu_centre", "SELECT_MODE 7 centres the pieces, then HOME", r"""
+        connect
+        see STATE ~ ^HOME$ in 100
+        write SELECT_MODE "7"
+        see STATE ~ ^Snap to Center$
+        then STATE ~ ^Snapping Pieces$
+        see SELECT_MODE ~ ^3$ in 80
+        see STATE ~ ^HOME$ in 5
+    """),
+    ("menu_recalibrate", "SELECT_MODE 8 looks for the zero point again, then HOME", r"""
+        write SELECT_MODE "8"
+        see STATE ~ ^Recalibration$
+        then STATE ~ ^Homing$
+        see SELECT_MODE ~ ^3$ in 40
+        see STATE ~ ^HOME$ in 5
+    """),
+]
+
+CASES["show"] = [
+    ("show_app", "the show of famous games, started as the app does", r"""
+        connect
+        see STATE ~ ^HOME$ in 100
+        write SCULPTURE 09 02 "11,1-2-3-4-5-6-7-8-9-10-11"
+        write SCULPTURE 01
+        write SELECT_MODE "1"
+        see STATE ~ ^Snapping Pieces$
+        write SCULPTURE 05 "0"
+        see STATE ~ ^Running$ in 100
+        see MATRIX ~ ^CLEAN: Match\.,[.a-zA-Z]{100},
+        sleep 12
+        piece e4 P
+        piece c6 p
+        piece d4 P
+    """),
+    ("show_pause", "pause, one move on, one back, go on; the texts are the original's, swapped", r"""
+        write SCULPTURE 02
+        see STATE ~ ^Running$ in 5
+        sleep 6
+        write SCULPTURE 0a "1"
+        see GAME ~ ^\x08CLEAN in 12
+        sleep 2
+        write SCULPTURE 0a "0"
+        see GAME ~ ^\x08CLEAN in 15
+        sleep 2
+        write SCULPTURE 01
+        see STATE ~ ^Paused$ in 5
+        see GAME ~ ^\x08CLEAN in 15
+    """),
+    ("show_next", "another game: the pieces go back first", r"""
+        write SCULPTURE 05 "6"
+        see STATE ~ ^Setting Up$ in 15
+        see SCULPTURE ~ ^\x011,6$ in 100
+        then STATE ~ ^Running$
+        sleep 8
+        piece e4 P
+    """),
+    ("show_leave", "SELECT_MODE 3 puts the pieces back and ends at HOME", r"""
+        write SELECT_MODE "3"
+        see STATE ~ ^Setting Up$ in 15
+        see SCULPTURE ~ ^\x010,7$ in 100
+        see STATE ~ ^HOME$ in 5
+        piece e2 P
+        write SCULPTURE 00
+        see SCULPTURE ~ ^\x001,0,1,1$
+        write SCULPTURE 09
+        see SCULPTURE ~ ^\x09\x02
     """),
 ]
 

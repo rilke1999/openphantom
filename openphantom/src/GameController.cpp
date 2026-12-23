@@ -390,7 +390,7 @@ const char* GameController::changeSides() {
     settings_.set(Set::Turned, !settings_.get(Set::Turned));
     settings_.set(Set::EngineSide, !settings_.get(Set::EngineSide));
     sortNow_ = sortBefore_ = p.turned();
-    sortTries_ = 0; mayRepeat_ = repeat_ = false; paused_ = false;
+    sortTries_ = 0; sortLooked_ = true; mayRepeat_ = repeat_ = false; paused_ = false;
     detector_.reset(); gen_++;
     sort_ = Sort::Runs;
     return nullptr;
@@ -398,7 +398,7 @@ const char* GameController::changeSides() {
 
 void GameController::sortFrom(const pieces::Position& now) {
     Lock l(lock_);
-    sortNow_ = sortBefore_ = now; sortTries_ = 0;
+    sortNow_ = sortBefore_ = now; sortTries_ = 0; sortLooked_ = false;
     sort_ = Sort::Runs;
 }
 
@@ -414,6 +414,13 @@ void GameController::sortStep() {
     {
         Lock l(lock_);
         if (!fits(sortNow_)) {
+            // One of them may stand too far off the middle to be seen: pull there, once
+            if (!sortLooked_) {
+                sortLooked_ = true;
+                Command look{}; look.type = CmdType::Centre; look.id = nextId_++; look.unseen = true; look.squares = sortNow_.squares();
+                core_.enqueue(look);
+                return;
+            }
             if (!fits(sortBefore_)) {                  // a person has to look; goes on when the board is right
                 if (!sortWaits_) { sortWaits_ = true; core_.publish("{\"type\":\"game\",\"event\":\"sort_waits\"}"); }
                 return;

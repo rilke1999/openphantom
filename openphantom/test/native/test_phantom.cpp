@@ -308,7 +308,7 @@ static void signs() {
     CHECK(sign("8/8/8/8/3PP3/8/8/8") == ble && sign("8/8/8/3P4/4P3/8/8/8") == ble && sign("8/8/8/3PP3/3PP3/8/8/8") == wifi);
     CHECK(sign("rnbqkbnr/pppppppp/8/8/3PP3/8/PPP2PPP/RNBQKBNR") == ble);       // two pawns side by side
     CHECK(sign("rnbqkbnr/ppp2ppp/8/3pp3/3PP3/8/PPP2PPP/RNBQKBNR") == wifi);
-    CHECK(sign("8/8/8/8/3P4/8/8/8") == none && sign("8/8/8/3PP3/3P4/8/8/8") == none);
+    CHECK(sign("8/8/8/8/3P4/8/8/8") == none && sign("8/8/8/3PP3/3P4/8/8/8") == wifi);
     for (const char* game : { "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR", "rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR",
                               "rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR", "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R" }) CHECK(sign(game) == none);
 }
@@ -350,6 +350,96 @@ static void lastWord() {
     }
 }
 
+static const char* PROMO = "1nbqkbnr/Pppppppp/8/8/8/8/1PPPPPPP/RNB1KBNR";     // the white queen, a black pawn and a rook lie on the lane
+static void promotion() {
+    // By hand: the app's yes is the letter of the piece. A hand's pawn stays while the pieces are exchanged
+    for (const char* yes : { "Q", "q" }) {
+        Bench l; l.open("1"); l.game(START, [] { Position p; p.fromFen(PROMO); return p.matrix(); }() + ",W"); l.ticks(12); l.finish(); l.ticks(5);
+        l.game(SIDE, "1"); l.ticks(3); l.did.clear(); l.heard.clear();
+        l.put("a7", "a8"); CHECK(l.has("GAME 3 M 1 a7-a8"));
+        l.game(HUMAN, yes); l.ticks(2); CHECK(l.state() == "Board Playing"); l.finish();
+        CHECK(l.did == "carry;carry;" && l.state() == "BLE Playing" && l.link.position().at[8][1] == 'Q' && l.at("a8"));
+    }
+    // By the app, by the player's screen, with E, and with no such piece on the lane
+    for (const char* t : { "\2M a7-a8 Q", "\4M a7-a8 Q", "\2M a7-a8 E", "\2M a7-a8 N" }) {
+        Bench l; l.open("1"); l.game(START, [] { Position p; p.fromFen(PROMO); return p.matrix(); }() + ",W"); l.ticks(12); l.finish(); l.ticks(5);
+        l.game(SIDE, *t == 2 ? "2" : "1"); l.ticks(3); l.did.clear(); l.heard.clear();
+        l.link.written(Char::Game, t); l.ticks(3); CHECK(l.did == "play a7-a8;");
+        l.at("a7") = false; l.at("a8") = true; l.done(); l.ticks(2); l.finish();
+        const bool queen = t[9] == 'Q';
+        CHECK(l.link.position().at[8][1] == (queen ? 'Q' : 'P') && l.did == (queen ? "play a7-a8;carry;carry;" : "play a7-a8;"));
+        CHECK(l.state() == (*t == 2 ? "Board Playing" : "BLE Playing") && l.has("GAME 12") == (*t == 2) && l.has("GAME 8 CLEAN: Match.,,"));
+    }
+}
+
+// The show: here the bench plays the moves itself
+struct ShowBench : Bench {
+    int half = 0;
+    void sc(int op, const std::string& v = "") { link.written(Char::Sculpture, std::string(1, (char)op) + v); }
+    void go(int n) {                                                           // n commands
+        for (int i = 0; i < n * 40 && n; i++) {
+            if (w.doneId == pending) { ticks(1); continue; }
+            if (did.size() > 5 && did.rfind("play ") != std::string::npos && did.find(';', did.rfind("play ")) == did.size() - 1) {
+                CHECK(w.seen[step.fr][step.ff]);
+                if (step.cf) { w.seen[step.cr][step.cf] = false; for (int q = 0; q < 10; q++) for (int g = 0; g < 10; g++) if (!(q % 9 && g % 9) && (q % 9 || g % 9) && !w.seen[q][g]) { w.seen[q][g] = true; q = g = 10; } }
+                w.seen[step.fr][step.ff] = false; w.seen[step.tr][step.tf] = true;
+                if (step.rf) { w.seen[step.fr][step.rf] = false; w.seen[step.fr][step.rt] = true; }
+                half++;
+            }
+            done(); n--;
+        }
+        ticks(2);
+    }
+};
+static void show() {
+    ShowBench l; Position p; p.fromFen(START_FEN); l.show(p); l.w.homed = true; l.ticks(); l.finish(); l.ticks(3);
+    l.link.subscribed(Char::Sculpture); CHECK(l.has(std::string("SCULPT ") + "\x01" "0,1") && l.has(std::string("SCULPT ") + '\0' + "1,0,1,1"));
+    l.sc(S_LIST); CHECK(l.has("SCULPT \x09\x02" "1-2-3-4-5-6-7-8-9-10-11"));
+    // What the app sent to the real board
+    l.sc(S_LIST, "\2" "11,1-2-3-4-5-6-7-8-9-10-11"); l.sc(S_RUN); l.link.written(Char::SelectMode, "1"); l.did.clear(); l.sc(S_CHOOSE, "1"); l.sc(S_CHOOSE, "0");
+    CHECK(l.state() == "Snapping Pieces"); l.heard.clear(); l.go(1);
+    CHECK(l.state() == "Running" && l.hasStart("GAME 8 CLEAN: Match.,....") && l.hasStart("MATRIX CLEAN: Match.,...."));
+    CHECK(l.did.find("play e2-e4") == 0);
+    l.go(12); CHECK(l.half == 12 && l.did.find("play e2-e4;play c7-c6;play d2-d4;play d7-d5;play b1-c3;play d5xe4;play c3xe4;") == 0);
+    // Pause: the move under way is finished, the texts are the original's
+    l.heard.clear(); l.sc(S_PAUSE); CHECK(l.has("STATE Running")); l.go(1); const int held = l.half; l.ticks(100); CHECK(l.half == held && l.w.doneId == l.pending);
+    const std::string there = l.link.position().fen();
+    l.sc(S_STEP, "1"); l.ticks(2); l.go(1); CHECK(l.half == held + 1 && l.link.position().fen() != there); l.ticks(50); CHECK(l.half == held + 1);
+    l.sc(S_STEP, "0"); l.ticks(2); l.finish(); l.ticks(3); CHECK(l.link.position().fen() == there);
+    l.heard.clear(); l.sc(S_RUN); CHECK(l.has("STATE Paused")); l.go(2); CHECK(l.half == held + 3);
+    // Another game: tidy up first
+    l.heard.clear(); l.sc(S_CHOOSE, "6"); l.go(1); for (int i = 0; i < 60 && !l.has("SCULPT \x01" "1,6"); i++) l.go(1);
+    CHECK(l.has("STATE Setting Up") && l.has("SCULPT \x01" "1,6") && l.link.position().fen() == START_FEN);
+    l.go(2); CHECK(l.did.find("play e2-e4;play e7-e5;", l.did.size() > 60 ? l.did.size() - 60 : 0) != std::string::npos);
+    // Leaving
+    l.heard.clear(); l.link.written(Char::SelectMode, "3"); l.go(1); for (int i = 0; i < 40 && l.state() != "HOME"; i++) l.go(1);
+    CHECK(l.state() == "HOME" && l.has("SCULPT \x01" "0,7") && l.link.position().fen() == START_FEN);
+    // And a game with the app right after it
+    l.game(START, p.matrix() + ",W"); l.ticks(12); l.finish(); l.ticks(3); CHECK(l.state() == "Waiting Side");
+
+    // Every game to its end, without a wait; then the next one, and after the last one a stop
+    ShowBench g; g.show(p); g.w.homed = true; g.ticks(); g.finish(); g.ticks(3);
+    g.sc(S_REPEAT, "0"); g.sc(S_CHOOSE, "0"); g.sc(S_RUN); g.link.written(Char::SelectMode, "1"); g.go(1);
+    int commands = 0; for (; commands < 4000 && !g.has("SCULPT \x01" "0,10"); commands++) g.go(1);
+    CHECK(g.has("SCULPT \x01" "0,10") && g.half == 37 + 81 + 87 + 61 + 80 + 81 + 33 + 82 + 61 + 47 + 105);
+    printf("show: %d half-moves, %d commands\n", g.half, commands);
+    CHECK(g.link.position().at[8][5] == 'Q' || g.half);
+    // Nonsense
+    for (const char* v : { "", "x", "99999", "-1", "\2", "\2,,,", "\2" "3,0-77-x-2", "\1" "9,1-2" }) for (int op = 0; op < 16; op++) g.sc(op, v);
+    g.ticks(20); g.finish();
+    CHECK(true);
+}
+
+static void menu() {
+    Bench l; Position p; p.fromFen(START_FEN); l.show(p); l.w.homed = true; l.ticks(); l.finish(); l.ticks(3); l.heard.clear(); l.did.clear();
+    l.game(REPORT); CHECK(l.hasStart("GAME 8 1111111111100111100110011110011001111001"));
+    l.link.written(Char::SelectMode, "7"); CHECK(l.has("STATE Snap to Center") && l.did == "centre;"); l.finish(); CHECK(l.state() == "HOME" && l.has("MODE 3"));
+    l.link.written(Char::SelectMode, "8"); CHECK(l.has("STATE Recalibration") && l.did == "centre;home;"); l.finish(); CHECK(l.state() == "HOME");
+    // In a game: SELECT_MODE 2 goes on with it
+    Bench b; b.open("1"); b.link.written(Char::SelectMode, "8"); b.finish(); CHECK(b.state() == "HOME");
+    b.link.written(Char::SelectMode, "2"); b.ticks(2); CHECK(b.state() == "Board Playing"); b.put("e2", "e4"); CHECK(b.has("GAME 3 M 1 e2-e4"));
+}
+
 static void signPawnsGoBack() {
     auto seen = [](const char* fen, bool b[10][10]) { Position p; p.fromFen(fen); for (int r = 0; r < 10; r++) for (int f = 0; f < 10; f++) b[r][f] = p.at[r][f] != 0; };
     bool b[10][10]; Position now;
@@ -357,6 +447,8 @@ static void signPawnsGoBack() {
     Bench l; l.show(now); l.link.startsFrom(now); l.w.homed = true; l.ticks(); l.finish();
     CHECK(l.state() == "HOME" && l.at("d2") && l.at("e2") && !l.at("d4") && l.did == "carry;carry;centre;" && l.has("STATE P d4-d2"));
     seen("rnbqkbnr/ppp2ppp/8/3pp3/3PP3/8/PPP2PPP/RNBQKBNR", b); CHECK(signPawns(b, now) && now.at[5][4] == 'p' && now.at[4][5] == 'P');
+    // As on the real board on 2026-12-23: four pawns, but only three are seen
+    seen("rnbqkbnr/ppp2ppp/8/3p4/3PP3/8/PPP2PPP/RNBQKBNR", b); CHECK(startSign(b) == StartSign::WiFi && signPawns(b, now) && now.at[5][5] == 'p' && now.at[5][4] == 'p' && now.at[4][5] == 'P');
     seen("8/8/8/8/3PP3/8/8/8", b); CHECK(!signPawns(b, now));                  // an empty board: nobody knows where they belong
     seen("rnbqkbnr/pppppppp/8/8/3PP3/8/PPPPPPPP/RNBQKBNR", b); CHECK(!signPawns(b, now));      // spare pieces
     seen("rnbqkbnr/pppppppp/8/8/3NN3/8/PPPPPPPP/R1BQKB1R", b); CHECK(!signPawns(b, now));
@@ -375,7 +467,7 @@ static void changeSides() {
 }
 
 int main() {
-    formats(); aGame(); tidying(); nonsense(); signs(); lastWord(); screenMoves(); signPawnsGoBack(); changeSides(); handMoves(); wrongThings();
+    formats(); aGame(); tidying(); nonsense(); signs(); lastWord(); screenMoves(); promotion(); show(); menu(); signPawnsGoBack(); changeSides(); handMoves(); wrongThings();
     printf("%d checks of the Bluetooth protocol, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

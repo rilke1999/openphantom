@@ -6,7 +6,7 @@ Unofficial. Compiled 2026-12-23 from public code.
 > running it on the emulated board. Where the two pages differ, that one is right. In short: the letter
 > after the matrix is the colour of the hand's side; `06` carries a number as a byte; after an app's move
 > come `08`, `0C`, `Board Playing`; `02` waits for the app's turn and needs the ` E` at its end; in an
-> error report `0` is a piece and `1` an empty square; `MATRIX` stays silent; `0E` moves the pieces.
+> error report `0` is a piece and `1` an empty square; `MATRIX` stays silent except in the show of famous games; `0E` moves the pieces.
 
 Each claim carries its source:
 
@@ -87,13 +87,14 @@ Start position:
 |---|---|---|---|
 | `00` | Game start / set position | `<matrix>,W` or `<matrix>,B` | to board |
 | `01` | Game end, go to HOME | none | to board |
-| `02` | Move a piece | `M e7-e5 E`, capture `M f6xe4 E`. The third word may be anything, but must be there [EMU] | to board |
+| `02` | Move a piece | `M e7-e5 E`, capture `M f6xe4 E`. The third word is `E`, or the piece a pawn becomes: `M a7-a8 Q` [EMU] | to board |
 | `03` | Human move | `M 1 e2-e4` or `M 1 d5xe4` | from board |
-| `03` | Verdict on that move | `1` accept, `2` reject | to board |
+| `03` | Verdict on that move | `1` accept, `2` reject; `Q`, `R`, `B`, `N`: accept, and the pawn becomes that piece [EMU] | to board |
 | `04` | The player has moved on the phone's screen: play it. Not in [PY], [HA] or [FW]; found by recording the app, see [BLE-BEHAVIOUR.md](BLE-BEHAVIOUR.md#moves-on-the-phones-screen-opcode-04) [EMU] | `M f2-f4 E` | to board |
 | `05` | Take back | `count,FEN,side`; side `1` board next, `0` app next | to board |
 | `06` | Acknowledgement | code byte | from board |
 | `07` | Recalibrate | none | to board |
+| `08` | What do the sensors see? Answered with `08` and 100 characters [EMU] | none | to board |
 | `08` | Position report | `CLEAN: Match…` or `ERROR: …` plus matrices | from board |
 | `09` | Play sound | `1` check, `2` checkmate | to board |
 | `0A` | Who moves next | `0` two humans, `1` human at the board, `2` app | to board |

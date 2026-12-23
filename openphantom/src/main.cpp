@@ -72,8 +72,9 @@ static StartSign signOnBoard() {
         pieces++;
         if ((r == 4 || r == 5) && (f == 4 || f == 5)) middle++; else if (r > 2 && r < 7) between++;
     }
-    Serial.printf("Start sign: %d pieces, %d on the middle squares, %d elsewhere on ranks 3 to 6%s\n",
-                  pieces, middle, between, same < 5 ? ", not steady" : "");
+    Serial.printf("Start sign: %d pieces, %d on the middle squares (%s%s%s%s), %d elsewhere on ranks 3 to 6%s\n", pieces, middle,
+                  signSeen.cell[4][4] ? "d4 " : "", signSeen.cell[4][5] ? "e4 " : "", signSeen.cell[5][4] ? "d5 " : "", signSeen.cell[5][5] ? "e5" : "",
+                  between, same < 5 ? ", not steady" : "");
     return s;
 }
 

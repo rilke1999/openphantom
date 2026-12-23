@@ -4,15 +4,14 @@ In Bluetooth mode the board talks to the original Phantom app, and to other prog
 for the original firmware. It is written from scratch after the interface in [API.md](API.md)
 and the behaviour in [BLE-BEHAVIOUR.md](BLE-BEHAVIOUR.md).
 
-**State (2026-12-23).** All 53 [test cases](../sim/esp32sim/README.md) give the same result with the
+**State (2026-12-23).** All 62 [test cases](../sim/esp32sim/README.md) give the same result with the
 original firmware and with ours, in the emulator. **The original app plays with it on the real board**: it connects by
 itself, starts a game against its Stockfish, and the board carries out moves made on the phone's screen as well as
 Stockfish's answers. First game (2026-12-23): 11 moves of each side, on the screen and by hand, with captures, "snap to center" and
 "recalibrate" in between; then the magnet put 21 pieces back on their squares, the taken ones from the
 edge too. 48 commands to the motors, none failed. The app
-uses an opcode for moves on the screen, `04`, that no description mentioned. **Not built yet:** the show
-of famous games (sculpture mode); the app then stays on "Pause".
-Open: what the app expects when a pawn is promoted.
+uses an opcode for moves on the screen, `04`, that no description mentioned. Pawn promotion
+and the show of famous games are built as well, but only tested in emulation.
 
 ## One firmware, two modes
 
@@ -32,7 +31,7 @@ switch the board on:
 | Pawns on the middle squares | Mode |
 |---|---|
 | two, side by side: d4 and e4 | Bluetooth |
-| all four | WiFi |
+| all four (three seen are enough) | WiFi |
 
 Everything else on ranks 3 to 6 has to be empty. The board keeps the mode from then on. After
 homing, the motors carry the pawns back to the empty squares of ranks 2 and 7. If those do not
@@ -84,8 +83,10 @@ A state that only repeats itself (`HOME` comes every second) is printed once.
 - **After a move that failed** (something in the way), the board waits until a hand has finished
   it, then homes before its next move. If homing fails, the game ends: no second try.
 - **A piece lifted and put back** causes no message; the original reports a mismatch for a moment.
-- The order in which pieces are set up differs. SELECT_MODE `1` (sculpture) and `4` (self-test) do nothing.
-- Sculpture mode, playlists, voice and the log are not built. Their characteristics exist, so
+- The order in which pieces are set up differs. SELECT_MODE `4` (self-test), `5` and `6` (transport lock) do nothing.
+- **Show of famous games:** at the end of a game without autoplay we say once that it is over. Uploaded games are not kept, and
+  there is no beep in check. The settings are forgotten when the board is switched off.
+- Playlist characteristics, voice and the log are not built. Their characteristics exist, so
   that a program finds what it looks for, and give back what was written.
 
 A lost connection does not end a game, in ours as in the original: a move under way is finished,

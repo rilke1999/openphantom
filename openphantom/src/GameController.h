@@ -99,6 +99,7 @@ private:
     std::atomic<bool>     paused_{false};
     pieces::Position      sortNow_, sortBefore_;
     int                   sortTries_ = 0;
+    bool                  sortLooked_ = false;         // unseen pieces have been searched for
 
     void commit(const chess::Move& m, const char* by, bool physical);   // holds lock_
     void sortStep();

@@ -81,7 +81,7 @@ What is notified, in this order. Position already on the board, so nothing had t
   side, `04` side taken.
 - **`06 03` is repeated every 0.6 s** for as long as the board waits for the side.
 - `CLEAN: Match.` is followed by **two commas and nothing**: no pieces and no sensor bits. MATRIX stayed
-  empty and silent in every run, in a mismatch too.
+  empty and silent in games, in a mismatch too. Only the show uses it.
 - `Board Playing` after an app's move comes last, after `08` and `0C`.
 - If pieces must be moved for the start, each is announced on STATE before the carriage takes it
   (`N g1-f3`). About 2 s a piece. A square in the lane at the rim has `?` for the file or rank: `B f1-f?`.
@@ -106,7 +106,7 @@ What is notified, in this order. Position already on the board, so nothing had t
 | normal, also against the rules of chess (a2 to a5) | `03` + `M 1 a2-a5` |
 | captures (own piece in the hand, other piece taken off) | `03` + `M 1 e5xd4` |
 | castling | one message, `03` + `M 1 e8-g8`, as soon as the king stands. After `03 1` **the magnet brings the rook** (2 to 3 s), then STATE `BLE Playing`. The rook may also have been moved by hand meanwhile |
-| a pawn to the last rank | `03` + `M 1 a7-a8`, no sign of a promotion |
+| a pawn to the last rank | `03` + `M 1 a7-a8`. The app answers with the piece instead of `1`, see "Promotion" |
 | a piece lifted and put back on its square | no GAME message; STATE `Managing Mismatch` and at once `Board Playing` |
 | a piece about 17 mm off the middle of its square | nothing: no sensor sees it, the board waits |
 | a second piece moved while the first waits for its verdict | nothing |
@@ -114,7 +114,7 @@ What is notified, in this order. Position already on the board, so nothing had t
 
 - **`03 2`, reject**: STATE `Managing Mismatch`, STATE `P e4-e2`, the magnet takes the piece back (2 s), STATE
   `Snapping Pieces`, GAME `08 CLEAN: Match.,,`, STATE `Board Playing`. No `06`, no `0C`. The hand can move again.
-- **The verdict is exactly `1`.** `1` with a space, `M 1`, the move itself or a byte `01` are not taken as a yes, and the
+- **The verdict is exactly `1`**, or the letter of a piece (see "Promotion"). `1` with a space, `M 1`, the move itself or a byte `01` are not taken as a yes, and the
   board goes on waiting. An app's move that came first is played after the `1`.
 - **A verdict that comes when nothing was asked is kept** and used for the next hand move. After an early `03 1` the
   board sends `03 M 1 e2-e4` and STATE `BLE Playing` in the same moment; after an early `03 2` it sends the move and
@@ -125,7 +125,7 @@ What is notified, in this order. Position already on the board, so nothing had t
 - `02` works for normal moves, captures (the captured piece goes to the lane first), en passant (`M e5xd6 E`, the
   pawn on d5 goes) and castling as the king's move (`M e1-c1 E`, the rook follows). One `08`, `0C` and STATE for the
   whole.
-- A pawn that reaches the last rank stays a pawn: no exchange, no extra message.
+- With `E` a pawn that reaches the last rank stays a pawn. For another piece see "Promotion".
 - The piece's colour and the rules do not matter: `M d6-d5 E` with an enemy pawn was carried out.
 - **`02` in any phase of a game is kept in a queue and carried out when it is the app's turn.** Two moves sent in
   `Board Playing` were played one after the other, each after the next `BLE Playing`. A new start empties the queue.
@@ -158,6 +158,17 @@ A board that ignores `04` looks as if it did not play the app's moves at all: it
 the `02` stays in the queue. "Reset detection" in the app's menu then sends `0E` with the FEN of the app, followed by `,W`, and
 the pieces are carried there.
 
+### Promotion [S]
+
+The board brings the new piece from the lane, if one of that kind lies there; the pawn goes to the lane.
+
+| Who | Messages |
+|---|---|
+| Hand, a7 to a8 | board: `03 M 1 a7-a8`; app: **`03 Q`** (or `R`, `B`, `N`, small letters too) instead of `03 1`; the pieces are exchanged, then STATE `BLE Playing` |
+| App | `02 M a7-a8 Q`, `02 M a7xb8 Q`; then `08`, `0C`, `Board Playing` as usual |
+| Screen of the phone | `04 M a7-a8 Q`, ends like every `04` without `0C` |
+| No such piece on the lane | the move counts, the pawn stays where it is |
+
 ### Mismatch [S]
 
 When the sensors do not fit and the board cannot repair it (or auto-correct, the fourth flag, is off):
@@ -182,12 +193,57 @@ When the sensors do not fit and the board cannot repair it (or auto-correct, the
 | `09 1`, `09 2` | nothing |
 | SELECT_MODE `2` | nothing, the game goes on |
 | SELECT_MODE `3` | STATE `HOME` at once, then every second. The pieces stay where they are; the phase in GAME stays `4` |
-| SELECT_MODE `1` | seen at home: STATE `Snapping Pieces`, centres the pieces. What follows was not watched |
+| SELECT_MODE `8` | STATE `Recalibration`, `Homing`, then SELECT_MODE `3` and `HOME`; SELECT_MODE `2` goes on with the game |
+| `08` without anything | `08` + 100 characters, what the sensors see: `0` is a piece, order as in the matrix. The app asks this now and then |
 | GAME `01` during an app's move that has just begun | the move is not played; the pieces go back as usual |
 | GAME `01` at home | nothing: no `06` |
 | `0D` | STATE `Snap to Center`, `Snapping Pieces`; takes about 1.5 s for each piece |
 | `0E` + placement | STATE `Idle`, `Setting Up`, then **it moves the pieces** to that position, one text for each, GAME `08 CLEAN`, `0C`, STATE `Waiting Side`, 0.1 s later `Board Playing`. No `06` |
 | `0B` + flags | nothing |
+
+## The app's menu [S]
+
+| SELECT_MODE | At HOME |
+|---|---|
+| `7` | centre all pieces: STATE `Snap to Center`, `Snapping Pieces`, after 51 s SELECT_MODE `3`, `HOME` |
+| `8` | find the zero point again: STATE `Recalibration`, `Homing`, after 15 s an empty text, then SELECT_MODE `3`, `HOME` |
+| `6` | park for transport: STATE `Lock Position`, `Homing`, then a request on DIAG to put in the lock and switch off |
+| `5` | nothing, but `HOME` is not repeated any more |
+
+## The show of famous games ("sculpture") [S]
+
+SELECT_MODE `1` starts it, `3` ends it. The board plays both sides. The games are in the firmware; the app only sends
+their numbers, `1` to `11`. Everything else goes through SCULPTURE, whose first byte is an opcode:
+
+| Opcode | Sent to the board | Notified |
+|---|---|---|
+| `00` | nothing: ask for the settings | `00` + `repeat,seconds,autoplay,sounds`, at first `1,0,1,1` |
+| `01`, `02` | go on, pause | nothing here, see below |
+| `05` | position in the list, from `0` | when it has changed games: `01` + `1,position` |
+| `06` | repeat: `0` stop after the list, `1` the whole list, `2` the same game | |
+| `07` | seconds between two moves | |
+| `08` | `1`: go on with the next game by itself | |
+| `09` | nothing: ask for the list | `09 02` + `1-2-3` |
+| `09 02` | `11,1-2-3-4-5-6-7-8-9-10-11`: set the list, with its length. `09 01` if more follows | |
+| `0A` | while paused: `1` one move on, `0` one back | |
+| `0B` | nothing: ask for games the app has uploaded | `0B 02` + their numbers, from 201 |
+| `0C` | beep in check | |
+
+`01` + `runs,position` tells whether the show runs, and where in the list. It also comes on subscribing.
+
+What the app sends when somebody presses play: `09 02 11,1-2-...-11`, `01`, SELECT_MODE `1`, `05 1` (the position).
+
+| Then | Notified |
+|---|---|
+| at once | STATE `Snapping Pieces`; all pieces are centred, 51 s |
+| start | GAME `08` and MATRIX, both `CLEAN: Match.,` + 100 pieces + `,` + more; STATE `Running` |
+| after each half-move | GAME `08` and MATRIX again. No `0C` |
+| pause | the move is finished; STATE **`Running`** |
+| go on | STATE **`Paused`**. The two texts are swapped, the original tells the state it leaves |
+| another game, or the next one | STATE `Setting Up`; the pieces go back, GAME `08` and MATRIX after each; SCULPTURE `01 1,position` (twice if the game was over); STATE `Running` |
+| the game is over, autoplay off | SCULPTURE `01 0,position`, fifty times a second. Do not copy that |
+| SELECT_MODE `3` | the same tidying, SCULPTURE `01 0,next position` twice, STATE `HOME` |
+| GAME `00`, a normal game | tidying, then the start as usual |
 
 ## Game start with a bad matrix [S]
 
@@ -206,7 +262,7 @@ When the sensors do not fit and the board cannot repair it (or auto-correct, the
 |---|---|
 | a move from an empty square; `hello` | no motion. GAME `0C`, STATE `Board Playing` at once, without `08`: as if it had been played |
 | `M e2-e4`, also with only a space after it | the same: **not played**. A third word is needed |
-| `M e2-e4 E`, `e`, `S`, `P`, `1`, `Engine`, `E extra` | played. **The third word may be anything** |
+| `M e2-e4 E`, `e`, `S`, `P`, `1`, `Engine`, `E extra` | played. The third word is `E`, or the piece a pawn becomes; others are searched for on the lane and not found |
 | `M 1 e2-e4 E` (also `0`, `12`, `M1`), `M P e2-e4 E`, `M Pe2-e4 E`, two spaces between the words | not played. The number belongs only to the board's own message `03` |
 | `e2-e4 E` without `M`; `M e2xe4 E` onto an empty square | not played |
 | nothing after the opcode | nothing at all; still `BLE Playing` |
@@ -258,7 +314,7 @@ What still differs, seen in the messages of the same run (`-v` shows them). No c
 - A piece lifted and put back: the original sends `Managing Mismatch` and `Board Playing`, ours sends nothing.
 - The order in which several pieces are set up is not the same, nor is the time for each.
 
-The cases do not cover self-test, sculpture mode, playlists, the log, damaged start positions, an early `03 2` and
+The cases do not cover self-test, uploaded games of the show, the log, damaged start positions, an early `03 2` and
 pieces that are missing at a game start. For these see [BLUETOOTH.md](BLUETOOTH.md), or the sections above.
 
 ## What only clients say [C]
@@ -277,7 +333,7 @@ Seen on real boards by the Home Assistant project, not in these runs:
 - How long the real board takes: the emulated one has no friction and no lost pieces.
 - What the phone app does with each text. That STATE `HOME` is repeated every second and `06 03` every 0.6 s
   suggests, but does not prove, that it relies on them after a late subscription.
-- Strict play, advanced capture and jump to centre (flags 5, 6 and 8), sculpture mode, playlists and the log.
+- Strict play, advanced capture and jump to centre (flags 5, 6 and 8), the playlist characteristics and the log.
 - Promotion with a queen from the lane; whether the app expects help from the board there.
 - MATRIX and DIAG never sent anything in any run.
 - What the board does when a client is gone for more than some seconds.

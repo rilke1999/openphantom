@@ -19,6 +19,7 @@
 #include <string.h>
 #include <string>
 #include <vector>
+#include "FamousGames.h"
 #include "Position.h"
 
 namespace phantom {
@@ -60,6 +61,10 @@ static_assert(sizeof CHARS / sizeof *CHARS == (size_t)Char::Count, "one line per
 // The first byte of a GAME message
 enum Op : uint8_t { START = 0, END = 1, MOVE = 2, HUMAN = 3, SCREEN = 4, TAKEBACK = 5, ACK = 6, CALIBRATE = 7, REPORT = 8,
                     SOUND = 9, SIDE = 10, ASSIST = 11, DONE = 12, CENTRE = 13, RESYNC = 14 };
+
+// First byte of SCULPTURE, the show of famous games
+enum Show : uint8_t { S_SETTINGS = 0, S_RUN = 1, S_PAUSE = 2, S_CHOOSE = 5, S_REPEAT = 6, S_SECONDS = 7, S_AUTOPLAY = 8, S_LIST = 9, S_STEP = 10,
+                      S_UPLOADED = 11, S_SOUNDS = 12 };
 
 // Squares as everywhere in this project: file and rank 1 to 8, 0 and 9 are the lane.
 struct Step { int8_t ff = 0, fr = 0, tf = 0, tr = 0, cf = 0, cr = 0, rf = 0, rt = 0; };
@@ -198,9 +203,9 @@ inline std::string stepText(const Step& s) {
 // ---------------------------------------------------------------------------
 class Link {
 public:
-    enum class State : uint8_t { Homing, Snapping, Home, Starting, SettingUp, WaitingSide, BoardPlaying, AppPlaying, Mismatch, Calibrating, SnapToCentre, Ending };
+    enum class State : uint8_t { Homing, Snapping, Home, Starting, SettingUp, WaitingSide, BoardPlaying, AppPlaying, Mismatch, Calibrating, SnapToCentre, Ending, Recalibrating, Running, Paused, ShowSetup };
     static const char* text(State s) {
-        static const char* const T[] = { "Homing", "Snapping Pieces", "HOME", "Starting Game", "Setting Up", "Waiting Side", "Board Playing", "BLE Playing", "Managing Mismatch", "Calibrating", "Snap to Center", "Ending Game" };
+        static const char* const T[] = { "Homing", "Snapping Pieces", "HOME", "Starting Game", "Setting Up", "Waiting Side", "Board Playing", "BLE Playing", "Managing Mismatch", "Calibrating", "Snap to Center", "Ending Game", "Recalibration", "Running", "Paused", "Setting Up" };
         return T[(int)s];
     }
     explicit Link(Port& p) : port_(p) { pos_.fromFen(START_FEN); }
@@ -215,7 +220,7 @@ public:
 
     // What the original sends as soon as somebody listens, or reads
     void subscribed(Char c) {
-        if (c == Char::Sculpture) { port_.notify(c, "\x01" "0,1"); port_.notify(c, std::string(1, '\0') + "1,0,1,1"); }
+        if (c == Char::Sculpture) { tellShow(show_ && !paused_, at_); tellSettings(); }
         if (c == Char::Log) port_.notify(c, std::string(1, '\0'));
         // A lost connection does not end the game. The move the app may have missed comes again.
         if (c == Char::Game && asked_) askApp();
@@ -231,8 +236,14 @@ public:
             case Char::SelectMode:
                 if (v == "0") port_.restart();
                 else if (v == "wifi") toWifi_ = true;                                     // ours, not the original's
+                else if (*t == '3' && show_) leaveShow_ = true;
                 else if (*t == '3' && inGame_) { leave(); enter(State::Home); }         // the pieces stay
+                else if (*t == '1') startShow();
+                else if (*t == '2' && suspended_) { suspended_ = false; enter(after_); }
+                else if (*t == '7' && !inGame_ && !show_) fromMenu(State::SnapToCentre);
+                else if (*t == '8' && !show_) fromMenu(State::Recalibrating);
                 break;
+            case Char::Sculpture:  if (!v.empty()) sculpture((uint8_t)v[0], v.substr(1)); break;
             case Char::Speed:      if (*t >= '1' && *t <= '5' && !t[1]) port_.speed(*t - '0'); break;
             case Char::SlideDelay: { const int ms = atoi(t); port_.value(c, std::to_string(ms < 0 ? 0 : ms > 1500 ? 1500 : ms)); break; }
             case Char::State:      port_.value(c, text(state_)); break;
@@ -276,6 +287,8 @@ public:
             case State::Mismatch: mismatch(was); break;
             case State::BoardPlaying: handTurn(); break;
             case State::AppPlaying:   appTurn(); break;
+            case State::Running:
+            case State::Paused:       showTurn(); break;
             default: break;
         }
     }
@@ -286,7 +299,7 @@ private:
     static constexpr size_t   MAX_MOVES = 8;           // sent by the app ahead of its turn
     // First number in the value of GAME; some are also sent after opcode 6, as a byte
     enum Phase : uint8_t { P_HOME = 0, P_ENDING = 1, P_SIDE = 3, P_PLAYING = 4, P_MISMATCH = 6, P_CENTRING = 7, P_TAKEBACK = 8, P_STARTED = 9, P_RESYNC = 10 };
-    enum class Doing : uint8_t { Nothing, Pawns, Snap, Calibrate, Rehome, Centre, Arrange, Return, Play, Screen, Repair, Rook };
+    enum class Doing : uint8_t { Nothing, Pawns, Snap, Calibrate, Rehome, Centre, Arrange, Return, Play, Screen, Promote, Repair, Rook, Menu, ShowCentre, ShowMove, ShowTidy };
     enum class Why   : uint8_t { Start, TakeBack, Resync };        // what the pieces are arranged for
     enum class Next  : uint8_t { Nothing, Start, Return };         // waits for the running command
 
@@ -319,9 +332,12 @@ private:
     void report() {
         reportAt_ = w_.now;
         if (matches()) { send(REPORT, "CLEAN: Match.,,"); return; }
-        std::string bits(100, '1');
-        for (int i = 0; i < 100; i++) if (w_.seen[9 - i % 10][i / 10]) bits[i] = '0';
-        send(REPORT, "ERROR: Chessboard and sensor matrix do not match.," + pos_.matrix() + "," + bits);
+        send(REPORT, "ERROR: Chessboard and sensor matrix do not match.," + pos_.matrix() + "," + bits());
+    }
+    std::string bits() const {
+        std::string b(100, '1');
+        for (int i = 0; i < 100; i++) if (w_.seen[9 - i % 10][i / 10]) b[i] = '0';
+        return b;
     }
 
     // --- what stands where ---------------------------------------------------
@@ -354,7 +370,7 @@ private:
     }
     // Nothing the app has sent or asked before counts any more. A command that runs is
     // finished, so that every piece stands on a square and the carriage knows where it is.
-    void leave() { asked_ = false; verdict_ = 0; appMoves_.clear(); screenMoves_.clear(); fixes_ = 0; stuck_ = false; inGame_ = false; next_ = Next::Nothing; }
+    void leave() { asked_ = false; verdict_ = 0; appMoves_.clear(); screenMoves_.clear(); fixes_ = 0; stuck_ = false; inGame_ = false; suspended_ = false; show_ = false; next_ = Next::Nothing; }
 
     void newGame() {
         if (waiting_) { next_ = Next::Start; return; }
@@ -396,18 +412,42 @@ private:
     }
     void judged(char v) {
         asked_ = false;
-        if (v != '1') { takeBack(); return; }
+        if (v == '2') { takeBack(); return; }
         taken_ = step_.cf ? pos_.at[step_.cr][step_.cf] : 0;
         done(step_);
         // Castling is reported when the king stands. If no hand brings the rook, the board does.
         rook_ = step_.rf != 0;
         if (rook_) pauseTo_ = w_.now + 1500;
-        else accepted();
+        else if (!promote(v, Doing::Nothing)) accepted();
     }
     void accepted() {
         rook_ = false;
         if (side_ == 0) { handBlack_ = !handBlack_; turn(true, true); }
         else turn(false);
+    }
+
+    // A pawn on the last rank becomes the piece of this letter, if one lies on the lane: the pawn goes there,
+    // the piece comes from there. False: nothing to do, the pawn stays a pawn, as in the original.
+    bool promote(char letter, Doing then) {
+        const int f = step_.tf, r = step_.tr;
+        const char pawn = pos_.at[r][f];
+        if ((pawn | 32) != 'p' || r % 7 != 1 || !letter || !strchr("QBNRqbnr", letter)) return false;
+        const char piece = (char)((letter | 32) - (pawn & 32 ? 0 : 32));
+        bool there = false;
+        goal_ = pos_;
+        for (int q = 0; q < 10; q++) for (int g = 0; g < 10; g++)
+            if (!(q % 9 && g % 9) && pos_.at[q][g] == piece) { goal_.at[q][g] = 0; there = true; }
+        if (!there) return false;
+        goal_.at[r][f] = piece;
+        then_ = then; carries_ = 0;
+        return nextOfTwo();
+    }
+    bool nextOfTwo() {
+        int ff, fr, tf, tr;
+        if (carries_++ >= 2 || !pieces::nextCarry(pos_, goal_, w_.seen, ff, fr, tf, tr)) return false;
+        step_ = Step(); step_.ff = (int8_t)ff; step_.fr = (int8_t)fr; step_.tf = (int8_t)tf; step_.tr = (int8_t)tr;
+        run(Doing::Promote, port_.carry(ff, fr, tf, tr));
+        return true;
     }
 
     void bringRook() {
@@ -440,6 +480,7 @@ private:
         const bool complete = t.compare(0, 2, "M ") == 0 && b != std::string::npos && c != std::string::npos;
         if (!complete || !parseStep(t.c_str(), pos_, s) || !pos_.at[s.fr][s.ff]) return false;
         step_ = s;
+        letter_ = t[c];
         taken_ = s.cf ? pos_.at[s.cr][s.cf] : 0;                        // now: it will be on the lane before the move is done
         run(d, port_.play(s));
         return true;
@@ -475,6 +516,7 @@ private:
         }
         if (matches()) {
             port_.notify(Char::State, text(State::Snapping));
+            if (show_) { reportShow(); showAt_ = w_.now + 1000; enter(State::Running, true); return; }
             if (stuck_) { stuck_ = false; arranged(); return; }
             report();
             turn(after_ == State::BoardPlaying, true);
@@ -566,7 +608,7 @@ private:
                 break;
             }
             case HUMAN:
-                if (*t != '1' && *t != '2') return;
+                if (!*t || !strchr("12QBNRqbnr", *t)) return;              // a letter: yes, and the pawn becomes that piece
                 if (asked_) judged(*t); else if (playing) verdict_ = *t;
                 break;
             case SIDE:
@@ -609,6 +651,7 @@ private:
                 break;
             case ASSIST: flags_ = std::string(t).substr(0, 40); phase(phase_); break;
             case SOUND:  port_.beep(*t == '2' ? 2 : 1); break;
+            case REPORT: send(REPORT, bits()); break;                                 // the app asks what the sensors see
             default: break;
         }
     }
@@ -616,11 +659,11 @@ private:
     // --- a command has ended -----------------------------------------------------
     void finished(bool ok) {
         const Doing d = doing_;
-        const bool homed = homing_, arrange = d == Doing::Arrange || d == Doing::Return || d == Doing::Pawns;
+        const bool homed = homing_, arrange = d == Doing::Arrange || d == Doing::Return || d == Doing::Pawns || d == Doing::Promote || d == Doing::ShowTidy;
         doing_ = Doing::Nothing; homing_ = false;
         // First what it changed on the board
         if (arrange && !homed && ok) { if (fitted_) pos_ = withLane(goal_); else apply(pos_, step_); }
-        if (d == Doing::Play || d == Doing::Screen) done(step_);             // even if it failed: the app counts it as played, a person has to finish it
+        if (d == Doing::Play || d == Doing::Screen || d == Doing::ShowMove) done(step_);             // even if it failed: the app counts it as played, a person has to finish it
         if (toWifi_) return;                           // no further piece, tick() changes the radio
         // Then, if the app wanted something else meanwhile, that
         const Next n = next_;
@@ -646,6 +689,35 @@ private:
                 else              settled(d, false);
                 break;
             case Doing::Play:
+            case Doing::Screen:    if (!ok || !promote(letter_, d)) played(d, ok); break;
+            case Doing::Promote:   if (!ok || !nextOfTwo()) played(then_, ok); break;
+            case Doing::Menu:
+                if (!ok) { leave(); enter(State::Homing); break; }
+                if (state_ == State::Recalibrating) port_.notify(Char::State, "");
+                mode("3");
+                suspended_ = inGame_;                                                  // SELECT_MODE 2 goes on with the game
+                enter(State::Home);
+                break;
+            case Doing::ShowCentre: chosen_ = false; tidyShow(Then::Begin); break;
+            case Doing::ShowMove:
+                if (ok && promote(letter_, d)) break;
+                played(d, ok);
+                break;
+            case Doing::ShowTidy:
+                if (!ok) { misfit(State::Running); break; }
+                if (!homed) reportShow();
+                carryShow();
+                break;
+            case Doing::Repair:    if (!ok) fixes_ = 0; break;                         // mismatch() goes on
+            case Doing::Rook:      if (ok) accepted(); else { rook_ = false; misfit(side_ == 0 ? State::BoardPlaying : State::AppPlaying); } break;
+            default: break;
+        }
+    }
+
+    // A move is over, promotion included
+    void played(Doing d, bool ok) {
+        switch (d) {
+            case Doing::Play:
                 report();
                 send(DONE);
                 if (ok) turn(true); else misfit();     // a quick hand may already be moving, so matches() is not asked
@@ -654,8 +726,153 @@ private:
                 report();
                 if (ok) accepted(); else misfit(side_ == 0 ? State::BoardPlaying : State::AppPlaying);
                 break;
-            case Doing::Repair:    if (!ok) fixes_ = 0; break;                         // mismatch() goes on
-            case Doing::Rook:      if (ok) accepted(); else { rook_ = false; misfit(side_ == 0 ? State::BoardPlaying : State::AppPlaying); } break;
+            case Doing::ShowMove:
+                ply_++; showAt_ = w_.now + seconds_ * 1000;
+                if (ok) reportShow(); else misfit(State::Running);
+                break;
+            default:                                   // the hand's own move
+                if (ok) accepted(); else misfit(side_ == 0 ? State::BoardPlaying : State::AppPlaying);
+        }
+    }
+
+    // Chosen in the app's menu: centre the pieces, or find zero again. Afterwards HOME.
+    void fromMenu(State s) {
+        if (waiting_) return;
+        after_ = state_;
+        enter(s);
+        port_.notify(Char::State, text(s == State::Recalibrating ? State::Homing : State::Snapping));
+        run(Doing::Menu, s == State::Recalibrating ? port_.home() : port_.centre(pos_.squares(), false));
+    }
+
+    // -----------------------------------------------------------------------
+    // The show of famous games ("sculpture"). Everything as measured on the original, its
+    // swapped texts included: on pause it notifies "Running", when it goes on "Paused".
+    // -----------------------------------------------------------------------
+    enum class Then : uint8_t { Begin, Back, Leave, Stay };            // when the pieces stand where they should
+
+    void tell(uint8_t op, const std::string& v) { port_.notify(Char::Sculpture, std::string(1, (char)op) + v); }
+    void tellShow(bool runs, size_t at) { tell(S_RUN, (runs ? "1," : "0,") + std::to_string(at)); }
+    void tellSettings() { tell(S_SETTINGS, std::to_string(repeat_) + "," + std::to_string(seconds_) + "," + std::to_string(autoplay_) + "," + std::to_string(sounds_)); }
+    size_t following() const { return repeat_ == 2 || list_.empty() ? at_ : (at_ + 1) % list_.size(); }
+    // Position and sensors after each half-move
+    void reportShow() {
+        const std::string v = "CLEAN: Match.," + pos_.matrix() + "," + bits();
+        send(REPORT, v);
+        port_.value(Char::Matrix, v); port_.notify(Char::Matrix, v);
+    }
+
+    void sculpture(uint8_t op, const std::string& v) {
+        const int n = atoi(v.c_str());
+        switch (op) {
+            case S_SETTINGS: tellSettings(); break;
+            case S_RUN:      if (show_ && paused_) { paused_ = false; stepOnce_ = 0; showAt_ = w_.now; showText(State::Paused); } paused_ = false; break;
+            case S_PAUSE:    if (show_ && !paused_) showText(State::Running); paused_ = show_; break;
+            case S_CHOOSE:   if (n >= 0 && (size_t)n < list_.size()) { at_ = (size_t)n; chosen_ = show_; } break;
+            case S_REPEAT:   if (n >= 0 && n <= 2) repeat_ = n; break;
+            case S_SECONDS:  if (n >= 0 && n <= 3600) seconds_ = n; break;
+            case S_AUTOPLAY: autoplay_ = n != 0; break;
+            case S_SOUNDS:   sounds_ = n != 0; break;                  // kept, but we do not beep in the show
+            case S_LIST:                                               // "count,1-2-3", in parts: 1 = more follows, 2 = the last one
+                if (v.empty()) { std::string l; for (int g : list_) l += (l.empty() ? "" : "-") + std::to_string(g); tell(S_LIST, "\2" + l); break; }
+                listText_ += v.substr(1);
+                if (listText_.size() > 1000) listText_.clear();
+                if (v[0] == 2) { readList(); listText_.clear(); }
+                break;
+            case S_STEP:     if (show_ && paused_) stepOnce_ = n ? 1 : -1; break;
+            case S_UPLOADED: if (v.empty()) tell(S_UPLOADED, "\2"); break;            // none: we do not keep games sent by the app
+            default: break;
+        }
+    }
+    void readList() {
+        std::vector<int> l;
+        const char* t = strchr(listText_.c_str(), ',');
+        for (t = t ? t + 1 : listText_.c_str(); *t; ) {
+            const int g = atoi(t);
+            if (g >= 1 && g <= famous::COUNT && l.size() < 100) l.push_back(g);
+            while (*t && *t != '-') t++;
+            if (*t) t++;
+        }
+        list_ = l;
+        if (at_ >= list_.size()) at_ = 0;
+    }
+    // The state's name and its text are the same here, but the text is told even if it does not change
+    void showText(State s) { if (state_ == State::Running || state_ == State::Paused) enter(s, true); else shown_ = s; }
+
+    void startShow() {
+        if (show_ || waiting_ || list_.empty() || state_ == State::Homing || state_ == State::Snapping) return;
+        const bool wasPaused = paused_;
+        leave();
+        show_ = true; paused_ = wasPaused; leaveShow_ = chosen_ = false; stepOnce_ = 0; shown_ = State::Running;
+        enter(State::Snapping, true);
+        run(Doing::ShowCentre, port_.centre(pos_.squares(), false));
+    }
+    void showTurn() {
+        if (!ready()) return;
+        if (leaveShow_) { leaveShow_ = false; tidyShow(Then::Leave); return; }
+        if (chosen_)    { chosen_ = false; tellOnce_ = true; tidyShow(Then::Begin); return; }
+        if (paused_ && !stepOnce_) return;
+        if (stepOnce_ < 0) { stepOnce_ = 0; if (ply_) { ply_--; tidyShow(Then::Back); } return; }
+        if (!stepOnce_ && w_.now < showAt_) return;
+        const bool one = stepOnce_ != 0;
+        stepOnce_ = 0;
+        if (showMove(famous::GAMES[list_[at_] - 1].moves, ply_, pos_, step_)) {
+            taken_ = step_.cf ? pos_.at[step_.cr][step_.cf] : 0;
+            run(Doing::ShowMove, port_.play(step_));
+        } else if (one) return;                        // at the end already
+        else if (autoplay_ && (repeat_ || at_ + 1 < list_.size())) { at_ = following(); tellOnce_ = false; tidyShow(Then::Begin); }
+        else { paused_ = true; tellShow(false, at_); } // the original repeats this 50 times a second
+    }
+    // Half-move number n of a game, as the step from this position; also its letter. False: the game is over.
+    bool showMove(const char* t, int n, const Position& p, Step& s) {
+        for (;; n--) {
+            if (!*t) return false;
+            const bool letter = t[4] && !(t[5] >= '1' && t[5] <= '8') ;
+            if (!n) { letter_ = letter ? t[4] : 0; break; }
+            t += letter ? 5 : 4;
+        }
+        const char piece = p.at[t[1] - '0'][t[0] - 'a' + 1];
+        char b[12]; snprintf(b, sizeof b, "%c%c%c%c%c", t[0], t[1], (piece | 32) == 'p' && t[0] != t[2] ? 'x' : '-', t[2], t[3]);
+        return parseStep(b, p, s);
+    }
+    // Carry every piece to where the game has it at half-move ply_, or to the start
+    void tidyShow(Then then) {
+        thenShow_ = then; carries_ = 0;
+        if (then != Then::Back) ply_ = 0;
+        goal_ = Position(); goal_.fromFen(START_FEN);
+        const char* moves = famous::GAMES[list_[at_] - 1].moves;
+        Step s;
+        for (int i = 0; i < ply_ && showMove(moves, i, goal_, s); i++) {
+            apply(goal_, s);
+            const char pawn = goal_.at[s.tr][s.tf];
+            if (letter_) goal_.at[s.tr][s.tf] = (char)((letter_ | 32) - (pawn & 32 ? 0 : 32));
+        }
+        if (then != Then::Back && !matchesGoal()) enter(State::ShowSetup, true);
+        carryShow();
+    }
+    bool matchesGoal() const { for (int r = 1; r <= 8; r++) for (int f = 1; f <= 8; f++) if (pos_.at[r][f] != goal_.at[r][f]) return false; return true; }
+    void carryShow() {
+        if (!w_.homed) { homing_ = true; run(Doing::ShowTidy, port_.home()); return; }
+        int ff, fr, tf, tr;
+        if (carries_++ < 100 && pieces::nextCarry(pos_, goal_, w_.seen, ff, fr, tf, tr)) {
+            step_ = Step(); step_.ff = (int8_t)ff; step_.fr = (int8_t)fr; step_.tf = (int8_t)tf; step_.tr = (int8_t)tr;
+            run(Doing::ShowTidy, port_.carry(ff, fr, tf, tr));
+            return;
+        }
+        showAt_ = w_.now + seconds_ * 1000;
+        switch (thenShow_) {
+            case Then::Begin:
+                if (state_ == State::ShowSetup) { tellShow(true, at_); if (!tellOnce_) tellShow(true, at_); }
+                tellOnce_ = false;
+                if (state_ != State::ShowSetup) reportShow();
+                enter(shown_, true); shown_ = State::Running;
+                break;
+            case Then::Leave: {
+                at_ = following();
+                tellShow(false, at_); tellShow(false, at_);
+                leave(); paused_ = false;
+                enter(State::Home);
+                break;
+            }
             default: break;
         }
     }
@@ -679,6 +896,18 @@ private:
     char        verdict_ = 0;                          // the app's answer, here before the question
     bool        inGame_ = false, handBlack_ = false, handNext_ = true;
     bool        asked_ = false;                        // a hand's move awaits the app's verdict
+    char        letter_ = 0;                           // the last word of a move: the piece a pawn becomes
+    Doing       then_ = Doing::Nothing;                // what a promotion belongs to
+    bool        suspended_ = false;                    // a game waits in the menu for SELECT_MODE 2
+    // The show. Settings as in the original when nothing was ever set
+    bool        show_ = false, paused_ = false, leaveShow_ = false, chosen_ = false, tellOnce_ = false, autoplay_ = true, sounds_ = true;
+    int         repeat_ = 1, seconds_ = 0, stepOnce_ = 0, ply_ = 0;
+    std::vector<int> list_ = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 };
+    std::string listText_;
+    size_t      at_ = 1;                               // position in the list
+    uint32_t    showAt_ = 0;
+    Then        thenShow_ = Then::Begin;
+    State       shown_ = State::Running;
     bool        signed_ = false;                       // pawns in the middle chose this mode
     bool        toWifi_ = false;                       // asked for, waits until nothing moves
     bool        rook_ = false;                         // castling accepted, the rook is still missing

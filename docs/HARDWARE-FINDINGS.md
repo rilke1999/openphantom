@@ -150,6 +150,12 @@ A piece too far off the middle is not seen by its sensor. The game then waits, b
 moves by hand are only recognised while board and game agree. Centring now also pulls at squares
 where the game expects a piece; in emulation it brought back pieces 19 to 22 mm off.
 
+## Under suspicion: the sensor of e5
+
+On 2026-12-23 the board saw only three of four pawns on d4, e4, d5 and e5, although a photo shows all four near the
+middle. Moves to d4, e4 and d5 had been recognised that day, to e5 none. Whether it is the sensor, its wiring or
+the magnet in that pawn is not known yet: a pawn that is seen elsewhere, put on e5, will tell.
+
 ## Two board versions
 
 The stock 3.x firmware holds two pin assignments and picks one at start:
