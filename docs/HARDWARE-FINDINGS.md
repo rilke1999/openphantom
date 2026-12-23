@@ -94,12 +94,21 @@ The board joined the network and answered. Then, for minutes, nobody could reach
 still believed to be connected and could ping the router itself. Two causes:
 
 **Too little memory.** The engine had been given 108 KB. That left about 24 KB for WiFi,
-web server and tasks, and two programs asking for pages at once used it up; packets then
-got lost without any message. It was hard to see because `ESP.getFreeHeap()` also counts
-about 50 KB that can only hold program code: it showed 53 KB when 2 KB were left. The
-engine now gets 64 KB. Under the load that had silenced the board at once (55 s, page
-after page), 0 of 110 pages and 0 of 55 pings were lost; the lowest free memory was
-21 KB. Bluetooth will need room as well, so this has to be measured again then.
+web server and tasks, and two programs asking for pages at once used it up. Packets then
+got lost without any message, or the board restarted. It was hard to see because
+`ESP.getFreeHeap()` also counts about 50 KB that can only hold program code: it showed
+53 KB when 2 KB were left (`include/Memory.h` counts correctly). What helped, measured on
+the board as the lowest free memory while several pages were requested at the same time:
+
+| Change | 2 pages | 4 pages | 8 pages |
+|---|---|---|---|
+| Engine 64 KB, page 30 KB | 4.6 KB | 1.5 KB | not measured |
+| the same, WiFi with a fixed number of buffers (takes 43 KB for good) | 0.3 KB, restart | restart | 11 KB (just restarted) |
+| Page compressed to 8 KB, built into the firmware | 44 KB | 19 KB | 2.5 KB |
+| and at most 3 pages sent at once, the others are asked to wait | 37 KB | 20 KB | 12 KB |
+
+About 69 KB are free on the network without load. Bluetooth will need room as well, so
+this has to be measured again then.
 
 **A distant access point.** The network has several of one name. The WiFi library takes
 the first it finds, at -80 to -84 dBm here, and pages took up to 3 s. The board now asks for the

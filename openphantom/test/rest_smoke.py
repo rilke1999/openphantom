@@ -7,7 +7,7 @@
 Starts new games and changes settings, then puts the settings back. Refuses to
 run unless the firmware reports safe mode, so it can never move anything.
 """
-import json, sys, time, urllib.error, urllib.request
+import gzip, json, sys, time, urllib.error, urllib.request
 
 base = (sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8080").rstrip("/")
 fails = checks = 0
@@ -33,7 +33,7 @@ def error(name, path, body, code, err):
 s = call("/status")[1]
 if not s.get("safe_mode"): sys.exit("The firmware is not in safe mode; not touching it.")
 check("tested board", (s["board_version"], s["board_tested"]), (2, True))
-with urllib.request.urlopen(base + "/", timeout=10) as r: check("web page", (r.status, b"Open<span>Phantom" in r.read()), (200, True))
+with urllib.request.urlopen(base + "/", timeout=10) as r: check("web page", (r.status, b"Open<span>Phantom" in gzip.decompress(r.read())), (200, True))
 
 # Motion is refused, bad input is named
 for p in ("/home", "/centre", "/setup"): error("safe " + p, p, {}, 409, "safe_mode")

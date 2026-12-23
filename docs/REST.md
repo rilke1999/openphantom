@@ -46,6 +46,9 @@ about the self-signed certificate.
 These answer `202 {"ok":true,"id":N}` at once; the result follows as a `motion`
 event with that id. In a safe-mode build they answer `409 safe_mode`.
 
+When too much is asked for at once, queries answer `503 busy`: try again after a second.
+Commands always get through.
+
 | POST | Body | Does |
 |---|---|---|
 | `/home` | | run gently to the bottom and the right stop, then check the position with a magnet and a sensor |

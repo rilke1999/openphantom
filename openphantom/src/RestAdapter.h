@@ -3,7 +3,7 @@
 //  RestAdapter.h — HTTP REST API + WebSocket event stream + static web UI
 // ----------------------------------------------------------------------------
 //  Turns HTTP requests into MotionCore commands and game actions and serves the
-//  web page from SPIFFS. No motion or chess logic here. Contract: docs/REST.md.
+//  web page (data/index.html, built in). No motion or chess logic here. Contract: docs/REST.md.
 // ============================================================================
 #pragma once
 #include "ConfigPortal.h"
@@ -33,6 +33,7 @@ private:
     std::atomic<uint32_t> nextId_{1};
     std::atomic<uint32_t> restartAt_{0};
     std::atomic<bool> eraseFirst_{false};
+    std::atomic<int>  pages_{0};           // being sent now
 
     using BodyFn = std::function<void(AsyncWebServerRequest*, JsonObjectConst)>;
     void post(const char* path, BodyFn fn);

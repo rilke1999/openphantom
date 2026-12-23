@@ -4,7 +4,6 @@
 # (the stock one on a fresh board) and the settings are left alone.
 #
 #   tools/flash.sh [BUILD_DIR]      default openphantom/.pio/build/phantom
-#   WITH_WEB=1 tools/flash.sh       also write the web page (pio run -t buildfs)
 #
 # Make a full backup of the board first, see docs/BRINGUP-AND-TESTING.md.
 set -e
@@ -15,7 +14,6 @@ et=$HOME/.platformio/packages/tool-esptoolpy
 py=${PYTHON:-python3}
 [ -s "$b/firmware.bin" ] || { echo "no $b/firmware.bin, run pio run"; exit 1; }
 set -- 0x10000 "$b/firmware.bin"
-[ -z "$WITH_WEB" ] || set -- "$@" 0x290000 "$b/spiffs.bin"
 ota=$(mktemp); trap 'rm -f "$ota"' EXIT
 python3 - "$ota" <<'PY'
 import struct, sys, zlib     # boot record: sequence 3 selects slot 0

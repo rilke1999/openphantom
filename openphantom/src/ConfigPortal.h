@@ -55,7 +55,7 @@ private:
     std::atomic<bool> online_{false};
     std::atomic<const char*> error_{nullptr};
     bool     trying_ = false, named_ = false;
-    uint32_t since_ = 0;
+    uint32_t since_ = 0, changedAt_ = 0;
     DNSServer dns_;
     std::atomic<bool> searchWanted_{false}, searching_{false}, found_{false};
     uint32_t searchAt_ = 0, betterAt_ = 0, betterWait_ = 10000;

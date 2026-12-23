@@ -55,7 +55,6 @@ git clone https://github.com/rilke1999/openphantom
 cd openphantom
 pio run                 # build
 pio run -t upload       # flash over USB-C (board auto-resets)
-pio run -t uploadfs     # upload the web UI (data/) to SPIFFS
 pio device monitor -b 115200
 ```
 

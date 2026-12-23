@@ -7,12 +7,10 @@
 //
 //  Flashing (USB-C, the board auto-resets via its CH340):
 //      pio run -t upload
-//      pio run -t uploadfs      # web UI
 //  Project: github.com/rilke1999/openphantom
 // ============================================================================
 #include <Arduino.h>
 #include <Preferences.h>
-#include <SPIFFS.h>
 #include "BoardPins.h"
 #include "ConfigPortal.h"
 #include "Console.h"
@@ -60,7 +58,6 @@ void setup() {
         Serial.printf("WARNING: untested board version. This firmware has only been tested on version %d.\n", TESTED_BOARD_VERSION);
     const bool reset = resetAsked();
     settings.begin();
-    if (!SPIFFS.begin(true)) Serial.println("SPIFFS mount failed");
     Serial.printf("TMC drivers: %s\n", core.begin() ? "both answered" : "NO ANSWER (check TMC_RX_PIN / TMC_TX_PIN)");
     game.begin();                          // before WiFi: needs one large block of memory
 

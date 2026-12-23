@@ -3,8 +3,12 @@
 #include "BoardPins.h"
 #include "Memory.h"
 #include <AsyncJson.h>
-#include <SPIFFS.h>
 #include <WiFi.h>
+#include <page_gz.h>
+
+// Below this, no more pages and queries: running out of memory restarts the board.
+static constexpr size_t LOW_MEMORY = 20 * 1024;
+static constexpr int    MAX_PAGES  = 3;         // sent at the same time, each needs up to 15 KB
 
 static void reply(AsyncWebServerRequest* r, int code, const JsonDocument& d) {
     String out; serializeJson(d, out);
@@ -15,6 +19,11 @@ static void replyError(AsyncWebServerRequest* r, int code, const char* error, co
     JsonDocument d; d["error"] = error; d["code"] = code;
     if (detail) d["detail"] = detail;
     reply(r, code, d);
+}
+// Too much at once: a browser tries again by itself.
+static void replyBusy(AsyncWebServerRequest* r) {
+    if (r->url().startsWith("/api/")) { replyError(r, 503, "busy"); return; }
+    r->send(503, "text/html", "<meta http-equiv=refresh content=1>The board is busy, one moment");
 }
 // A name or a number from 1 to 5; nothing at all: 0, the one in the settings.
 static bool speedOf(JsonVariantConst v, SpeedClass& s) {
@@ -62,7 +71,9 @@ void RestAdapter::begin() {
     // Before anything else is looked at: page, API and event stream alike
     login_.begin();
     server_.addMiddleware([this](AsyncWebServerRequest* r, ArMiddlewareNext next) {
-        if (net_.isAccessPoint() && foreignName(r->host())) r->redirect(String("http://") + WiFi.softAPIP().toString() + "/");
+        // Commands always pass, so that "stop" works.
+        if (r->method() == HTTP_GET && freeMemory() < LOW_MEMORY) replyBusy(r);
+        else if (net_.isAccessPoint() && foreignName(r->host())) r->redirect(String("http://") + WiFi.softAPIP().toString() + "/");
         else if (login_.allowed(r)) next();
         else login_.refuse(r);
     });
@@ -147,7 +158,17 @@ void RestAdapter::begin() {
     });
     post("/api/v1/engine", [this](AsyncWebServerRequest* r, JsonObjectConst b) { postEngine(r, b); });
 
-    server_.serveStatic("/", SPIFFS, "/").setDefaultFile("index.html");
+    auto page = [this](AsyncWebServerRequest* r) {
+        if (pages_ >= MAX_PAGES) { replyBusy(r); return; }
+        pages_++;
+        r->onDisconnect([this]() { pages_--; });
+        AsyncWebServerResponse* a = r->beginResponse(200, "text/html", PAGE_GZ, sizeof PAGE_GZ);
+        a->addHeader("Content-Encoding", "gzip");
+        a->addHeader("Cache-Control", "no-cache");      // a new firmware may bring a new page
+        r->send(a);
+    };
+    server_.on("/", HTTP_GET, page);
+    server_.on("/index.html", HTTP_GET, page);
     server_.onNotFound([](AsyncWebServerRequest* r) { replyError(r, 404, "not_found"); });
     server_.begin();
 }

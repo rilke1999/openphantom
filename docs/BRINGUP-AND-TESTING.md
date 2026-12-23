@@ -29,7 +29,7 @@ the board yet.
 ### M1 — First light (read-only) — **this is the first firmware you'll "see"**
 *Risk: low. Motors disabled. ~1 bench session.*
 
-1. Flash over USB-C: `pio run -t upload` then `pio run -t uploadfs` (web UI).
+1. Flash over USB-C: `pio run -t upload` (the web UI is part of the firmware).
 2. Serial monitor (`pio device monitor -b 115200`) → boot banner, no TMC error.
 3. Board starts the `OpenPhantom-setup` WiFi AP → enter your network → it joins
    and serves the web UI at `http://openphantom.local`.
@@ -189,7 +189,6 @@ the repo.
 ```bash
 cd openphantom
 pio run -t upload           # flash firmware over USB-C
-pio run -t uploadfs         # flash the web UI
 pio device monitor -b 115200   # watch the boot log
 # → join the OpenPhantom-setup AP, enter WiFi, then:
 curl http://openphantom.local/api/v1/status

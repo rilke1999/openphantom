@@ -299,7 +299,7 @@ openphantom/
 │  ├─ BleAdapter.*       # optional GATT compat (§8)
 │  └─ ConfigPortal.*     # provisioning + NVS settings (§7)
 └─ data/
-   └─ index.html         # web UI (§9), uploaded to LittleFS/SPIFFS
+   └─ index.html         # web UI (§9), built into the firmware
 ```
 
 Partitions: default dual-OTA (two ~1.3 MB app slots) + LittleFS for the UI and logs — fits comfortably in 4 MB.
@@ -308,7 +308,7 @@ Partitions: default dual-OTA (two ~1.3 MB app slots) + LittleFS for the UI and l
 
 ## 11. Build, flash, update
 
-- **Build:** `pio run`. **UI:** `pio run -t uploadfs`.
+- **Build:** `pio run`. The UI is built in.
 - **First flash:** USB-C (`esptool`/`pio run -t upload` over the CH340). If the port shows no `cu.wchusbserial*`, flash the initial image via **BLE OTA** while stock firmware is present (OTA is unsigned).
 - **Updates thereafter:** USB-C, OTA over WiFi (`POST /api/v1/ota`), or BLE OTA.
 - **Keep a copy of the stock image** (`firmware/0.3.4.bin`) to revert.

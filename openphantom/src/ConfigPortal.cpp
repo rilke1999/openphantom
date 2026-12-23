@@ -90,7 +90,7 @@ void ConfigPortal::openSetup() {
     dns_.start(53, "*", WiFi.softAPIP());
     state_ = State::Setup;
     trying_ = false;
-    since_ = millis();
+    since_ = changedAt_ = millis();
     search();                                   // so that the list is there when the page opens
     Serial.printf("Network: setup network '%s', http://%s%s%s\n", SETUP_AP, WiFi.softAPIP().toString().c_str(),
                   error_ ? ", because: " : "", error_ ? error_.load() : "");
@@ -103,7 +103,7 @@ void ConfigPortal::joined() {
     state_ = State::Online;
     trying_ = false;
     error_ = nullptr;
-    pingAt_ = betterAt_ = millis(); silent_ = 0; compare_ = false;
+    pingAt_ = betterAt_ = changedAt_ = millis(); silent_ = 0; compare_ = false;
     Serial.printf("Network: %s as '%s', signal %d dBm, access point %s\n", WiFi.localIP().toString().c_str(), hostname_.c_str(),
                   (int)WiFi.RSSI(), WiFi.BSSIDstr().c_str());
     // With an IPv6 address too, "openphantom.local" is found at once: computers and
@@ -119,7 +119,7 @@ void ConfigPortal::tick() {
     if (searching_) {
         if (found_) { collect(WiFi.scanComplete()); searching_ = false; }
         else if (now - searchAt_ > SEARCH_MS) searching_ = false;
-    } else if (searchWanted_ && !trying_ && now - since_ > 500) {    // the interface needs a moment after a change
+    } else if (searchWanted_ && !trying_ && now - changedAt_ > 500) {    // the interface needs a moment after a change
         startSearch(now);
     }
     switch (state_.load()) {
