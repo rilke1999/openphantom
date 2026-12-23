@@ -36,9 +36,9 @@ low, it still did now and then. Reading GPIO 36 instead of 18 also hid the piece
 on rank 8. Now `include/BoardPins.h` finds the version first, and drives neither
 pin if it is not recognised.
 
-After the correction all of rank 8 is read, and the board ran 45 s at rest.
-A 50 s run at rest had worked before too, so this does **not** yet prove that the
-power losses are gone; that takes motion.
+After the correction all of rank 8 is read, and the board ran 11 minutes at rest
+without losing power; the longest run before was 50 s. Motion with the corrected
+pins is still to be tested.
 
 ## Open
 
