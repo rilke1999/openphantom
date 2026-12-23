@@ -193,6 +193,7 @@ void RestAdapter::begin() {
         const char* t = b["target"] | "startpos";
         chess::Board check;
         if (strlen(t) >= sizeof c.target || (strcmp(t, "startpos") && !check.setFen(t))) { replyError(r, 400, "bad_fen"); return; }
+        if (!strcmp(t, "startpos") && game_.setUpStart()) { replyOk(r); return; }      // it knows the pieces
         strlcpy(c.target, t, sizeof c.target);
         submit(r, c);
     });

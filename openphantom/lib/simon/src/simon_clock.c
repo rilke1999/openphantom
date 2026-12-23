@@ -313,8 +313,9 @@ int simon_clock_limits(simon_clock_t *clock, uint32_t now_us, simon_limits_t *li
         break;
     case SIMON_TIME_PER_MOVE:
         /* The flag falls at the very end of the time and the engine may use all
-         * it is given: a sixteenth is kept back for the firmware's own work. */
-        left -= left / 16;
+         * it is given: a sixteenth is kept back for the firmware's own work, and
+         * 2 ms, the length of a slice.  0 would mean no limit. */
+        left = left > left / 16 + 2 ? left - left / 16 - 2 : 1;
         if (!limits->base.max_millis || left < limits->base.max_millis)
             limits->base.max_millis = left;
         break;

@@ -70,22 +70,16 @@ void simon_build_scores(state_t *s)
     t->pawn_doubled = packed(w->pawn_doubled);
     t->pawn_connected = packed(w->pawn_connected);
     t->passed_blocked = packed(w->passed_blocked);
+    t->passed_supported = packed(w->passed_supported);
+    t->passed_own_king = packed(w->passed_own_king);
+    t->passed_enemy_king = packed(w->passed_enemy_king);
+    t->threat_minor = packed(w->threat_minor);
+    t->threat_major = packed(w->threat_major);
+    t->outpost = packed(w->outpost);
+    t->outpost_supported = packed(w->outpost_supported);
     t->shelter_missing = packed(w->shelter_missing);
     t->shelter_far = packed(w->shelter_far);
     t->tempo = packed(w->tempo);
-    t->pawn_backward = packed(w->pawn_backward);
-    for (int i = 0; i < 2; i++) {
-        t->outpost[i] = packed(w->outpost[i]);
-        t->pawn_attacks[i] = packed(w->pawn_attacks[i]);
-    }
-    t->king_danger = packed(w->king_danger);
-    t->passed_foe_king = packed(w->passed_foe_king);
-    t->passed_own_king = packed(w->passed_own_king);
-    t->passed_free = packed(w->passed_free);
-    t->shelter_open = packed(w->shelter_open);
-    t->pawn_storm = packed(w->pawn_storm);
-    t->attacks_major[0] = packed(w->attacks_major[0]);
-    t->attacks_major[1] = packed(w->attacks_major[1]);
     /* An entry of zeros is right, not only empty: no pawns, no value. */
     memset(s->pawn_cache, 0, sizeof s->pawn_cache);
 

@@ -106,7 +106,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0 0 12px}dd{m
     <details class="menu"><summary aria-label="Board menu"><svg width="20" height="20" viewBox="0 0 20 20" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M2 4h16M2 10h16M2 16h16"/></svg></summary><div>
      <button class="mot" onclick="post('/home')">Calibrate: find the zero point</button>
      <button class="mot" onclick="post('/centre')">Centre the pieces</button>
-     <button class="mot" onclick="post('/setup',{target:game.fen})">Set up the pieces as shown</button>
+     <button class="mot" onclick="asShown()">Set up the pieces as shown</button>
      <button onclick="openTest()">Sensor test</button>
      <button onclick="restart()">Restart the board</button>
      <button onclick="stop()">Stop the motors</button>
@@ -157,7 +157,6 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0 0 12px}dd{m
    <div class="btns">
     <button class="mot" onclick="post('/home')">Home</button>
     <button class="mot" onclick="post('/centre')">Centre pieces</button>
-    <button class="mot" onclick="post('/setup',{target:'startpos'})">Fill start squares</button>
    </div>
      <form id="config" onsubmit="saveConfig(this.elements);return false"></form>
   </section>
@@ -221,8 +220,8 @@ const $=id=>document.getElementById(id),sleep=ms=>new Promise(f=>setTimeout(f,ms
 const el=(t,p={},...c)=>{const e=Object.assign(document.createElement(t),p);e.append(...c);return e;};
 const text=(id,t)=>{if($(id).textContent!==t)$(id).textContent=t;};
 // Asks inside the page: some browsers block confirm() without a word
-const sure=(t,yes)=>new Promise(done=>{
- const d=el('dialog',{onclose:()=>{d.remove();done(d.returnValue==='yes');}},el('p',{},t),el('div',{className:'btns'},el('button',{onclick:()=>d.close('yes'),className:'main'},yes),el('button',{onclick:()=>d.close('')},'Cancel')));
+const sure=(t,yes,other)=>new Promise(done=>{
+ const d=el('dialog',{onclose:()=>{d.remove();done(d.returnValue==='other'?'other':d.returnValue==='yes');}},el('p',{},t),el('div',{className:'btns'},el('button',{onclick:()=>d.close('yes'),className:'main'},yes),...(other?[el('button',{onclick:()=>d.close('other')},other)]:[]),el('button',{onclick:()=>d.close('')},'Cancel')));
  document.body.append(d);d.showModal();
 });
 const btn=(t,f,c='')=>el('button',{type:'button',className:c,onclick:f},t);
@@ -398,7 +397,17 @@ function drawPlayer(){
 {const d=$('load');
  d.ondragover=e=>{e.preventDefault();d.className='over';};d.ondragleave=()=>d.className='';
  d.ondrop=e=>{e.preventDefault();d.className='';readFile(e.dataTransfer.files[0]);};}
-async function resign(){if(await sure(simon()?'Resign this game?':side(game.turn==='white')+' resigns?','Resign'))await post('/game/resign');}
+// The motors put every piece back on its own square, the taken ones too, if they stand as in the game
+const canTidy=()=>st.homed&&!st.safe_mode&&game.board_matches;
+const tidyUp=()=>post('/game/new',{clock:game.clock?game.clock.name:''});
+async function resign(){
+ const t=simon()?'Resign this game?':side(game.turn==='white')+' resigns?';
+ const a=canTidy()?await sure(t+' The motors can put all pieces back afterwards, the taken ones too.','Resign and tidy up','Only resign'):await sure(t,'Resign');
+ if(a&&await post('/game/resign')&&a===true&&canTidy())tidyUp();
+}
+// Which piece is which the board only knows as long as they stand as in the game
+const BLIND='The pieces do not stand as in the game, so the board cannot know which is which. It only fills the squares: a knight may end up where a pawn belongs. Check them afterwards.';
+async function asShown(){if(game.board_matches)return toast('The pieces already stand as shown.');if(await sure(BLIND,'Fill the squares'))post('/setup',{target:game.fen});}
 async function restart(){if(await sure('The board starts again, looks for its zero point and centres the pieces. Keep your hands off meanwhile.','Restart')&&await post('/restart'))toast('The board restarts.');}
 // Kept in this browser only
 function setDebug(on){
@@ -518,6 +527,7 @@ function notes(){
   else if(!extra.length)add('The board does not see the piece'+on+'. Put it in the middle of its square, or finish your move.',0,can&&'Centre pieces',()=>post('/centre'));
   else add((game.board_matches?'Not a legal move. ':'')+'There should be '+(miss.length?'a piece'+on+' and none':'no piece')+' on '+extra.join(', ')+'.');
  }
+ if(game.fen&&game.result!=='ongoing'&&idle&&canTidy()&&game.moves&&!game.show)add('The game is over.',0,'Tidy up, new game',tidyUp);
  if(st.safe_mode)add("Safe mode: the board never moves pieces. Make Simon's moves by hand.");
  const key=n.map(x=>x[0]+x[2]).join();
  if($('notes').key===key)return;

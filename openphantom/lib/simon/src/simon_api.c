@@ -5,7 +5,7 @@
  */
 #include "simon_internal.h"
 
-#define SIMON_NAME "Simon 0.2.1"
+#define SIMON_NAME "Simon 0.4"
 
 /* The only two variables outside the arena. */
 static state_t *engine;
@@ -21,21 +21,21 @@ void simon_set_clock(simon_clock_fn now_us) { simon_now = now_us; }
 
 /* ---- Moves in text ------------------------------------------------------------ */
 
-static void write_square(char *c, int sq)
+void simon_write_square(char *c, int sq)
 {
     c[0] = (char)('a' + FILE_OF(sq));
     c[1] = (char)('1' + RANK_OF(sq));
     c[2] = 0;
 }
 
-static void write_move(op_move_t *out, move_t m, int promotes)
+void simon_write_move(op_move_t *out, move_t m, int promotes)
 {
-    write_square(out->from, FROM(m));
-    write_square(out->to, TO(m));
+    simon_write_square(out->from, FROM(m));
+    simon_write_square(out->to, TO(m));
     out->promo = promotes ? "??nbrq"[PROMO_TYPE(m)] : 0;
 }
 
-static int promotes(const state_t *s, move_t m)
+int simon_promotes(const state_t *s, move_t m)
 {
     return TYPE(s->board[FROM(m)]) == PAWN && (RANK_OF(TO(m)) == 0 || RANK_OF(TO(m)) == 7);
 }
@@ -47,7 +47,7 @@ static int read_square(const char *c)
 }
 
 /* 0 if the text is no move.  A promotion without a letter means a queen. */
-static move_t read_move(const op_move_t *in)
+move_t simon_read_move(const op_move_t *in)
 {
     int from = read_square(in->from), to = read_square(in->to), type = QUEEN;
 
@@ -65,13 +65,13 @@ static move_t read_move(const op_move_t *in)
 
 /* The game's moves are made on a frame of their own, so that the search under
  * way, whose frames begin at 0, is not disturbed by a question. */
-static void look_at_king(state_t *s)
+void simon_look_at_king(state_t *s)
 {
     DESK(s)->in_check =
         (uint8_t)simon_attacked(s, s->list[s->side][0], s->side ^ 1);
 }
 
-static int is_legal(state_t *s, move_t m)
+int simon_is_legal(state_t *s, move_t m)
 {
     if (!simon_possible(s, m) || !simon_make(s, DESK(s), m)) return 0;
     simon_unmake(s, DESK(s));
@@ -80,25 +80,25 @@ static int is_legal(state_t *s, move_t m)
 
 /* Shows the game's position while a search is under way, and takes it away
  * again.  In between, anything may be done to the board. */
-static void show_game(state_t *s)
+void simon_show_game(state_t *s)
 {
     memcpy(s->aside, s, POSITION_BYTES);
     if (s->running) memcpy(s, s->real, POSITION_BYTES);
-    look_at_king(s);
+    simon_look_at_king(s);
 }
 
-static void show_search(state_t *s) { memcpy(s, s->aside, POSITION_BYTES); }
+void simon_show_search(state_t *s) { memcpy(s, s->aside, POSITION_BYTES); }
 
 /* Two positions are the same for the repetition rule only if the same moves
  * are possible.  make() notes an en passant square if a pawn stands beside;
  * here it is dropped again if that pawn is pinned. */
 static void settle(state_t *s)
 {
-    look_at_king(s);
+    simon_look_at_king(s);
     if (s->ep) {
         int behind = s->ep - FORWARD(s->side), file = FILE_OF(s->ep);
-        if (!((file > 0 && is_legal(s, MOVE(behind - 1, s->ep)))
-              || (file < 7 && is_legal(s, MOVE(behind + 1, s->ep))))) {
+        if (!((file > 0 && simon_is_legal(s, MOVE(behind - 1, s->ep)))
+              || (file < 7 && simon_is_legal(s, MOVE(behind + 1, s->ep))))) {
             s->key_lo ^= s->ep_key[file][0];
             s->key_hi ^= s->ep_key[file][1];
             s->ep = 0;
@@ -107,7 +107,7 @@ static void settle(state_t *s)
 }
 
 /* Makes a legal move on the board of the game. */
-static void step_on(state_t *s, move_t m)
+void simon_step_on(state_t *s, move_t m)
 {
     simon_make(s, DESK(s), m);
     s->taken_on = DESK(s)->captured ? (uint8_t)TO(m) : 0xff;
@@ -125,7 +125,7 @@ static void play(state_t *s, move_t m)
         memmove(s->history, s->history + 1, s->history_length * sizeof s->history[0]);
     }
     s->history[s->history_length++] = s->key_lo;
-    step_on(s, m);
+    simon_step_on(s, m);
     if (s->fifty == 0) s->history_length = 0;
 }
 
@@ -137,7 +137,7 @@ static void replay(state_t *s, int length)
     s->history_length = 0;
     s->taken_on = 0xff;
     s->opening = NULL;
-    look_at_king(s);
+    simon_look_at_king(s);
     for (int i = 0; i < length; i++) play(s, s->game[i]);
     s->finished = 0;
     s->expected = 0;
@@ -159,7 +159,7 @@ int simon_legal_list(state_t *s, entry_t *out)
     int n = 0;
 
     for (entry_t *e = out; e != end; e++)
-        if (is_legal(s, ENTRY_MOVE(*e))) out[n++] = *e;
+        if (simon_is_legal(s, ENTRY_MOVE(*e))) out[n++] = *e;
     return n;
 }
 
@@ -187,7 +187,7 @@ void op_engine_new_game(void)
     simon_read_fen(s, "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
     s->history_length = 0;
     s->opening = NULL;
-    look_at_king(s);
+    simon_look_at_king(s);
     begin_game(s);
 }
 
@@ -216,7 +216,7 @@ int op_engine_set_position_fen(const char *fen)
 
 static int state_of_game(state_t *s)
 {
-    look_at_king(s);
+    simon_look_at_king(s);
     if (!simon_legal_list(s, s->pool + MOVE_POOL))
         return DESK(s)->in_check ? SIMON_CHECKMATE : SIMON_STALEMATE;
     if (simon_repetitions(s) >= 2) return SIMON_DRAW_REPETITION;
@@ -234,27 +234,27 @@ int simon_make_move(const op_move_t *move)
     if (!s) return SIMON_E_STATE;
     if (!move) return SIMON_E_ARGUMENT;
     if (s->running == RUN_SEARCH) return SIMON_E_BUSY;
-    m = read_move(move);
-    show_game(s);
-    if (!promotes(s, m)) m &= 0x3fff;
-    legal = is_legal(s, m);
+    m = simon_read_move(move);
+    simon_show_game(s);
+    if (!simon_promotes(s, m)) m &= 0x3fff;
+    legal = simon_is_legal(s, m);
     if (legal && s->running == RUN_PONDER && m == s->guess
         && s->game_length < GAME_MOVES) {
         /* Guessed right: the board of the search is the board of the game. */
-        step_on(s, m);
+        simon_step_on(s, m);
         memcpy(s->real, s, POSITION_BYTES);
-        show_search(s);
+        simon_show_search(s);
         s->game[s->game_length++] = m;
         s->game_state = SIMON_ONGOING;
         s->running = RUN_HIT;
         return SIMON_OK;
     }
-    show_search(s);
+    simon_show_search(s);
     if (!legal) return SIMON_E_MOVE;
     expected = s->finished && s->done_pv_length > 1 && m == s->root_best
                && m == s->done_pv[0] ? s->done_pv[1] : 0;
     stop(s);
-    look_at_king(s);
+    simon_look_at_king(s);
     if (s->game_length == GAME_MOVES) {
         /* A very long game: its first moves can no longer be taken back. */
         const int drop = 64;
@@ -300,9 +300,9 @@ int simon_in_check(void)
     int in_check;
 
     if (!s) return SIMON_E_STATE;
-    show_game(s);
+    simon_show_game(s);
     in_check = DESK(s)->in_check;
-    show_search(s);
+    simon_show_search(s);
     return in_check;
 }
 
@@ -319,14 +319,14 @@ int simon_can_mate(int side)
 
     if (!s) return SIMON_E_STATE;
     if (side < 0 || side > 1) return SIMON_E_ARGUMENT;
-    show_game(s);
+    simon_show_game(s);
     /* A bare king never; a lone minor piece only if the other side has men of
      * its own to stand in its king's way. */
     able = s->count[side] > 1 && !simon_material_draw(s)
         && !(s->count[side] == 2 && s->count[side ^ 1] == 1
              && TYPE(s->board[s->list[side][1]]) <= BISHOP
              && TYPE(s->board[s->list[side][1]]) != PAWN);
-    show_search(s);
+    simon_show_search(s);
     return able;
 }
 
@@ -338,16 +338,16 @@ int simon_legal_moves(const char *square, op_move_t *out, int max)
 
     if (!s) return SIMON_E_STATE;
     if (square && (sq = read_square(square)) < 0) return SIMON_E_ARGUMENT;
-    show_game(s);
+    simon_show_game(s);
     list = s->pool + MOVE_POOL;
     n = simon_legal_list(s, list);
     for (int i = 0; i < n; i++) {
         move_t m = ENTRY_MOVE(list[i]);
         if (sq >= 0 && FROM(m) != sq) continue;
-        if (out && found < max) write_move(&out[found], m, promotes(s, m));
+        if (out && found < max) simon_write_move(&out[found], m, simon_promotes(s, m));
         found++;
     }
-    show_search(s);
+    simon_show_search(s);
     return found;
 }
 
@@ -358,9 +358,9 @@ int simon_get_fen(char *buffer, size_t bytes)
 
     if (!s) return SIMON_E_STATE;
     if (!buffer) return SIMON_E_ARGUMENT;
-    show_game(s);
+    simon_show_game(s);
     result = simon_write_fen(s, buffer, bytes);
-    show_search(s);
+    simon_show_search(s);
     return result;
 }
 
@@ -387,6 +387,7 @@ static const simon_setting_t settings[SETTINGS] = {
                         0, 30000, 100, SIMON_NUMBER },
     [SET_PONDER]    = { "ponder", "Think on the person's time", NULL, 0, 1, 1, SIMON_SWITCH },
     [SET_RESIGN]    = { "resign", "Give up when hopeless", NULL, 0, 1, 1, SIMON_SWITCH },
+    [SET_ADAPT]     = { "adapt", "Level follows the person", NULL, 0, 1, 0, SIMON_SWITCH },
     [SET_DRAWS]     = { "draws", "Accept a draw", draw_habits, 0, 2, 1, SIMON_CHOICE },
 };
 
@@ -442,6 +443,28 @@ int simon_set_book(const void *bytes, size_t length)
     engine->book = bytes;
     engine->has_names = sound == 2;
     return SIMON_OK;
+}
+
+/* One level up or down a game finds the person within a few games and then
+ * stays near; from the third equal result in a row on it is two, for whoever
+ * begins far off.  tune/adapt.py shows how fast. */
+int simon_game_over(int person)
+{
+    state_t *s = engine;
+    int32_t level;
+
+    if (!s) return SIMON_E_STATE;
+    if (person < -1 || person > 1) return SIMON_E_ARGUMENT;
+    level = s->setting[SET_LEVEL];
+    if (!s->setting[SET_ADAPT]) return (int)level;
+    if (person && person == s->last_result) {
+        if (s->equal_results < 3) s->equal_results++;
+    }
+    else s->equal_results = 1;
+    s->last_result = (int8_t)person;
+    level += person * (s->equal_results == 3 ? 2 : 1);
+    s->setting[SET_LEVEL] = level < 0 ? 0 : level > LEVELS - 1 ? LEVELS - 1 : level;
+    return (int)s->setting[SET_LEVEL];
 }
 
 const char *simon_opening(void)
@@ -513,7 +536,7 @@ static int prepare(state_t *s, const simon_limits_t *limits)
     else                      s->random = simon_scramble(s->random + s->last_tick + 1);
     s->noise = simon_scramble(s->random ^ s->key_lo ^ (uint32_t)s->fullmove << 20);
 
-    look_at_king(s);
+    simon_look_at_king(s);
     s->frames[0].in_check = DESK(s)->in_check;
     n = simon_legal_list(s, s->pool);
     s->root_moves = (uint16_t)n;
@@ -601,15 +624,15 @@ int simon_ponder(const simon_limits_t *limits, op_move_t *guess)
     if (!s->setting[SET_PONDER]) return 0;
     m = s->expected;
     stop(s);
-    look_at_king(s);
-    if (!m || !is_legal(s, m)) m = simon_table_move(s);
-    if (!m || !is_legal(s, m)) return 0;
+    simon_look_at_king(s);
+    if (!m || !simon_is_legal(s, m)) m = simon_table_move(s);
+    if (!m || !simon_is_legal(s, m)) return 0;
     if (state_of_game(s) != SIMON_ONGOING) return 0;
 
     s->game_state = SIMON_ONGOING;
     memcpy(s->real, s, POSITION_BYTES);
     s->guess = m;
-    if (guess) write_move(guess, m, promotes(s, m));
+    if (guess) simon_write_move(guess, m, simon_promotes(s, m));
     play(s, m);
     s->running = RUN_PONDER;
     if (state_of_game(s) != SIMON_ONGOING || !prepare(s, limits) || book_move(s)) {
@@ -632,7 +655,7 @@ static int think(state_t *s, uint32_t micros)
 
 static int answer(const state_t *s, op_move_t *out)
 {
-    write_move(out, s->root_best, promotes(s, s->root_best));
+    simon_write_move(out, s->root_best, simon_promotes(s, s->root_best));
     return 1;
 }
 
@@ -714,23 +737,23 @@ int simon_info(simon_info_t *out)
 
     /* Follow the line to know which of its moves are promotions.  A move found
      * after the last finished depth has no line yet. */
-    show_game(s);
+    simon_show_game(s);
     if (s->running >= RUN_PONDER) {
         /* the line begins after the guessed move */
-        if (s->running == RUN_PONDER) step_on(s, s->guess);
+        if (s->running == RUN_PONDER) simon_step_on(s, s->guess);
     }
     if (s->done_pv_length && s->done_pv[0] == s->root_best) {
         while (n < s->done_pv_length) {
             move_t m = s->done_pv[n];
-            if (!is_legal(s, m)) break;
-            write_move(&out->pv[n++], m, promotes(s, m));
-            step_on(s, m);
+            if (!simon_is_legal(s, m)) break;
+            simon_write_move(&out->pv[n++], m, simon_promotes(s, m));
+            simon_step_on(s, m);
         }
     } else {
-        write_move(&out->pv[n++], s->root_best, promotes(s, s->root_best));
+        simon_write_move(&out->pv[n++], s->root_best, simon_promotes(s, s->root_best));
     }
     out->pv_length = (uint8_t)n;
-    show_search(s);
+    simon_show_search(s);
     return SIMON_OK;
 }
 
@@ -759,6 +782,8 @@ int op_engine_init(void *arena, size_t arena_bytes)
     return SIMON_OK;
 }
 
+state_t *simon_engine(void) { return engine; }
+
 const char *op_engine_name(void) { return SIMON_NAME; }
 
 #ifdef SIMON_TUNE
@@ -781,6 +806,9 @@ level_t *simon_tune_level(int level)
 
 int simon_tune_eval(void)
 {
+#if SIMON_NET
+    if (engine) simon_net_refresh(engine);
+#endif
     int score = engine ? simon_evaluate(engine, -INFINITE, INFINITE) : 0;
     return engine && engine->side ? -score : score;
 }

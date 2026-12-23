@@ -3,10 +3,14 @@
  *
  * simon_hot.c - attacks, move generation, making and unmaking moves.
  *
- * The loops that run once or more per position, kept apart as small functions
- * so that each can be placed in fast memory or be replaced by an assembly
- * version.  A replacement defines SIMON_ASM_<NAME> and supplies the function.
+ * The loops that run once or more per position, kept apart as small functions so
+ * that each can be placed in fast memory.  Some have a version in assembly beside
+ * the C twin; SIMON_ASM chooses.
  */
+#include "simon_port.h"
+#ifdef SIMON_FOR_SPEED
+#pragma GCC optimize ("O2")       /* before the inline functions of the next file */
+#endif
 #include "simon_internal.h"
 
 /* Which bit of `reach` a piece needs, by piece code. */
@@ -32,7 +36,60 @@ static inline int clear_between(const state_t *s, int from, int to, int step)
 
 /* ---- Attacks --------------------------------------------------------------- */
 
-#ifndef SIMON_ASM_ATTACKED
+/* The next piece of the list that would attack a square on an empty board, or a
+ * place not before `end`.  `reach` is the difference table as seen from the square. */
+static inline const uint8_t *next_fit_c(const uint8_t *p, const uint8_t *end,
+                                        const uint8_t *board, const uint8_t *reach)
+{
+    while (p < end && !(reach[-*p] & reach_of[board[*p]])) p++;
+    return p;
+}
+
+#if SIMON_ASM
+/* The same for the Xtensa LX6, two pieces at a time: 17 cycles for both, where the
+ * twin takes 18 for one.  While a pair is tested the next is loaded.  Reads up to
+ * three places beyond the end, which are still inside the state, and may return
+ * one of them. */
+static inline const uint8_t *next_fit(const uint8_t *p, const uint8_t *end,
+                                      const uint8_t *board, const uint8_t *reach)
+{
+    uint32_t pairs = (uint32_t)(end - p + 1) >> 1, a, b, reach_a, reach_b, bits_a, bits_b;
+
+    __asm__(
+        "l8ui   %[a], %[p], 0\n"
+        "l8ui   %[b], %[p], 1\n"
+        "loopgtz %[pairs], 3f\n"
+        "addi.n %[p], %[p], 2\n"
+        "add.n  %[bits_a], %[board], %[a]\n"
+        "sub    %[reach_a], %[reach], %[a]\n"
+        "add.n  %[bits_b], %[board], %[b]\n"
+        "sub    %[reach_b], %[reach], %[b]\n"
+        "l8ui   %[bits_a], %[bits_a], 0\n"
+        "l8ui   %[reach_a], %[reach_a], 0\n"
+        "l8ui   %[bits_b], %[bits_b], 0\n"
+        "add.n  %[bits_a], %[reach_of], %[bits_a]\n"
+        "l8ui   %[reach_b], %[reach_b], 0\n"
+        "add.n  %[bits_b], %[reach_of], %[bits_b]\n"
+        "l8ui   %[bits_a], %[bits_a], 0\n"
+        "l8ui   %[bits_b], %[bits_b], 0\n"
+        "l8ui   %[a], %[p], 0\n"
+        "bany   %[reach_a], %[bits_a], 1f\n"
+        "bany   %[reach_b], %[bits_b], 2f\n"
+        "l8ui   %[b], %[p], 1\n"
+        "3: j   4f\n"
+        "1: addi.n %[p], %[p], -1\n"
+        "2: addi.n %[p], %[p], -1\n"
+        "4:\n"
+        : [p] "+&a"(p), [a] "=&a"(a), [b] "=&a"(b), [reach_a] "=&a"(reach_a),
+          [reach_b] "=&a"(reach_b), [bits_a] "=&a"(bits_a), [bits_b] "=&a"(bits_b)
+        : [pairs] "a"(pairs), [board] "a"(board), [reach] "a"(reach), [reach_of] "a"(reach_of)
+        : "memory");
+    return p;
+}
+#else
+#define next_fit next_fit_c
+#endif
+
 /* Is `sq` attacked by the side `by`?  One look at the difference table per
  * piece; a walk along the line only if the geometry fits. */
 SIMON_HOT int simon_attacked(const state_t *s, int sq, int by)
@@ -40,17 +97,13 @@ SIMON_HOT int simon_attacked(const state_t *s, int sq, int by)
     const uint8_t *p = s->list[by], *end = p + s->count[by];
     const uint8_t *reach = s->reach + 0x77 + sq;
 
-    do {
+    while ((p = next_fit(p, end, s->board, reach)) < end) {
         int from = *p++;
-        int piece = s->board[from];
-        if (reach[-from] & reach_of[piece]) {
-            if (!IS_SLIDER(piece)) return 1;
-            if (clear_between(s, from, sq, s->step[DIFF(from, sq)])) return 1;
-        }
-    } while (p != end);
+        if (!IS_SLIDER(s->board[from])) return 1;
+        if (clear_between(s, from, sq, s->step[DIFF(from, sq)])) return 1;
+    }
     return 0;
 }
-#endif
 
 /* After a piece has left `from`: does a line piece of `by` now see the king? */
 SIMON_HOT int simon_ray_opened(const state_t *s, int king, int from, int by)
@@ -114,7 +167,11 @@ SIMON_HOT int simon_gives_check(const state_t *s, const frame_t *f)
         CAPTURE(to);                                                         \
     } while (0)
 
+#if SIMON_ASM                   /* the twin is seldom called: it stays in flash */
+SIMON_APART static entry_t *simon_captures_c(const state_t *s, entry_t *out)
+#else
 SIMON_HOT entry_t *simon_captures(const state_t *s, entry_t *out)
+#endif
 {
     /* by way of the whole state, as the lines leave the array `board` */
     const uint8_t *board = (const uint8_t *)s + offsetof(state_t, board);
@@ -164,6 +221,158 @@ SIMON_HOT entry_t *simon_captures(const state_t *s, entry_t *out)
     } while (p != end);
     return out;
 }
+
+#if SIMON_ASM
+/* The same for the Xtensa LX6, entry by entry.  Few of the squares looked at hold an
+ * enemy, so here all tests fall through and the entries are written aside; and the
+ * squares are loaded some instructions before they are tested.  A pawn about to
+ * promote and a possible capture en passant are left to the twin.
+ *
+ *   p     the piece in the list          w, v   square and piece of a capture
+ *   at    its square, x = at - 17 or 33  y      step of a line
+ *
+ * Between the pieces of the engine only a0 is used for the two inner routines,
+ * 80 (write an entry) and 85 (walk a line); it is kept on the stack meanwhile. */
+#define TEST(reg, hit, back)  "bbs  %[mask], %[" reg "], " hit "f\n" back ":\n"
+#define HIT(at, reg, off, back)                                                  \
+    at ": mov.n %[v], %[" reg "]\n addi %[w], %[at], " off "\n _call0 80f\n j " back "b\n"
+#define TEST_LINE(reg, hit, walk, back)                                          \
+    "bbs  %[mask], %[" reg "], " hit "f\n beqz %[" reg "], " walk "f\n" back ":\n"
+#define WALK(at, step, back)  at ": movi %[y], " step "\n _call0 85f\n j " back "b\n"
+
+SIMON_HOT entry_t *simon_captures(const state_t *s, entry_t *out)
+{
+    const uint8_t *board = (const uint8_t *)s + offsetof(state_t, board);
+    int us = s->side;
+    uint32_t seventh = us ? 0x02020202u : 0x40404040u;
+    const uint8_t *p = s->list[us], *at, *x;
+    uint32_t w = s->count[us], a, b, c, v, y, return_address;
+
+    if (SIMON_RARELY(s->ep || (s->pawn_words[1 + 3 * us] | s->pawn_words[2 + 3 * us]) & seventh))
+        return simon_captures_c(s, out);
+
+    __asm__(
+        "s32i   a0, %[a0]\n"
+        "loop   %[w], 90f\n"
+        "l8ui   %[at], %[p], 0\n"
+        "add.n  %[at], %[board], %[at]\n"
+        "l8ui   %[v], %[at], 0\n"
+        "add.n  %[w], %[at], %[up]\n"
+        "l8ui   %[a], %[w], 0\n"
+        "extui  %[v], %[v], 1, 3\n"
+        "l8ui   %[b], %[w], 2\n"
+        "bnei   %[v], 1, 20f\n"
+        TEST("a", "31", "11")
+        TEST("b", "32", "12")
+        "addi.n %[p], %[p], 1\n"
+        "90: j  99f\n"
+
+        "31: mov.n %[v], %[a]\n _call0 80f\n j 11b\n"
+        "32: mov.n %[v], %[b]\n add.n %[w], %[at], %[up]\n addi.n %[w], %[w], 2\n"
+        "_call0 80f\n j 12b\n"
+
+        "20: bnei %[v], 2, 21f\n"                                    /* knight */
+        "l8ui   %[a], %[at], 33\n"
+        "l8ui   %[b], %[at], 31\n"
+        "addi   %[x], %[at], -33\n"
+        TEST("a", "41", "51") "l8ui %[a], %[at], 18\n"
+        TEST("b", "42", "52") "l8ui %[b], %[at], 14\n"
+        "l8ui   %[c], %[x], 19\n"
+        TEST("a", "43", "53") "l8ui %[a], %[x], 15\n"
+        TEST("b", "44", "54") "l8ui %[b], %[x], 2\n"
+        TEST("c", "45", "55") "l8ui %[c], %[x], 0\n"
+        TEST("a", "46", "56")
+        TEST("b", "47", "57")
+        TEST("c", "48", "58")
+        "j      12b\n"
+        HIT("41", "a", "33", "51")  HIT("42", "b", "31", "52")
+        HIT("43", "a", "18", "53")  HIT("44", "b", "14", "54")
+        HIT("45", "c", "-14", "55") HIT("46", "a", "-18", "56")
+        HIT("47", "b", "-31", "57") HIT("48", "c", "-33", "58")
+
+        "21: addi %[x], %[at], -17\n"
+        "bnei   %[v], 6, 22f\n"                                      /* king */
+        "l8ui   %[a], %[at], 17\n"
+        "l8ui   %[b], %[at], 15\n"
+        "l8ui   %[c], %[x], 2\n"
+        TEST("a", "41", "51") "l8ui %[a], %[x], 0\n"
+        TEST("b", "42", "52") "l8ui %[b], %[at], 16\n"
+        TEST("c", "43", "53") "l8ui %[c], %[at], 1\n"
+        TEST("a", "44", "54") "l8ui %[a], %[x], 16\n"
+        TEST("b", "45", "55") "l8ui %[b], %[x], 1\n"
+        TEST("c", "46", "56")
+        TEST("a", "47", "57")
+        TEST("b", "48", "58")
+        "j      12b\n"
+        HIT("41", "a", "17", "51")  HIT("42", "b", "15", "52")
+        HIT("43", "c", "-15", "53") HIT("44", "a", "-17", "54")
+        HIT("45", "b", "16", "55")  HIT("46", "c", "1", "56")
+        HIT("47", "a", "-1", "57")  HIT("48", "b", "-16", "58")
+
+        "22: beqi %[v], 4, 24f\n"                                    /* bishop, queen */
+        "l8ui   %[a], %[at], 17\n"
+        "l8ui   %[b], %[at], 15\n"
+        "l8ui   %[c], %[x], 2\n"
+        TEST_LINE("a", "41", "61", "51") "l8ui %[a], %[x], 0\n"
+        TEST_LINE("b", "42", "62", "52")
+        TEST_LINE("c", "43", "63", "53")
+        TEST_LINE("a", "44", "64", "54")
+        "l8ui   %[v], %[at], 0\n"
+        "extui  %[v], %[v], 1, 3\n"
+        "beqi   %[v], 5, 24f\n"
+        "j      12b\n"
+        HIT("41", "a", "17", "51")  WALK("61", "17", "51")
+        HIT("42", "b", "15", "52")  WALK("62", "15", "52")
+        HIT("43", "c", "-15", "53") WALK("63", "-15", "53")
+        HIT("44", "a", "-17", "54") WALK("64", "-17", "54")
+
+        "24: l8ui %[a], %[at], 16\n"                                 /* rook, queen */
+        "l8ui   %[b], %[at], 1\n"
+        "l8ui   %[c], %[x], 16\n"
+        TEST_LINE("a", "41", "61", "51") "l8ui %[a], %[x], 1\n"
+        TEST_LINE("b", "42", "62", "52")
+        TEST_LINE("c", "43", "63", "53")
+        TEST_LINE("a", "44", "64", "54")
+        "j      12b\n"
+        HIT("41", "a", "16", "51")  WALK("61", "16", "51")
+        HIT("42", "b", "1", "52")   WALK("62", "1", "52")
+        HIT("43", "c", "-1", "53")  WALK("63", "-1", "53")
+        HIT("44", "a", "-16", "54") WALK("64", "-16", "54")
+
+        ".align 4\n"
+        "80: sub %[w], %[w], %[board]\n"         /* CAPTURE_VALUE << 16 | MOVE */
+        "extui  %[v], %[v], 1, 3\n"
+        "slli   %[w], %[w], 7\n"
+        "slli   %[v], %[v], 19\n"
+        "add.n  %[w], %[w], %[v]\n"
+        "l8ui   %[v], %[at], 0\n"
+        "add.n  %[w], %[w], %[at]\n"
+        "sub    %[w], %[w], %[board]\n"
+        "extui  %[v], %[v], 1, 3\n"
+        "addi   %[v], %[v], -6\n"
+        "slli   %[v], %[v], 16\n"
+        "sub    %[w], %[w], %[v]\n"
+        "s32i.n %[w], %[out], 0\n"
+        "addi.n %[out], %[out], 4\n"
+        "ret.n\n"
+
+        ".align 4\n"
+        "85: add.n %[w], %[at], %[y]\n"
+        "86: add.n %[w], %[w], %[y]\n"
+        "l8ui   %[v], %[w], 0\n"
+        "beqz   %[v], 86b\n"
+        "bbs    %[mask], %[v], 80b\n"
+        "ret.n\n"
+
+        "99: l32i a0, %[a0]\n"
+        : [out] "+&a"(out), [p] "+&a"(p), [w] "+&a"(w), [at] "=&a"(at), [x] "=&a"(x),
+          [a] "=&a"(a), [b] "=&a"(b), [c] "=&a"(c), [v] "=&a"(v), [y] "=&a"(y),
+          [a0] "=m"(return_address)
+        : [board] "a"(board), [mask] "a"(PIECES_OF(us ^ 1)), [up] "a"(FORWARD(us) - 1)
+        : "memory");
+    return out;
+}
+#endif
 
 /* Castling: rights, empty squares, and no attack on the king's way.  The
  * square of arrival is tested like that of every king move, by make(). */
@@ -297,6 +506,7 @@ SIMON_HOT int simon_make(state_t *s, frame_t *f, move_t m)
     f->key_lo = s->key_lo;
     f->key_hi = s->key_hi;
     f->psq = s->psq;
+    f->moved = (uint8_t)piece;
     f->castle = s->castle;
     f->ep = s->ep;
     f->fifty = s->fifty;
@@ -456,16 +666,15 @@ SIMON_APART static int least_attacker(const state_t *s, int sq, int side)
     const uint8_t *reach = s->reach + 0x77 + sq, *board = s->board;
     int best = -1, best_worth = 255;
 
-    do {
+    while ((p = next_fit(p, end, board, reach)) < end) {
         int from = *p++;
         int piece = board[from];
-        if (!(reach[-from] & reach_of[piece])) continue;
         if (worth[TYPE(piece)] >= best_worth) continue;
         if (IS_SLIDER(piece)
             && !clear_between(s, from, sq, s->step[DIFF(from, sq)])) continue;
         best = from;
         best_worth = worth[TYPE(piece)];
-    } while (p != end);
+    }
     return best;
 }
 

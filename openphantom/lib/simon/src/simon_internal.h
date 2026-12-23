@@ -116,6 +116,18 @@ enum { R_PAWN_W = 1, R_PAWN_B = 2, R_KNIGHT = 4, R_DIAGONAL = 8,
        R_KNIGHT_NEAR = 64 };         /* a knight's jump ends next to `to`    */
 #define DIFF(from, to)       ((to) - (from) + 0x77)
 
+/* ---- The network ----------------------------------------------------------- */
+
+/* See simon_net.c.  For each side NET_H sums, two in a word. */
+#if SIMON_NET
+#ifndef NET_FILE
+#define NET_FILE "simon_net_weights.h"     /* written by tune/nettrain.c */
+#endif
+#include NET_FILE
+#define NET_WORDS (NET_H / 2)
+_Static_assert(NET_H % 4 == 0, "four weights share a word");
+#endif
+
 /* ---- One ply ----------------------------------------------------------------- */
 
 /* The search does not call itself: a ply lives here, so that it can stop at
@@ -125,6 +137,7 @@ typedef struct {
     uint32_t key_lo, key_hi;
     int32_t  psq;
     move_t   made;
+    uint8_t  moved;                  /* the piece, a pawn if it was promoted  */
     uint8_t  captured, captured_slot, promoted;
     uint8_t  castle, ep, fifty, phase;
 
@@ -140,6 +153,10 @@ typedef struct {
     uint8_t  tried;                  /* legal moves met so far */
     uint8_t  skipped;                /* a move was not seen, see simon_level.c */
     int8_t   next_depth;             /* of the child, before any reduction */
+#if SIMON_NET
+    uint8_t  summed;                 /* `sums` belong to the position here    */
+    uint32_t sums[2][NET_WORDS];     /* as White and as Black sees it         */
+#endif
 } frame_t;
 
 /* ---- Transposition table --------------------------------------------------- */
@@ -171,7 +188,7 @@ extern const level_t simon_levels[LEVELS];
 
 enum { SET_LEVEL, SET_MOVE_TIME, SET_DEPTH, SET_NODES, SET_SEED, SET_BOOK,
        SET_VARIETY, SET_REPERTOIRE, SET_RESERVE, SET_PONDER,
-       SET_RESIGN, SET_DRAWS, SETTINGS };
+       SET_RESIGN, SET_DRAWS, SET_ADAPT, SETTINGS };
 
 /* ---- The whole engine ------------------------------------------------------- */
 
@@ -187,10 +204,9 @@ typedef struct {
     int32_t mobility[4], king_ring[4];
     int32_t bishop_pair, rook_open, rook_half_open;
     int32_t pawn_isolated, pawn_doubled, pawn_connected, pawn_passed[8];
-    int32_t passed_blocked, shelter_missing, shelter_far, tempo;
-    int32_t pawn_backward, outpost[2], pawn_attacks[2], king_danger;
-    int32_t passed_foe_king, passed_own_king, passed_free;
-    int32_t shelter_open, pawn_storm, attacks_major[2];
+    int32_t passed_blocked, passed_supported, passed_own_king, passed_enemy_king;
+    int32_t threat_minor, threat_major, outpost, outpost_supported;
+    int32_t shelter_missing, shelter_far, tempo;
 } terms_t;
 
 /* What the pawns are worth by themselves.  They change in few moves, so most
@@ -302,6 +318,8 @@ typedef struct {
         uint64_t book_room;
     };
     uint8_t  has_names;
+    int8_t   last_result;            /* for the level that adapts */
+    uint8_t  equal_results;
     uint8_t  from_book;
     uint32_t arena_used;
 
@@ -336,6 +354,23 @@ void simon_pack(const state_t *s, packed_t *p);
 void simon_unpack(state_t *s, const packed_t *p);
 int  simon_material_draw(const state_t *s);
 
+/* ---- simon_api.c, for the optional files -------------------------------------- */
+
+state_t *simon_engine(void);                  /* NULL before op_engine_init */
+void   simon_write_square(char *c, int sq);
+void   simon_write_move(op_move_t *out, move_t m, int promotes);
+move_t simon_read_move(const op_move_t *in);  /* 0 if the text is no move   */
+int    simon_promotes(const state_t *s, move_t m);
+
+/* Between the first and the second of these the board shows the position of the
+ * game, whether a search is under way or not, and anything may be done to it. */
+void   simon_show_game(state_t *s);
+void   simon_show_search(state_t *s);
+/* For the board as it is then: */
+void   simon_look_at_king(state_t *s);        /* before asking is_legal     */
+int    simon_is_legal(state_t *s, move_t m);
+void   simon_step_on(state_t *s, move_t m);   /* makes a legal move         */
+
 /* ---- simon_hot.c ---------------------------------------------------------------- */
 
 int      simon_attacked(const state_t *s, int sq, int by);
@@ -351,6 +386,15 @@ int      simon_exchange(state_t *s, move_t m);         /* in pawns           */
 /* ---- simon_eval.c --------------------------------------------------------------- */
 
 int  simon_evaluate(state_t *s, int alpha, int beta);  /* for the side to move */
+
+/* ---- simon_net.c ---------------------------------------------------------- */
+
+#if SIMON_NET
+void simon_net_refresh(state_t *s);           /* sums of the present ply      */
+int  simon_net_value(state_t *s);             /* for the side to move         */
+int  simon_net_weigh(const uint32_t *sums, const int16_t *w);     /* for tests */
+int  simon_net_weigh_c(const uint32_t *sums, const int16_t *w);   /* its C twin */
+#endif
 
 /* ---- simon_search.c --------------------------------------------------------------- */
 

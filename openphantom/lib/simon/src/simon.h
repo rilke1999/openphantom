@@ -177,6 +177,14 @@ const simon_setting_t *simon_setting(int index);         /* NULL past the end */
 int simon_get(const char *name, int32_t *value);
 int simon_set(const char *name, int32_t value);
 
+/* ---- A level that follows the person -------------------------------------- */
+
+/* Call it when a game is over: 1 = the person has won, 0 = drawn, -1 = lost,
+ * by whatever way it ended.  With the setting "adapt" on, the setting "level"
+ * goes up after a win and down after a defeat.  Returns the level for the next
+ * game; store it, so that it survives a restart.  Off, nothing changes. */
+int simon_game_over(int person);
+
 /* ---- Opening book ------------------------------------------------------- */
 
 /* Hands the engine the bytes of a book (book/FORMAT.md), which must stay in

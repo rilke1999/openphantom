@@ -450,7 +450,8 @@ def sides(a):
     b.engine("black"); b.play(some())
     # Switched off while he carries a piece: he finishes the move
     b.person(some(), "hand"); m = b.reply(); b.pause(0.5); b.engine(None); b.settle(f"off during {m}", m)
-    b.engine("black", level=20, millis=5000); b.play(some())
+    # At full strength he may have mated a player of random moves by now
+    b.setup("r1bqk2r/ppp2ppp/2np1n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQK2R w KQkq - 0 1"); b.engine("black", level=20, millis=5000)
     # A new game while he thinks, then one while he carries a piece
     for when in "thinks", "moves":
         b.person(some(), "hand")
@@ -524,6 +525,13 @@ def tidy(a):
     if b.get("/game").get("sorting") != "running": b.wrong("it does not tidy up")
     b.until(lambda: "sorting" not in b.get("/game"), 200, "the pieces to go back"); b.rest(); b.anew(); b.tray = []; b.off = {}; b.matches()
     b.note(f"tidied up in {b.now - t:.0f} s"); b.check("everything back"); b.play("e2e4", "hand")
+
+def startpos(a):
+    """setting up the starting position out of a game: the knight on f6 is nearer to e7 than the pawn on e5, but does not belong there"""
+    b = Board(a, "startpos"); yield b
+    for m in "e2e4", "e7e5", "f2f3", "g8f6": b.play(m)                       # as on the real board on 2026-12-23
+    b.post("/setup", target="startpos"); b.anew(); b.tray = []; carried(b, "every piece on its own square"); b.play("e2e4", "hand")
+    b.play("d7d5"); b.play("e4d5"); b.play("d8d5"); b.post("/setup"); b.anew(); b.tray = []; carried(b, "the taken ones too")
 
 def kept(b): return b.pos, b.moves, b.quiet, list(b.keys), list(b.tray)
 def back_to(b, was): b.pos, b.moves, b.quiet, b.keys, b.tray = was[0], was[1], was[2], list(was[3]), list(was[4]); b.off = {}
@@ -795,7 +803,7 @@ def obstacle(a):
     b.setup("4k3/8/8/8/R7/8/8/4K3 w - - 0 1"); blocked("with a piece", "a4h4", 40)
     b.play("e8e7"); b.play("h4a4")
 
-SCENARIOS = {f.__name__: f for f in (game, captures, castling, pawns, sides, turn, turnstop, beside, tidy, takeback, fetch, correct, replay, afresh, sign, signhand, king, clock, stop, unhomed, quick, centre, obstacle)}
+SCENARIOS = {f.__name__: f for f in (game, captures, castling, pawns, sides, turn, turnstop, beside, tidy, startpos, takeback, fetch, correct, replay, afresh, sign, signhand, king, clock, stop, unhomed, quick, centre, obstacle)}
 
 
 def run(a, key):

@@ -1,6 +1,6 @@
 {
   "name": "Simon",
-  "version": "0.2.1",
+  "version": "0.4.0",
   "description": "A small chess engine for devices without an operating system",
   "license": "MIT",
   "build": { "flags": "-O2" }

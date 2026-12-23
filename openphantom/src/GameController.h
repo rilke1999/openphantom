@@ -33,6 +33,9 @@ public:
 
     // These return nullptr if all is well, else a short error code. Any task.
     const char* newGame(const char* fen, const char* clock = nullptr, bool tidy = true);     // nullptr = normal start; no clock. tidy: the motors set up the pieces
+    // Back to the starting position with every piece on its own square. False if the board does not know
+    // which piece is which, because they do not stand as in the game, or if there is nothing to do.
+    bool setUpStart();
     const char* play(const char* move, bool physical);  // "e2e4" or notation, "Nf3"
     // The last moves never happened, and the motors put the pieces back, the taken ones too.
     // 0 = until the person is to move again; tidy = false: a person puts them back.
@@ -93,6 +96,10 @@ private:
     int     engineSettings_ = 0, levelSetting_ = -1;
     const simon_setting_t* def_[MAX_ENGINE_SETTINGS];
     std::atomic<int32_t>   val_[MAX_ENGINE_SETTINGS];
+
+    struct { uint32_t nodes = 0, micros = 0; int depth = 0, score = 0; bool book = false; } searched_;     // the last search; guarded by lock_
+    std::atomic<int> gameOver_{2};                     // how the game against Simon ended for the person, 2 = nothing to tell
+    void tellSimon();
 
     // The chess clock: Simon's own (simon_clock.h). It stands still while the motors run.
     simon_clock_t clock_;

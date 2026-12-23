@@ -25,7 +25,7 @@ No app, no account, no cloud. MIT licence.
 
 ## Playing
 
-- **Against Simon**, the chess engine on the board itself. Move your pieces by hand, with a tap on the web
+- **Against [Simon](https://github.com/Markus-Apfelbeck/retro-software/tree/main/simon)**, the chess engine on the board itself. Move your pieces by hand, with a tap on the web
   page or typed in, `Nf3` or `Sf3`; the motors move his. Choose his strength, your colour and a chess clock under "New game".
 - **A new game:** the motors put all pieces back, the taken ones too. If you do it by hand, the new game starts by itself.
 - **Chess clock** with your own time: minutes for each side and seconds for every move.
@@ -124,6 +124,14 @@ uv run examples/bluetooth_game.py                          # you play White agai
 No board at hand, or careful with yours? The firmware also runs in an emulator with a model of
 the board, motors and pieces included: [sim/esp32sim](sim/esp32sim/README.md).
 
+## The chess engine: Simon
+
+**[github.com/Markus-Apfelbeck/retro-software, folder simon](https://github.com/Markus-Apfelbeck/retro-software/tree/main/simon)**
+
+Simon is written for small devices without an operating system and by the author of this project, under the MIT licence too. It runs on the board's own
+processor in 64 KB of memory, with an opening book, 20 levels and, since version 0.4, a small neural network that values the positions.
+Errors in its play belong [there](https://github.com/Markus-Apfelbeck/retro-software/issues), everything about the board here.
+
 ## Where to find things
 
 | | |
@@ -135,6 +143,7 @@ the board, motors and pieces included: [sim/esp32sim](sim/esp32sim/README.md).
 | [docs/BLUETOOTH-API.md](docs/BLUETOOTH-API.md) | the Bluetooth API: reference with examples |
 | [docs/BLUETOOTH.md](docs/BLUETOOTH.md) | OpenPhantom's Bluetooth mode, and how to change modes |
 | [docs/API.md](docs/API.md), [docs/BLE-BEHAVIOUR.md](docs/BLE-BEHAVIOUR.md) | the original's Bluetooth protocol, and how the original behaves |
+| [Simon](https://github.com/Markus-Apfelbeck/retro-software/tree/main/simon) | the chess engine, an open project of its own: source, documents and strength measurements. OpenPhantom contains version 0.4, see [openphantom/lib/simon](openphantom/lib/simon/README.md) |
 | [docs/ENGINE-API.md](docs/ENGINE-API.md) | plug in your own chess engine |
 | [docs/HARDWARE-FINDINGS.md](docs/HARDWARE-FINDINGS.md) | pins, sensors, motors, mainboard versions |
 | [docs/STOCK-FIRMWARE-FINDINGS.md](docs/STOCK-FIRMWARE-FINDINGS.md) | findings from the stock 3.x firmware |

@@ -59,7 +59,7 @@ Commands always get through.
 | `/centre` | | pull every piece to the middle of its square, also those the game expects and no sensor sees (unless more than 12 are missing). After each homing the setting `centre_home` does it by itself: 0 never, 1 only for pieces no sensor sees, and only if nothing stands where it should not, 2 (default) for all, which takes about a minute |
 | `/move` | `{from, to, speed?}` | carry one piece to a free square, around the others. Places in the lane: `"+3"` beside h3, `"-5"` beside a5, `"c+"` behind c8, `"f-"` below f1 |
 | `/goto` | `{x, y, speed?}` | move the carriage without a piece |
-| `/setup` | `{target?}` | fill the squares of `startpos` or a FEN. Sensors cannot tell pieces apart: it does not sort them |
+| `/setup` | `{target?}` | `startpos` while the pieces stand as in the game: every piece goes to its own square, and the game ends. Otherwise, and for a FEN, it only fills the squares: sensors cannot tell pieces apart |
 | `/magnet` | `{on}` | |
 | `/speed` | `{speed}` | used when a command names none; stored |
 | `/stop` | | interrupt at once, empty the queue; Simon waits too. After an interrupted move, home again: if the pieces still stand as before the move, it is then made once more |
@@ -157,7 +157,8 @@ memory and whether the router answers.
 - Simon moves only if the board fits the game: nothing on a square that should be empty, and
   at most two pieces too far off the middle to be seen.
 - `GET /game` also has `opening`, its name, once Simon has recognised it.
-- `GET /engine`: name, memory, colour, time, and the engine's own settings.
+- `GET /engine`: name, memory, colour, time, the last search, and the engine's own settings. With the setting `adapt` Simon chooses its
+  level by itself after each game: up when the person has won, down after a defeat.
 - Simon moves only while the board is homed (a safe-mode build does not need that).
 - `POST /engine` `{enabled?, side?, max_millis?, settings?: {level: 5}}`
 

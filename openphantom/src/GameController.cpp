@@ -102,6 +102,7 @@ void GameController::taskTrampoline(void* p) {
         else if (m.homed && g->fetchPiece()) {}
         else if (g->signLeft_ && m.homed) g->sortSign();
         else if (m.homed && g->showKing()) {}
+        else if (g->gameOver_ != 2) g->tellSimon();
         else if (g->show_.on) g->showStep();
         // Not homed, or no longer after a collision: Simon could not make its move.
         else if (m.homed || OPENPHANTOM_SAFE_MODE) {
@@ -149,6 +150,20 @@ const char* GameController::newGame(const char* fen, const char* clock, bool tid
     startGame(b, timing, tidy);
     if (shown) { show_.on = false; showEvent("ended"); }
     return nullptr;
+}
+
+bool GameController::setUpStart() {
+    if (OPENPHANTOM_SAFE_MODE) return false;
+    const MotionState now = core_.state();
+    char clock[24] = "";
+    {
+        Lock l(lock_);
+        const uint64_t want = onBoard();
+        if (!now.homed || now.busy || now.queued || sort_ != Sort::No || testing() || board_.occupancy() == chess::Board().occupancy()
+            || (seen_ & ~want) || __builtin_popcountll(want & ~seen_) > 2) return false;
+        if (timing_) strlcpy(clock, timing_->name, sizeof clock);
+    }
+    return !newGame(nullptr, clock);
 }
 
 pieces::Position GameController::standing() const {
@@ -487,6 +502,8 @@ void GameController::commit(const Move& m, const char* by, bool physical) {
 
 // The game as it stands, for the archive or a download.
 RecordPtr GameController::snapshot(bool lock) {
+    if (!lock && result_ != chess::Result::Ongoing && !show_.on && settings_.get(Set::EngineOn) && game_.level[0])
+        gameOver_ = !winner_ ? 0 : (winner_ == 'w') == (settings_.get(Set::EngineSide) == 1) ? 1 : -1;
     if (lock) xSemaphoreTake(lock_, portMAX_DELAY);
     RecordPtr r = copyRecord(game_);
     const chess::Result why = result_;
@@ -785,9 +802,12 @@ void GameController::think() {
         }
     }
     thinking_ = false;
+    simon_info_t info = {};
+    const bool told = r == 1 && simon_info(&info) >= 0;
     const char* opening = r == 1 ? simon_opening() : nullptr;
 
     Lock l(lock_);
+    if (told) { searched_.nodes = info.nodes; searched_.micros = info.micros; searched_.depth = info.depth; searched_.score = info.score_cp; searched_.book = info.from_book; }
     if (gen_ != gen) return;                           // the game moved on meanwhile
     if (opening) opening_ = opening;                   // the text lies in the book, in flash
     Move m; m.promo = out.promo;
@@ -800,6 +820,17 @@ void GameController::think() {
     engineError_ = r == 1 ? "illegal_move" : "search_failed";
     char buf[96]; snprintf(buf, sizeof buf, "{\"type\":\"engine\",\"event\":\"error\",\"error\":\"%s\",\"code\":%d}", engineError_, r);
     core_.publish(buf);
+}
+
+// Game task: with the setting "adapt" Simon chooses its level for the next game by the result
+void GameController::tellSimon() {
+    const int person = gameOver_.exchange(2);
+    if (person == 2 || !engineReady_ || levelSetting_ < 0) return;
+    for (int i = 0; i < engineSettings_; i++) simon_set(def_[i]->name, val_[i]);
+    const int next = simon_game_over(person);
+    if (next < def_[levelSetting_]->min || next > def_[levelSetting_]->max || next == val_[levelSetting_]) return;
+    val_[levelSetting_] = next;
+    settings_.saveExtra(extraKey(def_[levelSetting_]->name).c_str(), next);
 }
 
 void GameController::wake() {
@@ -876,6 +907,13 @@ void GameController::engineJson(JsonObject o) {
         c["name"] = simon_time_preset(i)->name; c["title"] = simon_time_preset(i)->title;
     }
     o["thinking"] = thinking_.load();
+    {
+        Lock l(lock_);
+        if (searched_.nodes || searched_.book) {
+            JsonObject p = o["last_search"].to<JsonObject>();
+            p["positions"] = searched_.nodes; p["millis"] = searched_.micros / 1000; p["depth"] = searched_.depth; p["score_cp"] = searched_.score; p["from_book"] = searched_.book;
+        }
+    }
     { Lock l(lock_); if (engineError_) o["error"] = engineError_; }
     JsonArray a = o["settings"].to<JsonArray>();
     for (int i = 0; i < engineSettings_; i++) {

@@ -16,6 +16,10 @@
  * return to the firmware, and go on there later.  The C stack stays at one
  * small frame whatever the depth.
  */
+#include "simon_port.h"
+#ifdef SIMON_FOR_SPEED
+#pragma GCC optimize ("O2")       /* before the inline functions of the next file */
+#endif
 #include "simon_internal.h"
 
 enum { STAGE_HASH, STAGE_CAPTURES_NEW, STAGE_CAPTURES, STAGE_KILLER_1,
@@ -121,30 +125,102 @@ int simon_repetitions(const state_t *s)
     return n;
 }
 
-/* ---- Choosing the next move ------------------------------------------------------ */
+/* Selection sort, one step: the greatest entry of front ... end - 1 goes to the
+ * front and the front to its place.  There is at least one entry, and no two are
+ * equal, as each holds its move. */
+SIMON_SPARE SIMON_APART static entry_t bring_greatest_c(entry_t *front, const entry_t *end)
+{
+    entry_t *best = front, first = *front, e = first;
+
+    for (entry_t *at = front + 1; at < end; at++)
+        if (SIMON_RARELY(*at > e)) {
+            best = at;
+            e = *at;
+        }
+    *best = first;
+    *front = e;
+    return e;
+}
+
+#if SIMON_ASM
+/* The same for the Xtensa LX6: the entries after the first, one at a time until
+ * their number is a multiple of four, then four at a time.  In fours no comparison
+ * waits for its load, and a branch is taken only for a new greatest: 9 cycles for
+ * four entries, where the twin takes some 30. */
+SIMON_APART static entry_t bring_greatest(entry_t *front, const entry_t *end)
+{
+    entry_t *best, *at, e, first, a, b, c, d;
+
+    __asm__(
+        "sub    %[d], %[end], %[front]\n"
+        "l32i.n %[first], %[front], 0\n"
+        "addi.n %[d], %[d], -4\n"
+        "extui  %[a], %[d], 2, 2\n"
+        "srli   %[d], %[d], 4\n"
+        "mov.n  %[e], %[first]\n"
+        "mov.n  %[at], %[front]\n"
+        "mov.n  %[best], %[front]\n"
+        "loopgtz %[a], 10f\n"
+        "l32i.n %[b], %[at], 4\n"
+        "addi.n %[at], %[at], 4\n"
+        "bltu   %[e], %[b], 4f\n"
+        "0: nop.n\n"
+        "10: loopgtz %[d], 11f\n"
+        "l32i.n %[a], %[at], 4\n"
+        "l32i.n %[b], %[at], 8\n"
+        "l32i.n %[c], %[at], 12\n"
+        "l32i.n %[d], %[at], 16\n"
+        "bltu   %[e], %[a], 5f\n"
+        "1: bltu %[e], %[b], 6f\n"
+        "2: bltu %[e], %[c], 7f\n"
+        "3: bltu %[e], %[d], 8f\n"
+        "12: addi %[at], %[at], 16\n"
+        "11: j  9f\n"
+        "4: mov.n %[e], %[b]\n"
+        "mov.n  %[best], %[at]\n"
+        "j      0b\n"
+        "5: mov.n %[e], %[a]\n"
+        "addi.n %[best], %[at], 4\n"
+        "j      1b\n"
+        "6: mov.n %[e], %[b]\n"
+        "addi.n %[best], %[at], 8\n"
+        "j      2b\n"
+        "7: mov.n %[e], %[c]\n"
+        "addi.n %[best], %[at], 12\n"
+        "j      3b\n"
+        "8: mov.n %[e], %[d]\n"
+        "addi   %[best], %[at], 16\n"
+        "j      12b\n"
+        "9: s32i.n %[first], %[best], 0\n"
+        "s32i.n %[e], %[front], 0\n"
+        : [best] "=&a"(best), [at] "=&a"(at), [e] "=&a"(e), [first] "=&a"(first),
+          [a] "=&a"(a), [b] "=&a"(b), [c] "=&a"(c), [d] "=&a"(d)
+        : [front] "a"(front), [end] "a"(end)
+        : "memory");
+    return e;
+}
+#else
+#define bring_greatest bring_greatest_c
+#endif
 
 static move_t take_best(state_t *s, frame_t *f)
 {
-    entry_t *pool = s->pool;
-    unsigned best = f->next;
-    entry_t e;
-
-    for (unsigned i = best + 1; i < f->end; i++)
-        if (pool[i] > pool[best]) best = i;
-    e = pool[best];
-    pool[best] = pool[f->next];
-    pool[f->next++] = e;
-    return ENTRY_MOVE(e);
+    return ENTRY_MOVE(bring_greatest(s->pool + f->next++, s->pool + f->end));
 }
 
-/* All captures are searched to their end, which takes a few hundred positions as
- * a rule.  With many queens on the board it may take millions, and not even the
- * first depth would be finished.  When that shows, by so many positions without a
- * finished depth, only the piece that moved last may still be taken, from the
- * third half-move of the capture search on. */
-#ifndef CROWDED
-#define CROWDED 4000
-#endif
+/* The search of captures has a limit: so many half-moves after the last full ply
+ * only the piece that moved last may still be taken.  In games this costs no
+ * measurable strength.  With many queens on the board even that takes long; after
+ * so many positions without a finished depth the limit is two half-moves. */
+#define CAPTURE_PLIES 4
+#define CROWDED       4000
+
+static int late_capture(const state_t *s, const frame_t *f, move_t m)
+{
+    int plies = s->nodes > CROWDED && !s->depth_done ? 2 : CAPTURE_PLIES;
+
+    return f->depth <= -plies && TO(m) != TO(f[-1].made);
+}
 
 /* The next move worth trying, 0 at the end.  Lists are generated only when
  * the moves before them have not cut the ply off. */
@@ -178,8 +254,7 @@ static move_t next_move(state_t *s, frame_t *f)
         }
         m = take_best(s, f);
         if (m == f->hash_move) break;
-        if (quiescent && f->depth <= -2 && TO(m) != TO(f[-1].made)
-            && s->nodes > CROWDED && !s->depth_done) break;
+        if (quiescent && late_capture(s, f, m)) break;
         /* A capture that loses material waits until last; in the quiescence
          * search it is left out. */
         if (s->board[TO(m)] && TYPE(s->board[FROM(m)]) > TYPE(s->board[TO(m)])
@@ -374,6 +449,9 @@ void simon_search_start(state_t *s)
     for (int piece = 2; piece < PIECES; piece++)
         for (int sq = 0; sq < 128; sq = (sq + 9) & ~8)
             CELL_HISTORY(CELL(s, piece, sq)) >>= 2;
+#if SIMON_NET
+    simon_net_refresh(s);
+#endif
     start_iteration(s);
 }
 
@@ -387,6 +465,12 @@ void simon_search_unwind(state_t *s)
 }
 
 /* ---- The search ------------------------------------------------------------------------ */
+
+#if SIMON_NET
+#define NOT_SUMMED(frame) ((frame)->summed = 0)
+#else
+#define NOT_SUMMED(frame) ((void)0)
+#endif
 
 /* Hand a window and a depth to the ply below and go there. */
 #define CHILD(low, high, plies) \
@@ -438,8 +522,16 @@ enter:
     f->stage = STAGE_HASH;
 
     if (f->depth <= 0 && !f->in_check) {
-        /* Quiescence: the side to move may stop capturing at any time. */
+        /* Quiescence: the side to move may stop capturing at any time.  What the
+         * table knows, from a full ply or more, is better than any capture. */
         f->stage = STAGE_CAPTURES_NEW;
+        t = probe(s);
+        if (t) {
+            v = from_table(t, s->ply);
+            if (f->beta - f->alpha == 1
+                && (SLOT_BOUND(t) & (v >= f->beta ? BOUND_LOWER : BOUND_UPPER)))
+                goto leave;
+        }
         f->eval = (int16_t)simon_evaluate(s, f->alpha, f->beta);
         f->best = f->eval;
         v = f->best;
@@ -456,17 +548,22 @@ enter:
             goto leave;
     }
 
+    /* Without a move from the table the first one tried is a guess: search less
+     * deep now, and better ordered when the next depth comes by here. */
+    if (!f->hash_move && f->depth >= 4) f->depth--;
+
     if (!f->in_check) {
         f->eval = (int16_t)simon_evaluate(s, f->alpha, f->beta);
         if (f->beta - f->alpha == 1 && f->beta < MATE_BOUND && f->beta > -MATE_BOUND) {
             /* So far ahead that the few plies left will not change it. */
-            v = f->eval - 80 * f->depth;
-            if (f->depth <= 6 && v >= f->beta) goto leave;
+            v = f->eval - 90 * f->depth;
+            if (f->depth <= 3 && v >= f->beta) goto leave;
             /* If even passing keeps the advantage, a move will too - except
              * in endgames, where having to move can be the whole trouble. */
             if (f->depth >= 2 && f->eval >= f->beta && f[-1].mode != MODE_NULL
                 && s->count[s->side] - s->number[PIECE(PAWN, s->side)] > 1) {
                 make_null(s, f);
+                NOT_SUMMED(f + 1);
                 f->mode = MODE_NULL;
                 f[1].in_check = 0;
                 CHILD(-f->beta, -f->beta + 1, f->depth - 3 - f->depth / 5);
@@ -498,26 +595,26 @@ next:
         f->skipped = 1;
         goto next;
     }
-    if (s->ply == 0) s->move_first = s->nodes;
-    /* Near the leaves the list of quiet moves, best first, is not followed to its
-     * end: after the ninth move at depth 1, the 18th at 2, the 33rd at 3 hardly
-     * any changes the result.  Only the losing captures are still tried. */
-    if (f->stage == STAGE_QUIETS && f->depth <= 3 && !f->in_check
-        && f->beta - f->alpha == 1 && f->best > -MATE_BOUND
-        && f->tried >= 6 + 3 * f->depth * f->depth) {
+    /* Quiet moves are sorted by past success.  Close to the leaves, those far
+     * down the list are left out; captures that lose something still follow. */
+    if (s->ply && f->stage == STAGE_QUIETS && f->depth > 0 && f->depth <= 3
+        && !f->in_check && f->beta - f->alpha == 1 && f->best > -MATE_BOUND
+        && f->tried >= 4 + 2 * f->depth * f->depth) {
         f->next = f->list;
         f->stage = STAGE_LOSING;
         goto next;
     }
+    if (s->ply == 0) s->move_first = s->nodes;
     if (!simon_make(s, f, m)) goto next;
+    NOT_SUMMED(f + 1);
     f->tried++;
     f[1].in_check = (uint8_t)simon_gives_check(s, f);
     quiet = !f->captured && !f->promoted;
 
-    /* Close to the leaves a quiet move will not make up for a large deficit. */
-    if (quiet && s->ply && f->depth > 0 && f->depth <= 2 && f->tried > 1
+    /* In the last plies a quiet move will not make up for a large deficit. */
+    if (quiet && s->ply && f->depth > 0 && f->depth <= 6 && f->tried > 1
         && !f->in_check && !f[1].in_check && f->best > -MATE_BOUND
-        && f->eval + 60 + 110 * f->depth <= f->alpha) {
+        && f->eval + 60 + 80 * f->depth <= f->alpha) {
         simon_unmake(s, f);
         goto next;
     }
@@ -531,8 +628,20 @@ next:
         goto enter;
     }
     reduction = 0;
-    if (f->depth >= 3 && f->tried > 3 && quiet && !f->in_check && !f[1].in_check)
+    if (f->depth >= 3 && f->tried > 3 && quiet && !f->in_check && !f[1].in_check) {
         reduction = 1 + (f->tried > 10) + (f->depth > 7);
+        /* A move that has often refuted others is trusted one ply more, one that
+         * never has, a ply less.  Where the table names a move, the late ones
+         * matter less still.  The sum may exceed the depth left; the search
+         * of captures then begins with part of its limit used up, and was tested so. */
+        if (f->stage == STAGE_QUIETS) {
+            uint32_t past = s->pool[f->next - 1] >> 16;
+
+            if (past > 8000)     reduction--;
+            else if (past == 0)  reduction++;
+            if (reduction && f->hash_move && s->ply && f->tried > 6) reduction++;
+        }
+    }
     f->mode = reduction ? MODE_REDUCED : MODE_SCOUT;
     CHILD(-f->alpha - 1, -f->alpha, f->next_depth - reduction);
     goto enter;

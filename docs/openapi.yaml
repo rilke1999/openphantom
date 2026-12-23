@@ -174,8 +174,10 @@ paths:
     post:
       tags: [Motion]
       operationId: setup
-      summary: Fill the squares of a position
-      description: Sensors cannot tell pieces apart, so it does not sort them. To put known pieces back after a game use `/game/new`.
+      summary: Set up a position
+      description: |
+        `startpos` while the pieces stand as in the game: the board knows which is which, ends the game and puts every piece on its own square. The answer is then `200` and
+        `GET /game` has `sorting`. Otherwise it only **fills the squares** with the nearest pieces, because sensors cannot tell them apart; a person has to check them.
       requestBody:
         required: true
         content:
@@ -188,7 +190,12 @@ paths:
                   default: startpos
                   description: '`startpos` or a FEN'
             example: {target: startpos}
-      responses: *motionChecked
+      responses:
+        '200': {$ref: '#/components/responses/Ok'}
+        '202': {$ref: '#/components/responses/Accepted'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '409': {$ref: '#/components/responses/SafeMode'}
+        '503': {$ref: '#/components/responses/QueueFull'}
   /magnet:
     post:
       tags: [Motion]
@@ -1129,6 +1136,15 @@ components:
               name: {type: string, examples: [blitz-5]}
               title: {type: string}
         thinking: {type: boolean}
+        last_search:
+          type: object
+          required: [positions, millis, depth, score_cp, from_book]
+          properties:
+            positions: {type: integer, description: Positions searched}
+            millis: {type: integer}
+            depth: {type: integer, description: In half-moves}
+            score_cp: {type: integer, description: 'Hundredths of a pawn, positive = good for Simon'}
+            from_book: {type: boolean, description: The move came from the opening book}
         error: {type: string}
         settings: {type: array, items: {$ref: '#/components/schemas/EngineSetting'}}
         enabled: {type: boolean}

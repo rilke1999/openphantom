@@ -23,4 +23,10 @@
 #define SIMON_HOT_DATA  DRAM_ATTR
 #endif
 
+/* Arduino compiles everything for size and gives a library no say in it.  The three
+ * files in which the engine spends its time ask for speed themselves. */
+#if defined(__GNUC__) && defined(__OPTIMIZE_SIZE__) && !defined(SIMON_FOR_SPEED)
+#define SIMON_FOR_SPEED
+#endif
+
 #endif
