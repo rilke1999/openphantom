@@ -32,13 +32,16 @@ public:
 
     // These return nullptr if all is well, else a short error code. Any task.
     const char* newGame(const char* fen, const char* clock = nullptr, bool tidy = true);     // nullptr = normal start; no clock. tidy: the motors set up the pieces
-    const char* play(const char* move, bool physical);
+    const char* play(const char* move, bool physical);  // "e2e4" or notation, "Nf3"
+    const char* resign(int side);                      // 0 = white, 1 = black, -1 = the person
     const char* engineSet(const char* name, int32_t v, bool dryRun);
     // The motors carry every piece to the other end, and Simon takes the other colour: one
     // plays the other side without turning the board. Again after an interruption: goes on.
     const char* changeSides();
     void sortFrom(const pieces::Position& now);        // the pieces stand like this; put them where the game has them
     void sortLater() { signLeft_ = true; }             // pawns chose the radio, but not every piece was seen: look again after centring
+    void sensorTest(bool on) { testFrom_ = on ? millis() | 1 : 0; pause(); }      // a person tries the sensors: no moves, no motors
+    bool testing() const { const uint32_t t = testFrom_; return t && millis() - t < 15 * 60000; }
     void pause();                                      // Stop: Simon waits until something happens
     void wake();                                       // settings changed: think again
 
@@ -92,6 +95,7 @@ private:
     uint64_t      before_ = 0;                         // pieces before it
     bool          mayRepeat_ = false, repeat_ = false, checkPlay_ = false;
     uint32_t      nextId_ = 0x40000000;                // of our commands; those of the API count from 1
+    bool          away_ = false;                       // in this game the real pieces have left the starting position
     int           setUp_ = 0;                          // how long the pieces have stood as at the start
     uint64_t      seen_ = 0;                           // what the sensors saw last
 
@@ -100,6 +104,7 @@ private:
     std::atomic<Sort>     sort_{Sort::No};
     std::atomic<bool>     sortWaits_{false};           // for a person: a piece lies between two squares
     std::atomic<bool>     noCentre_{false};            // whoever ends a sorting early does not expect the centring that was due
+    std::atomic<uint32_t> testFrom_{0};
     std::atomic<bool>     paused_{false};
     pieces::Position      sortNow_, sortBefore_;
     int                   sortTries_ = 0;

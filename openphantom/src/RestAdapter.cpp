@@ -230,6 +230,18 @@ void RestAdapter::begin() {
         const char* e = game_.newGame(b["fen"].as<const char*>(), b["clock"].as<const char*>(), b["tidy"] | true);
         if (e) replyError(r, 400, e); else replyOk(r);
     });
+    post("/api/v1/game/resign", [this](AsyncWebServerRequest* r, JsonObjectConst b) {
+        const char* s = b["side"] | "";
+        const char* e = game_.resign(!strcmp(s, "white") ? 0 : !strcmp(s, "black") ? 1 : -1);
+        if (e) replyError(r, 409, e); else replyOk(r);
+    });
+    post("/api/v1/restart", [this](AsyncWebServerRequest* r, JsonObjectConst) { if (core_.state().busy) replyError(r, 409, "busy"); else restartSoon(r); });
+    post("/api/v1/sensor_test", [this](AsyncWebServerRequest* r, JsonObjectConst b) {
+        const bool on = b["on"] | false;
+        game_.sensorTest(on);
+        if (!on) game_.wake();
+        replyOk(r);
+    });
     post("/api/v1/game/change_sides", [this](AsyncWebServerRequest* r, JsonObjectConst) {
         const char* e = game_.changeSides();
         if (e) replyError(r, 409, e); else replyOk(r);

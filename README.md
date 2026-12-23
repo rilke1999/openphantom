@@ -25,8 +25,8 @@ No app, no account, no cloud. MIT licence.
 
 ## Playing
 
-- **Against Simon**, the chess engine on the board itself. Move your pieces by hand or on the web
-  page; the motors move his. Choose his strength, your colour and a chess clock under "New game".
+- **Against Simon**, the chess engine on the board itself. Move your pieces by hand, with a tap on the web
+  page or typed in, `Nf3` or `Sf3`; the motors move his. Choose his strength, your colour and a chess clock under "New game".
 - **A new game:** the motors put all pieces back, the taken ones too. If you do it by hand, the new game starts by itself.
 - **Change sides** without turning the board: the motors carry every piece to the other end.
 - **The king** trembles in check. Mated, he shakes and leaves the board.

@@ -52,9 +52,9 @@ inline void moveText(const Move& m, char out[6]) {
     squareName(m.from, out); squareName(m.to, out + 2); out[4] = m.promo; out[5] = 0;
 }
 
-enum class Result : uint8_t { Ongoing, Checkmate, Stalemate, Repetition, FiftyMoves, Material, Time };
+enum class Result : uint8_t { Ongoing, Checkmate, Stalemate, Repetition, FiftyMoves, Material, Time, Resigned };
 inline const char* resultName(Result r) {
-    static const char* const n[] = {"ongoing","checkmate","stalemate","repetition","fifty_moves","material","time"};
+    static const char* const n[] = {"ongoing","checkmate","stalemate","repetition","fifty_moves","material","time","resigned"};
     return n[(int)r];
 }
 

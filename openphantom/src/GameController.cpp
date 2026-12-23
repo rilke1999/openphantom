@@ -87,6 +87,7 @@ void GameController::taskTrampoline(void* p) {
         if (!m.homed) wasHomed = false;
         if (m.busy || m.queued) { vTaskDelay(pdMS_TO_TICKS(50)); continue; }
         g->watchBoard();
+        if (g->testing()) { vTaskDelay(pdMS_TO_TICKS(50)); continue; }
         if (g->sort_ == Sort::Runs) {
             if (m.homed) g->sortStep();                          // centring comes after it
         } else if (m.homed && !wasHomed) {                       // before Simon thinks of moving
@@ -118,7 +119,7 @@ void GameController::resetHistory() {
     nkeys_ = 1; keys_[0] = board_.key();
     result_ = board_.result(); winner_ = result_ != chess::Result::Checkmate ? 0 : board_.whiteToMove() ? 'b' : 'w';
     last_[0] = lastBy_[0] = 0; opening_ = nullptr;
-    detector_.reset();
+    detector_.reset(); away_ = false;
 }
 
 const char* GameController::newGame(const char* fen, const char* clock, bool tidy) {
@@ -164,9 +165,13 @@ const char* GameController::newGame(const char* fen, const char* clock, bool tid
 
 const char* GameController::play(const char* text, bool physical) {
     Move m;
-    if (!chess::parseMove(text, m)) return "bad_move";
     Lock l(lock_);
+    if (!chess::parseMove(text, m)) {
+        const int n = pgn::readSan(board_, text, m);
+        if (n != 1) return n ? "ambiguous_move" : "bad_move";
+    }
     if (result_ != chess::Result::Ongoing || timeUp()) return "game_over";
+    if (testing()) return "sensor_test";
     if (settings_.get(Set::EngineOn) && engineReady_ && !engineError_ &&
         board_.whiteToMove() == (settings_.get(Set::EngineSide) == 0)) return "engine_turn";
     if (board_.needsPromotion(m) && !m.promo) m.promo = 'q';
@@ -186,6 +191,18 @@ const char* GameController::play(const char* text, bool physical) {
     }
 #endif
     commit(m, "api", physical);
+    return nullptr;
+}
+
+const char* GameController::resign(int side) {
+    Lock l(lock_);
+    if (result_ != chess::Result::Ongoing) return "game_over";
+    if (!game_.count && !game_.flags) return "no_moves";
+    if (side < 0) side = settings_.get(Set::EngineOn) ? !settings_.get(Set::EngineSide) : !board_.whiteToMove();
+    result_ = chess::Result::Resigned; winner_ = side ? 'w' : 'b';
+    archive_.add(snapshot(false));
+    gen_++;                                            // ends a search
+    core_.publish("{\"type\":\"game\",\"event\":\"resigned\"}");
     return nullptr;
 }
 
@@ -277,6 +294,7 @@ void GameController::watchBoard() {
         Lock l(lock_);
         seen_ = occ;
         if (now.busy || now.queued || sort_ == Sort::Runs) { setUp_ = 0; return; }
+        if (testing()) { setUp_ = 0; detector_.reset(); return; }
         lane_.look(m.cell);
         if (checkPlay_ && now.lastCmdId == lastPlay_.id) {  // our move is over
             checkPlay_ = false;
@@ -289,7 +307,8 @@ void GameController::watchBoard() {
         }
         // All pieces are back where a game starts, for 3 s, and this game is somewhere else
         constexpr uint64_t START = 0xFFFF00000000FFFFULL;
-        setUp_ = occ == START && board_.occupancy() != START ? setUp_ + 1 : 0;
+        if (occ != START) away_ = true;                // else somebody plays on the page only, and the pieces never moved
+        setUp_ = away_ && occ == START && board_.occupancy() != START ? setUp_ + 1 : 0;
         if (setUp_ < 60) return;
         setUp_ = 0;
         if (timing_) clock = timing_->name;
@@ -416,6 +435,7 @@ const char* GameController::changeSides() {
 }
 
 void GameController::sortFrom(const pieces::Position& now) {
+    if (OPENPHANTOM_SAFE_MODE) return;
     Lock l(lock_);
     sortNow_ = sortBefore_ = now; sortTries_ = 0; sortLooked_ = false; sortOnlyIf_ = false;
     sort_ = Sort::Runs;
@@ -598,6 +618,7 @@ void GameController::gameJson(JsonObject o) {
         }
     }
     if (paused_) o["paused"] = true;
+    if (testing()) o["sensor_test"] = true;
     JsonObject lane = o["lane"].to<JsonObject>();      // the taken pieces it knows: {"+3": "N"} stands beside h3, "a-" below a1, "-5" beside a5
     for (int r = 0; r < 10; r++) for (int f = 0; f < 10; f++) if (const char p = r % 9 && f % 9 ? 0 : lane_.at(f, r)) {
         char where[4] = { (char)(f == 0 ? '-' : f == 9 ? '+' : 'a' + f - 1), (char)(r == 0 ? '-' : r == 9 ? '+' : '0' + r), 0, 0 };

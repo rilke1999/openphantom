@@ -139,6 +139,28 @@ static void wrongMoves() {
 }
 
 // Along the rim and round the corners: each step of half a square within reach of one magnet
+// Moves in notation. Everything our own writer prints has to be read again as the same move.
+static void readNotation() {
+    Board b; Move m; char san[8], t[6];
+    auto is = [&](const char* text, const char* want) { const int n = pgn::readSan(b, text, m); chess::moveText(m, t); return n == 1 && !strcmp(t, want); };
+    CHECK(is("e4", "e2e4") && is("Nf3", "g1f3") && is("Sf3", "g1f3") && is("e2-e4", "e2e4") && is("e2e4", "e2e4") && is("Ng1-f3", "g1f3") && is(" e4! ", "e2e4"));
+    CHECK(!pgn::readSan(b, "e5", m) && !pgn::readSan(b, "Ke2", m) && !pgn::readSan(b, "", m) && !pgn::readSan(b, "Nf9", m) && !pgn::readSan(b, "xyzxyzxyzxyz", m) && !pgn::readSan(b, "O-O", m));
+    CHECK(b.setFen("r3k2r/1P6/8/3pP3/8/2N3N1/8/R3K2R w KQkq d6 0 1"));
+    CHECK(is("0-0", "e1g1") && is("O-O-O", "e1c1") && is("exd6 e.p.", "e5d6") && is("ed", "e5d6") == false && is("exd6", "e5d6") && is("e1g1", "e1g1"));
+    CHECK(pgn::readSan(b, "Ne4", m) == 2 && is("Nce4", "c3e4") && is("Sge4", "g3e4") && is("N3e4", "c3e4") == false);
+    CHECK(is("b8=Q", "b7b8q") && is("b8", "b7b8q") && is("b8D", "b7b8q") && is("bxa8=N+", "b7a8n") && is("bxa8S", "b7a8n") && is("Lb8", "b7b8q") == false);
+    uint32_t seed = 7; int moves = 0;
+    for (int g = 0; g < 60; g++) {
+        b = Board();
+        for (int ply = 0; ply < 120 && b.result() == Result::Ongoing; ply++) {
+            Move all[218]; const int n = b.moves(all, 218);
+            for (int i = 0; i < n; i += 5) { pgn::san(b, all[i], san); Move r; const bool ok = pgn::readSan(b, san, r) == 1 && r.from == all[i].from && r.to == all[i].to && r.promo == all[i].promo; CHECK(ok); moves++; }
+            seed = seed * 1664525u + 1013904223u; b.apply(all[(seed >> 8) % n]);
+        }
+    }
+    CHECK(moves > 10000);
+}
+
 static void corners() {
     bool g[path::N][path::N] = {}; path::Point p[path::MAX_POINTS]; int ways = 0;
     for (int a = 0; a < 100; a += 1) for (int b = 0; b < 100; b++) {
@@ -455,7 +477,7 @@ int main() {
     stallDetection();
     lineMoving();
     batteryMeter();
-    login(); rules(); notation(); detector(); wrongMoves(); corners(); planner(); engine();
+    login(); rules(); notation(); detector(); wrongMoves(); corners(); readNotation(); planner(); engine();
     printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

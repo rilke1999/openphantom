@@ -128,6 +128,50 @@ inline int san(const chess::Board& b, const chess::Move& m, char out[8]) {
     return (int)(o - out);
 }
 
+// A move as people write it: "Nf3", "exd5", "0-0", "e8=Q", "Nbd7", also "e2e4". Checks, capture signs and
+// "e.p." do not matter. Piece letters in English, or in German where they differ: S L T D.
+// Returns how many legal moves it can mean; only with 1 is m the one.
+inline int readSan(const chess::Board& b, const char* text, chess::Move& m) {
+    char t[12]; int n = 0;
+    for (const char* s = text; *s && n < 11; s++) if (!strchr(" x:+#!?=-.()", *s)) t[n++] = *s == '0' ? 'O' : *s;
+    t[n] = 0;
+    if (n > 4 && !strcmp(t + n - 2, "ep")) t[n -= 2] = 0;
+    chess::Move all[218];
+    const int count = b.moves(all, 218);
+    int found = 0;
+    if (!strcasecmp(t, "OO") || !strcasecmp(t, "OOO")) {
+        for (int i = 0; i < count; i++) if (b.isCastling(all[i]) && (all[i].to > all[i].from) == (n == 2)) { m = all[i]; found++; }
+        return found;
+    }
+    auto letter = [](char c) -> char { switch (c) { case 'S': return 'N'; case 'L': return 'B'; case 'T': return 'R'; case 'D': return 'Q'; default: return c && strchr("KQRBN", c) ? c : 0; } };
+    char promo = 0;
+    if (n > 2 && !(t[n - 1] >= '1' && t[n - 1] <= '8')) {      // a letter at the end; a small one may be English only
+        const char c = t[n - 1] >= 'a' && t[n - 1] <= 'z' ? (char)(t[n - 1] - 32) : t[n - 1];
+        if (!(promo = letter(c)) || promo == 'K') return 0;
+        promo = (char)(promo + 32); t[--n] = 0;
+    }
+    const char* p = t;
+    const char piece = letter(*p) ? letter(*p++) : 'P';
+    const int left = (int)strlen(p);
+    if (left < 2 || left > 4) return 0;
+    const int to = chess::parseSquare(p + left - 2);
+    if (to < 0) return 0;
+    int file = -1, rank = -1;
+    for (int i = 0; i < left - 2; i++) {
+        if (p[i] >= 'a' && p[i] <= 'h') file = p[i] - 'a'; else if (p[i] >= '1' && p[i] <= '8') rank = p[i] - '1'; else return 0;
+    }
+    for (int i = 0; i < count; i++) {
+        const chess::Move& c = all[i];
+        // Both squares given, "e1g1": any piece
+        if ((char)toupper((unsigned char)b.at(c.from)) != piece && !(piece == 'P' && file >= 0 && rank >= 0)) continue;
+        if (c.to != to || (file >= 0 && chess::fileOf(c.from) != file) || (rank >= 0 && chess::rankOf(c.from) != rank)) continue;
+        if (c.promo && c.promo != (promo ? promo : 'q')) continue;
+        if (promo && !c.promo) continue;
+        m = c; found++;
+    }
+    return found;
+}
+
 // The text of one game. The record must stay in place until it is finished.
 class Writer {
 public:
@@ -190,9 +234,9 @@ private:
                 return true;
             }
             case 13: {
-                static const char* const why[] = { "", "", "{Stalemate} ", "{Draw by repetition} ", "{Draw by the fifty-move rule} ", "{Not enough material} ", "{Time is up} " };
+                static const char* const why[] = { "", "", "{Stalemate} ", "{Draw by repetition} ", "{Draw by the fifty-move rule} ", "{Not enough material} ", "{Time is up} ", "" };
                 char line[64];
-                snprintf(line, sizeof line, "%s%s", r_->flags & Record::GOES_ON ? "{The game goes on in the next one} " : why[(int)r_->reason % 7], scoreText(r_->score));
+                snprintf(line, sizeof line, "%s%s", r_->flags & Record::GOES_ON ? "{The game goes on in the next one} " : why[(int)r_->reason % 8], scoreText(r_->score));
                 words(line);
                 return true;
             }

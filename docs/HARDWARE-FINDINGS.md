@@ -156,7 +156,11 @@ On 2026-12-23 the board saw only three of four pawns on d4, e4, d5 and e5 after 
 missing. The sensors are fine: after centring all 32 pieces were seen, the four in the middle in 20 of 20 readings.
 There are two reasons for pieces that go missing:
 
-- A piece put down by hand can stand too far off for its sensor although it looks well placed.
+- A piece put down by hand can stand too far off for its sensor although it looks well placed. **The sensors reach less far than
+  assumed:** in a photo of the four pawns three stood alike, about 3 mm off, because the board had seen and centred them; the fourth,
+  on d5, stood about 8 mm off and had not been touched. So a piece is probably lost somewhere below 8 mm, not at 17 mm as in the
+  emulator's model. The readings themselves are steady: 227 in one minute without a single difference. The page has a sensor
+  test (settings) to check each square.
 - **Homing dragged pieces along.** On the way to the right stop the carriage passed slowly under ranks 1 and 2, as in the
   stock firmware, and the iron of the switched-off magnets pulled at the pieces there. A photo shows the rook of h1 in the
   lane; at other starts h2, g1 and f1 were missing, always on the right. Centring brings them back. Now the

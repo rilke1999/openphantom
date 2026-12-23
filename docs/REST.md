@@ -76,6 +76,7 @@ After `blocked` and `not_verified` the position is no longer trusted: home again
 - `POST /wifi` `{ssid, pass, hostname, page_password?}`: stores and restarts.
 - `GET /networks`: `{searching, networks: [{ssid, signal, open}]}`, strongest first.
   `POST /networks` searches again, which takes a few seconds.
+- `POST /restart`: starts the board again; settings stay. Afterwards it homes and centres by itself, so it moves.
 - `POST /reset` `{"confirm": true}`: erases settings, network and password, restarts.
 
 - `POST /radio` `{"mode": "bluetooth"}`: restarts in [Bluetooth mode](BLUETOOTH.md), without
@@ -126,10 +127,15 @@ memory and whether the router answers.
   the time is up. An event `wrong_move` or `time_up` goes with them.
 - **The king** (setting `king_show`), in games against Simon: in check it trembles on its square, when mated it shakes and the
   motors carry it off the board.
-- `POST /game/move` `{move: "e2e4", physical?: true}`: `physical: false` only
+- `POST /game/resign` `{side?}`: `"white"` or `"black"`; without it the person against Simon, or the side to move.
+- `POST /game/move` `{move: "e2e4", physical?: true}`: also in notation, `"Nf3"`, `"exd5"`, `"0-0"`, `"e8=Q"`, with English or German
+  letters (`"Sf3"`). `ambiguous_move` if two pieces can go there: `"Nbd7"`.
+  `physical: false` only
   records the move. Promotions default to a queen (`e7e8n` for others).
   A move that the motors cannot begin is refused and does not count: `not_homed`, `no_piece`,
   `occupied`, `busy`.
+- `POST /sensor_test` `{"on": true}`: the game ignores the board and Simon waits, so that somebody can try the sensors with a
+  piece. Ends with `false`, or by itself after 15 minutes. Read `/board` or the events meanwhile.
 - `POST /game/change_sides`: the motors carry every piece to the other end of the board, one at
   a time (about three minutes with all of them), and Simon takes the other colour. So you play the other colour from the same seat. It
   needs a homed board whose pieces stand as in the game (`not_homed`, `board_differs`).
