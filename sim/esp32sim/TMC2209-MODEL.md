@@ -6,6 +6,13 @@ homing/calibration logic in the emulator. Intended to be **upstreamed to
 esp32sim** (MIT, accepts peripherals) as `esp-periph/src/tmc2209.rs`, attached to
 a UART instance.
 
+> **Verified against the TMC2209 datasheet rev 1.09 (2023-FEB-16).** The datagram
+> structure, the CRC8-ATM routine, and every register address below were checked
+> against §4 (UART Single Wire Interface) and §5 (Register Map). Key confirmations:
+> sync byte `0x05`; read reply uses master address `0xFF`; `IFCNT` (0x02)
+> increments only on accepted *writes*; `IOIN` (0x06) reports **VERSION = 0x21** in
+> bits [31:24]; a stall is `SG_RESULT ≤ 2·SGTHRS`.
+
 ## Why it's needed
 
 TMCStepper's `begin()` / `test_connection()` and the sensorless-homing loop *read*
@@ -24,8 +31,10 @@ registers correctly fixes that.
 **Read reply (8 bytes):** `05 | 0xFF | REG | D3 D2 D1 D0 | CRC`
 
 **CRC** is the TMC 8-bit CRC (poly `x^8+x^2+x^1+1`, i.e. 0x07) over all prior
-bytes — the datasheet's `swuart_calcCRC`. Replies must carry a valid CRC or the
-driver discards them.
+bytes — the datasheet's `swuart_calcCRC` (C-code example on p.20). Replies must
+carry a valid CRC or the driver discards them. The reply is sent after a
+`SENDDELAY` (field in `NODECONF` 0x03, default 8 bit times); the model can answer
+immediately, but honouring a small delay matches real timing.
 
 ## Registers to implement
 
@@ -36,7 +45,8 @@ driver discards them.
 | IFCNT | 0x02 | R | **increment on every successful write** — the write-verify counter |
 | IOIN | 0x06 | R | return with **VERSION = 0x21** in bits [31:24] (TMC2209 id that `test_connection` checks); input-pin bits from model state |
 | TSTEP | 0x12 | R | step period (from the step stream; large/0xFFFFF when stopped) |
-| SG_RESULT | 0x41 | R | StallGuard load 0–510: high when free-running, **drops toward 0 under load** (see homing below) |
+| SGTHRS | 0x40 | W | stall threshold; store. Stall is declared when `SG_RESULT ≤ 2·SGTHRS` |
+| SG_RESULT | 0x41 | R | StallGuard load 0–510 (bits 9 and 0 always read 0): high when free-running, **drops toward 0 under load** (see homing below) |
 | MSCNT | 0x6A | R | microstep position counter |
 | CHOPCONF | 0x6C | RW | store/return (TOFF, microsteps, etc.) |
 | DRV_STATUS | 0x6F | R | standstill (`stst`) when no steps; SG bit when SG_RESULT < SGTHRS·2; no OT/short |
