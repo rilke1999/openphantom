@@ -230,7 +230,28 @@ static void lineMoving() {
     // Around corners without stopping
     const linemover::Leg knight[] = { mmLeg(18.9f, 6.4f), mmLeg(12.5f, 87.5f), mmLeg(21.6f, 6.1f) };
     m.beginCarry(knight, 3, 189, { 28, 24, 0.22f }, 160);
-    CHECK(fabsf(runLine(m, knight, 3) - 1018) < 60);
+    // The stock firmware needs 1.02 s; we take the corners more slowly
+    ms = runLine(m, knight, 3);
+    CHECK(ms > 1050); CHECK(ms < 1700);
+    // At no corner may a motor change its speed by more than 77 mm/s, fast or slow,
+    // also if the corners follow each other closely
+    const linemover::Leg back[] = { mmLeg(-25, -25), mmLeg(0, -50), mmLeg(-25, -25) };
+    const linemover::Leg zigzag[] = { mmLeg(25, 0), mmLeg(0, 5), mmLeg(-5, 0), mmLeg(0, 25) };
+    struct { const linemover::Leg* legs; int n; } paths[] = { { knight, 3 }, { back, 3 }, { zigzag, 4 } };
+    for (const auto& p : paths) for (float v : { 31.f, 77.f, 183.f, 262.f }) {
+        m.beginCarry(p.legs, p.n, v, { 14, 21, 0.42f }, 160);
+        float before = 0; int leg = 0; bool gentle = true;
+        for (uint32_t t = 0; m.busy(); t += 2) {
+            if (m.leg() != leg) {
+                const linemover::Leg &x = p.legs[leg], &y = p.legs[m.leg()];
+                const float now = m.speed();
+                if (fabsf(y.a / y.mm * now - x.a / x.mm * before) / 160 > 80 || fabsf(y.b / y.mm * now - x.b / x.mm * before) / 160 > 80) gentle = false;
+                leg = m.leg();
+            }
+            before = m.speed(); m.tick(t);
+        }
+        CHECK(gentle);
+    }
     // Nothing to do, and odd slopes
     linemover::Leg none = { 0, 0, 0 };
     m.beginTravel(&none, 1, 100, 200); CHECK(!m.busy());

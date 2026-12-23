@@ -166,6 +166,7 @@ MotionCore::End MotionCore::run() {
     long from[2] = { pos_[0], pos_[1] };              // of this leg
     const uint32_t t0 = millis();
     int leg = -1;
+    float mm_s = 0;
     bool forward[2] = { true, true }, hit = false, late = false;
     for (StallDetector& d : stall_) d = StallDetector(settings_.get(Set::StallJump));
     loadSeq_ = tmc_.load().seq;
@@ -187,13 +188,22 @@ MotionCore::End MotionCore::run() {
         }
         hit = hitSomething(from);
         late = millis() - t0 > 60000;
-        if (hit || late || abort_) { line_.stop(); break; }
+        if (hit || late || abort_) { mm_s = line_.speed(); line_.stop(); break; }
     }
     tmc_.stopWatch();
     lastActivityMs_ = millis();
     if (tmc_.fault()) { tmc_.release(); resting_ = true; fail("driver_fault"); return End::Failed; }
     if (abort_ || late) { rest(); fail(late ? "timeout" : "stopped"); return End::Failed; }
-    if (hit) { rest(); return End::Hit; }
+    if (hit) {
+        rest();
+        // What it was, to tell a real obstacle from a false alarm afterwards
+        char buf[160];
+        snprintf(buf, sizeof buf, "{\"type\":\"hit\",\"load_a\":[%d,%d],\"load_b\":[%d,%d],\"leg\":%d,\"moved_a\":%.1f,\"moved_b\":%.1f,\"mm_s\":%d}",
+                 stall_[0].previous(), stall_[0].last(), stall_[1].previous(), stall_[1].last(), leg,
+                 labs(pos_[0] - from[0]) / perMm(), labs(pos_[1] - from[1]) / perMm(), (int)mm_s);
+        publish(buf);
+        return End::Hit;
+    }
     return End::Arrived;
 }
 

@@ -22,7 +22,7 @@ public:
     // moved: millimetres since the start of this movement. True: stop now.
     bool add(int reading, float moved) {
         const int before = last_;
-        last_ = reading;
+        previous_ = before; last_ = reading;
         if (before < 0 || moved < START_MM) return false;
         const int d = reading > before ? reading - before : before - reading;
         if (reading < low_) low_ = reading;
@@ -35,8 +35,10 @@ public:
     int lowest() const { return low_; }
     int highest() const { return high_; }
     int largestJump() const { return most_; }
+    int last() const { return last_; }               // the reading that made it stop
+    int previous() const { return previous_; }       // and the one before
 
 private:
     static constexpr float START_MM = 4;         // the readings swing while the motor starts
-    int jump_, last_ = -1, low_ = 1023, high_ = 0, most_ = 0;
+    int jump_, last_ = -1, previous_ = -1, low_ = 1023, high_ = 0, most_ = 0;
 };

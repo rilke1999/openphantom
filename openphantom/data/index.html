@@ -198,7 +198,7 @@ function onEvent(m){
   else if(m.type==='home')log(m.result==='ok'?'Homed':'Homing');
   else if(m.type==='game')log(m.event==='new'?'New game':m.move+' by '+m.by+(m.swap_piece?'. Replace the pawn by hand':'')+(m.result?', '+m.result:''));
   else if(m.type==='engine')log(m.event==='error'?'Engine error: '+say(m):'Engine is thinking');
-  else if(m.type!=='seek'&&m.type!=='home_check')log(JSON.stringify(m));
+  else if(m.type!=='seek'&&m.type!=='home_check'&&m.type!=='hit')log(JSON.stringify(m));
   refresh();
 }
 function openWs(){

@@ -42,6 +42,13 @@ d2 to d3 at speed 2. The sensors saw d2 empty and d3 occupied afterwards.
 Then the knight from b1 to c3 at speed 2, between the pawns on b2 and c2: it arrived,
 both pawns were still seen on their squares, and the corners caused no false stop.
 
+**Stopped at a corner at speed 3.** The knight's way back from c3 to b1 ended with
+`blocked` 4.5 mm after the first corner, just when the load is watched again. There
+motor A had to go from standstill to about 170 mm/s at once; at speed 2 it was
+77 mm/s, and that worked. Whether the load only swung or the motor could not follow
+is not known. The firmware now slows down at corners to what worked, and reports the
+load readings that made it stop (`hit`). Not yet tried on the board.
+
 ## Two board versions
 
 The stock 3.x firmware holds two pin assignments and picks one at start:

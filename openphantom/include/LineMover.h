@@ -11,6 +11,10 @@
 //   - Carry: with a piece. Starts and ends slowly and gains speed in an S-curve,
 //     so that the piece is not left behind.
 //
+//  At a corner a motor may have to start, stop or turn round from one step to the
+//  next. The path slows down there, so that no motor changes its speed by more
+//  than CORNER_MM_S at once. The stock firmware does not do this.
+//
 //  Plain C++ without Arduino, so test/native runs it on a desktop.
 // ============================================================================
 #pragma once
@@ -25,6 +29,8 @@ enum class Curve : uint8_t { Travel, Carry };
 
 constexpr int   MAX_LEGS    = 24;
 constexpr float START_MM_S  = 2;                 // travel starts and ends with this speed
+constexpr float CORNER_MM_S = 77;                // belt speed; this much worked on a real board, 170 did not
+constexpr float CORNER_ACC  = 600;               // mm/s2, before and after a corner
 // Shape of a carry: speed over time is an S from `start` to the top speed, half
 // way after `middle` seconds, `rate` (1/s) steep. `start` counts for the faster
 // motor: on a diagonal, which one motor drives alone, the carriage starts at 0.7
@@ -82,8 +88,19 @@ private:
         n_ = 0; total_ = 0;
         for (int i = 0; i < n && n_ < MAX_LEGS; i++) if (legs[i].a || legs[i].b) { leg_[n_++] = legs[i]; total_ += legs[i].mm; }
         curve_ = curve; top_ = speed;
+        for (int i = 0; i <= n_; i++) corner_[i] = i && i < n_ && curve == Curve::Carry ? cornerSpeed(leg_[i - 1], leg_[i]) : speed;
+        // Slow enough for the corners after and before it as well
+        for (int i = n_ - 1; i > 0; i--) corner_[i] = least(corner_[i], reach(corner_[i + 1], leg_[i].mm));
+        for (int i = 1; i < n_; i++)     corner_[i] = least(corner_[i], reach(corner_[i - 1], leg_[i - 1].mm));
         at_ = 0; before_ = 0; i_ = 0; next_ = 0; due_ = 0; started_ = false;
         if (n_) enter();
+    }
+    static float least(float a, float b) { return a < b ? a : b; }
+    static float reach(float from, float mm) { return sqrtf(from * from + 2 * CORNER_ACC * mm); }
+    // Speed of the carriage at which neither motor changes by more than CORNER_MM_S
+    float cornerSpeed(const Leg& p, const Leg& q) const {
+        const float a = fabsf(p.a / p.mm - q.a / q.mm) / perMm_, b = fabsf(p.b / p.mm - q.b / q.mm) / perMm_, most = a > b ? a : b;
+        return most * top_ > CORNER_MM_S ? CORNER_MM_S / most : top_;
     }
     float ramp(float mm) const {                     // 0 at the ends, 1 at full speed
         for (int i = 1; i < RAMP; i++) if (mm < rampAt_[i])
@@ -101,7 +118,9 @@ private:
         const float s = done(), left = total_ - s, near = s < left ? s : left;
         if (curve_ == Curve::Carry) {
             const float first = first_ * slant_;
+            const float in = leg_[at_].mm * i_ / count_;
             v_ = first + (top_ - first) * ramp(near * sqrtf(sqrtf(slant_)));
+            v_ = least(v_, least(reach(corner_[at_], in), reach(corner_[at_ + 1], leg_[at_].mm - in)));
         }
         else { v_ = sqrtf(START_MM_S * START_MM_S + 2 * acc_ * near); if (v_ > top_) v_ = top_; }
         wait_ = (uint32_t)(256e6f * leg_[at_].mm / (v_ * count_));
@@ -109,6 +128,7 @@ private:
     static long labs_(long v) { return v < 0 ? -v : v; }
 
     Leg      leg_[MAX_LEGS];
+    float    corner_[MAX_LEGS + 1] = {};             // highest speed at the start of each leg
     int      n_ = 0, at_ = 0;
     Curve    curve_ = Curve::Travel;
     float    rampAt_[RAMP] = {}, ramp_[RAMP] = {}, first_ = 1, perMm_ = 1, slant_ = 1;

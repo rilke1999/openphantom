@@ -36,7 +36,7 @@ a third of a second in a game.
 
 **With a piece** the speed follows an S-curve in time, mirrored at the end. At
 speed 4 it starts with 28 mm/s, passes half speed after 0.22 s and reaches full
-speed after 32 mm. Corners are taken without slowing down. A single diagonal line,
+speed after 32 mm. The stock firmware takes corners without slowing down. A single diagonal line,
 which one motor drives alone, starts at 20 mm/s instead.
 
 **Standing still**, both drivers go down to 184 / 92 mA (run / hold) about 10 ms
@@ -75,7 +75,7 @@ firmware no longer trusts its position and asks for homing.
 ## Side by side
 
 The same positions, commands and speeds in both, compared by
-[compare.py](../sim/esp32sim/compare.py). **60 of 64 points agree.** Driver
+[compare.py](../sim/esp32sim/compare.py). **60 of 64 points agreed**, before we slowed down at corners (below). Driver
 settings (mode, microsteps, interpolation, chopper) and currents are identical in
 every move. The other four points all come from our own way around other pieces.
 
@@ -117,6 +117,7 @@ the board. Homing has since worked once on the real board, see
 |---|---|---|---|
 | Something in the way while homing | takes it for the end stop. With an obstacle at x = 100 mm it was wrong by 108 mm and went on centring | reports `magnet_not_seen` and does not move on | the next moves would run into a stop |
 | Something in the way of a move | keeps pushing | stops at once at speeds 1 to 3 | protects belts and gears |
+| Corners with a piece | taken at full speed | slowed down, so that no motor changes its speed by more than 77 mm/s at once. b1-c3 at speed 4 takes 1.3 s instead of 1.0 s | at speed 3 the real board stopped at a corner |
 | Default speed | 4 (stored on our board) | 3 | a collision can be felt |
 | First step of homing | 25 mm to the left, without feeling for the stop | left out | grinds if the carriage stands at the left stop |
 | At power on | homes and centres all pieces | stays still until told to move | nothing should move unasked |

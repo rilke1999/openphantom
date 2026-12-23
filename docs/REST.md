@@ -68,5 +68,6 @@ piece off first or together with yours. Promotions are read as queens.
 ## Events
 
 WebSocket `/api/v1/events`, one JSON object per message: `board`, `motion`,
-`home`, `seek` and `home_check` (steps of homing), `game`, `engine`, `error` in
+`home`, `seek` and `home_check` (steps of homing), `hit` (the load readings that
+stopped a movement, also at every end stop), `game`, `engine`, `error` in
 `type`.
