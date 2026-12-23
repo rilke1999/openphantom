@@ -6,17 +6,19 @@
 //  through MotionCore's queue like all others, so safe mode applies here too.
 // ============================================================================
 #pragma once
+#include "ConfigPortal.h"
 #include "MotionCore.h"
 #include "Settings.h"
 
 class Console {
 public:
-    Console(MotionCore& core, Settings& s) : core_(core), settings_(s) {}
+    Console(MotionCore& core, Settings& s, ConfigPortal& net) : core_(core), settings_(s), net_(net) {}
     void begin();          // before the motion task starts
     void tick();           // from loop()
 private:
     MotionCore& core_;
     Settings&   settings_;
+    ConfigPortal& net_;
     char        line_[80];
     size_t      len_ = 0;
     uint32_t    id_ = 900000;      // apart from the ids handed out over REST

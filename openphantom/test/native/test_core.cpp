@@ -4,6 +4,7 @@
 #include "StallDetector.h"
 #include "LineMover.h"
 #include "BatteryMeter.h"
+#include "Digest.h"
 #include <initializer_list>
 #include "ChessBoard.h"
 #include "PathPlanner.h"
@@ -49,6 +50,30 @@ static void rules() {
     CHECK(b.setFen("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1") && b.result() == Result::Stalemate);
     CHECK(b.setFen("7k/8/6K1/8/8/8/8/6N1 b - - 0 1") && b.result() == Result::Material);
     CHECK(b.setFen("7k/8/6K1/8/8/8/8/6R1 w - - 100 90") && b.result() == Result::FiftyMoves);
+}
+
+static void login() {
+    char v[40];
+    const char* h = "username=\"phantom\", realm=\"a, uri=x\", uri=\"/api/v1/stop\",nc=0000000a, qop=auth, response=\"\"";
+    CHECK(digestField(h, "uri", v, sizeof v) && !strcmp(v, "/api/v1/stop"));       // not the one inside the quotes
+    CHECK(digestField(h, "nc", v, sizeof v) && !strcmp(v, "0000000a"));
+    CHECK(digestField(h, "qop", v, sizeof v) && !strcmp(v, "auth"));
+    CHECK(digestField(h, "response", v, sizeof v) && !*v);
+    CHECK(!digestField(h, "nonce", v, sizeof v)); CHECK(!digestField(h, "uri", v, 5));
+    for (const char* bad : {"", "=", "uri", "uri=\"/a\", uri=\"/b\"", "xuri=\"/a\"", ",,, ,"}) CHECK(!digestField(bad, "uri", v, sizeof v));
+    CHECK(digestField("uri=\"/a", "uri", v, sizeof v) && !strcmp(v, "/a"));        // quote never closed: must not run over the end
+
+    Nonces n; const uint32_t r1[4] = {1, 2, 3, 4};
+    char a[33]; strcpy(a, n.add(r1));
+    CHECK(strlen(a) == 32); CHECK(!n.use("", 1)); CHECK(!n.use("00", 1)); CHECK(!n.use(a, 0));
+    CHECK(n.use(a, 1)); CHECK(!n.use(a, 1));                                       // sent again
+    CHECK(n.use(a, 5)); CHECK(n.use(a, 3)); CHECK(!n.use(a, 3)); CHECK(!n.use(a, 5)); CHECK(n.use(a, 2)); CHECK(!n.use(a, 1));
+    CHECK(n.use(a, 100)); CHECK(!n.use(a, 68)); CHECK(n.use(a, 69)); CHECK(!n.use(a, 4)); CHECK(n.use(a, 0xffffffff)); CHECK(!n.use(a, 0xffffffff));
+    for (uint32_t i = 0; i < 200; i++) { const uint32_t r[4] = {i, 9, 9, 9}; n.add(r); }
+    CHECK(!n.use(a, 100)); CHECK(n.use(a, 0xfffffff0));                            // many strangers do not push out who is logged in
+    char last[33] = "";
+    for (uint32_t i = 0; i < 2 * Nonces::COUNT; i++) { const uint32_t r[4] = {i, 8, 8, 8}; strcpy(last, n.add(r)); CHECK(n.use(last, 1)); }
+    CHECK(!n.use(a, 0xfffffff1)); CHECK(n.use(last, 2));                           // but the oldest makes room at some point
 }
 
 // Feed a resting state long enough to be judged.
@@ -295,7 +320,7 @@ int main() {
     stallDetection();
     lineMoving();
     batteryMeter();
-    rules(); detector(); planner(); engine();
+    login(); rules(); detector(); planner(); engine();
     printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

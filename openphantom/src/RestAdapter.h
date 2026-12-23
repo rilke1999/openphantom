@@ -8,6 +8,7 @@
 #pragma once
 #include "ConfigPortal.h"
 #include "GameController.h"
+#include "Login.h"
 #include "MotionCore.h"
 #include "Settings.h"
 #include <ESPAsyncWebServer.h>
@@ -16,7 +17,7 @@
 class RestAdapter {
 public:
     RestAdapter(MotionCore& core, GameController& game, Settings& s, ConfigPortal& net)
-        : core_(core), game_(game), settings_(s), net_(net), server_(80), ws_("/api/v1/events") {}
+        : core_(core), game_(game), settings_(s), net_(net), login_(net), server_(80), ws_(Login::EVENTS) {}
 
     void begin();     // after WiFi is up, before the tasks start
     void tick();      // from loop(): housekeeping, delayed restart
@@ -26,10 +27,12 @@ private:
     GameController& game_;
     Settings&       settings_;
     ConfigPortal&   net_;
+    Login           login_;
     AsyncWebServer  server_;
     AsyncWebSocket  ws_;
     std::atomic<uint32_t> nextId_{1};
     std::atomic<uint32_t> restartAt_{0};
+    std::atomic<bool> eraseFirst_{false};
 
     using BodyFn = std::function<void(AsyncWebServerRequest*, JsonObjectConst)>;
     void post(const char* path, BodyFn fn);
@@ -41,4 +44,7 @@ private:
     void postConfig(AsyncWebServerRequest* r, JsonObjectConst b);
     void postEngine(AsyncWebServerRequest* r, JsonObjectConst b);
     void postWifi(AsyncWebServerRequest* r, JsonObjectConst b);
+    void postPassword(AsyncWebServerRequest* r, JsonObjectConst b);
+    void postReset(AsyncWebServerRequest* r, JsonObjectConst b);
+    void restartSoon(AsyncWebServerRequest* r);
 };

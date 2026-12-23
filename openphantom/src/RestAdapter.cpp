@@ -46,6 +46,9 @@ void RestAdapter::submit(AsyncWebServerRequest* r, Command& c) {
 }
 
 void RestAdapter::begin() {
+    // Before anything else is looked at: page, API and event stream alike
+    login_.begin();
+    server_.addMiddleware([this](AsyncWebServerRequest* r, ArMiddlewareNext next) { if (login_.allowed(r)) next(); else login_.refuse(r); });
     server_.addHandler(&ws_);
     core_.onEvent([this](const char* json) { ws_.textAll(json); });
 
@@ -66,6 +69,8 @@ void RestAdapter::begin() {
         JsonDocument d; d["sensors_ok"] = ok; d["pieces_detected"] = pieces; d["drivers_answered"] = core_.driversAnswered();
         reply(r, 200, d);
     });
+
+    server_.on("/api/v1/ticket", HTTP_GET, [this](AsyncWebServerRequest* r) { JsonDocument d; d["ticket"] = login_.ticket(); reply(r, 200, d); });
 
     // Motion
     post("/api/v1/home",      [this](AsyncWebServerRequest* r, JsonObjectConst) { Command c{}; c.type = CmdType::Home; submit(r, c); });
@@ -100,7 +105,9 @@ void RestAdapter::begin() {
         submit(r, c);
     });
 
-    // Settings, network
+    // Settings, network, login
+    post("/api/v1/password", [this](AsyncWebServerRequest* r, JsonObjectConst b) { postPassword(r, b); });
+    post("/api/v1/reset",    [this](AsyncWebServerRequest* r, JsonObjectConst b) { postReset(r, b); });
     post("/api/v1/config", [this](AsyncWebServerRequest* r, JsonObjectConst b) { postConfig(r, b); });
     post("/api/v1/wifi",   [this](AsyncWebServerRequest* r, JsonObjectConst b) { postWifi(r, b); });
 
@@ -122,7 +129,10 @@ void RestAdapter::begin() {
 
 void RestAdapter::tick() {
     ws_.cleanupClients();
-    if (restartAt_ && (int32_t)(millis() - restartAt_) >= 0) ESP.restart();
+    if (restartAt_ && (int32_t)(millis() - restartAt_) >= 0) {
+        if (eraseFirst_) { settings_.forget(); net_.forget(); }      // this drops the WiFi connection
+        ESP.restart();
+    }
 }
 
 void RestAdapter::getStatus(AsyncWebServerRequest* r) {
@@ -142,7 +152,10 @@ void RestAdapter::getStatus(AsyncWebServerRequest* r) {
     d["external_power"] = s.wall; d["charging"] = s.charging; d["charged"] = s.charged;
     d["setup_ap"] = net_.isAccessPoint();
     d["hostname"] = net_.hostname();
-    d["ip"] = (net_.isAccessPoint() ? WiFi.softAPIP() : WiFi.localIP()).toString();
+    d["ip"] = (net_.online() ? WiFi.localIP() : WiFi.softAPIP()).toString();
+    d["wifi_ssid"] = net_.ssid();                         // the stored network, joined or not
+    if (net_.error()) d["wifi_error"] = net_.error();
+    d["password_set"] = login_.required();
     d["heap_free"] = ESP.getFreeHeap(); d["heap_low"] = ESP.getMinFreeHeap();
     reply(r, 200, d);
 }
@@ -217,7 +230,32 @@ void RestAdapter::postWifi(AsyncWebServerRequest* r, JsonObjectConst b) {
     bool ok = host.length() >= 1 && host.length() <= 32 && host[0] != '-';
     for (char ch : host) ok &= isalnum((unsigned char)ch) || ch == '-';
     if (!ok) { replyError(r, 400, "bad_hostname"); return; }
+    const String own = b["page_password"] | "";          // so that one form can set up everything
+    if (own.length() && !Login::acceptable(own)) { replyError(r, 400, "bad_page_password", "8 to 63 plain characters"); return; }
+    if (core_.state().busy) { replyError(r, 409, "busy"); return; }
     net_.saveWifi(ssid, pass, host);
+    if (own.length()) login_.setPassword(own);
+    restartSoon(r);
+}
+
+// An empty password removes the login.
+void RestAdapter::postPassword(AsyncWebServerRequest* r, JsonObjectConst b) {
+    if (!b["password"].is<const char*>()) { replyError(r, 400, "bad_page_password"); return; }
+    const String p = b["password"].as<const char*>();
+    if (p.length() && !Login::acceptable(p)) { replyError(r, 400, "bad_page_password", "8 to 63 plain characters"); return; }
+    login_.setPassword(p);
+    replyOk(r);
+    ws_.closeAll();                                       // everyone has to log in again
+}
+
+void RestAdapter::postReset(AsyncWebServerRequest* r, JsonObjectConst b) {
+    if (!(b["confirm"] | false)) { replyError(r, 400, "not_confirmed"); return; }
+    if (core_.state().busy) { replyError(r, 409, "busy"); return; }
+    eraseFirst_ = true;
+    restartSoon(r);
+}
+
+void RestAdapter::restartSoon(AsyncWebServerRequest* r) {
     restartAt_ = (millis() + 1500) | 1;       // let the reply get out first
     JsonDocument d; d["ok"] = true; d["restarting"] = true;
     reply(r, 200, d);

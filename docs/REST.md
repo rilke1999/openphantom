@@ -3,21 +3,41 @@
 What the firmware implements today. Base: `http://openphantom.local/api/v1` (in
 setup mode `http://192.168.4.1/api/v1`). JSON in and out. POST needs
 `Content-Type: application/json` and an object as body (`{}` if there is nothing
-to say). There is no login: anyone on the network can use the board.
-
-Planned: one optional password for the web page and the API, set during the WiFi
-setup, removed by the settings reset. It will use HTTP digest login, so the
-password itself is not sent. HTTPS is left for a later revision: a connection
-takes about 40 KB of memory, more than is safe to spare next to the chess engine
-and Bluetooth, and browsers would warn about the self-signed certificate.
+to say).
 
 Errors are `{"error": "<code>", "code": <http status>, "detail": "..."}`.
+
+## Password
+
+Without one, anyone on the network can use the board. With one, everything asks for
+it: web page, API and event stream. The user name is always `phantom`.
+
+```bash
+curl --digest -u phantom http://openphantom.local/api/v1/status
+```
+
+- `POST /password` `{password}`: 8 to 63 plain characters; an empty one removes the
+  login. It counts at once and closes all event streams.
+- `GET /ticket`: `{ticket}`, for programs and browsers that cannot log in on a
+  WebSocket: `/api/v1/events?ticket=...`. Good once, for 30 seconds.
+
+What it protects against and what not: it is HTTP digest login (RFC 7616, MD5). The
+password is not sent when logging in, and an answer counts only once, so a recorded
+one is useless. But the connection is **not encrypted**. Whoever can listen in on the
+network sees the rest, and also sees a password at the moment it is **set**, the WiFi
+password included; the setup network is open. So do not reuse an important password,
+and do not make the board reachable from the internet. The number of wrong attempts is
+not limited: take a long password. Stored is a hash, but one that is enough to log in.
+
+HTTPS is left for a later revision: a connection takes about 40 KB of memory, more
+than is safe to spare next to the chess engine and Bluetooth, and browsers would warn
+about the self-signed certificate.
 
 ## State
 
 | GET | Returns |
 |---|---|
-| `/status` | firmware, safe_mode, board_version (0 = not recognised), board_tested (false: a version this firmware has never run on), state, homed, x, y, last_error, queue_len, drivers_answered, network, heap. battery_pct (null: not known yet), external_power, charging, charged. External power also reads true with USB alone and does not prove that the motors have power |
+| `/status` | firmware, safe_mode, board_version (0 = not recognised), board_tested (false: a version this firmware has never run on), state, homed, x, y, last_error, queue_len, drivers_answered, heap, password_set, setup_ap (the setup network is open), hostname, ip, wifi_ssid (stored), wifi_error (`network_not_found`, `wifi_password_refused`, `not_joined`). battery_pct (null: not known yet), external_power, charging, charged. External power also reads true with USB alone and does not prove that the motors have power |
 | `/board` | `matrix[rank][file]`, 10x10 with the outer lane, 1 = piece |
 | `/selftest` | what can be told without moving |
 
@@ -50,7 +70,27 @@ After `blocked` and `not_verified` the position is no longer trusted: home again
 
 - `GET /config`: every setting with name, title, range, default and value.
 - `POST /config` `{name: value, ...}`: all are checked before any is stored.
-- `POST /wifi` `{ssid, pass, hostname}`: stores and restarts.
+- `POST /wifi` `{ssid, pass, hostname, page_password?}`: stores and restarts.
+- `POST /reset` `{"confirm": true}`: erases settings, network and password, restarts.
+
+`/wifi` and `/reset` answer `409 busy` while the board is moving.
+
+## WiFi and reset
+
+1. Without a stored network the board opens the network `OpenPhantom-setup`, without a
+   password. The page is at `http://192.168.4.1` there. Enter your network; the board
+   restarts and joins it.
+2. If it cannot join within 20 seconds, it opens the setup network again and names the
+   reason on the page. It keeps trying your network once a minute while nobody uses the
+   setup network, so it finds its way back when the router starts slower than the board.
+   The same happens when the network is gone for a minute.
+3. **Reset without the page or a cable:** unplug the cable, since the board also runs
+   from USB. Switch it on, wait two seconds, switch it off, wait two seconds. Do this
+   four times, then switch it on and leave it on. The fifth start in a row that follows
+   on starts of less than 6 seconds erases settings, network and password. Restarts by
+   a dipping supply do not count.
+
+On the USB console, `reset settings` does the same.
 
 ## Game and engine
 

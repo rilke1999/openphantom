@@ -40,6 +40,11 @@ void Console::run(char* line) {
         return;
     }
     if (is("config")) { for (int i = 0; i < Settings::count(); i++) Serial.printf("%s = %d\n", Settings::def(i).key, (int)settings_.get((Set)i)); return; }
+    if (is("reset") && !strcmp(a, "settings")) {
+        Serial.println("settings, network and password erased, restarting");
+        settings_.forget(); net_.forget();
+        delay(200); ESP.restart();
+    }
     if (is("set")) {
         const int i = Settings::find(a);
         Serial.println(i >= 0 && b[0] && settings_.set((Set)i, atoi(b)) ? "stored" : "unknown name or value out of range");
@@ -70,7 +75,7 @@ void Console::run(char* line) {
         c.blind = is("drag");
         c.type = CmdType::MoveSquare; c.fromFile = ff; c.fromRank = fr; c.toFile = tf; c.toRank = tr;
     } else {
-        Serial.println("status | board | raw | drivers | config | set <name> <value>\n"
+        Serial.println("status | board | raw | drivers | config | set <name> <value> | reset settings\n"
                        "jog <x> <y> (squares, at most 1) | home | centre | goto <x> <y> | move e2e4 | play e4xd5 | magnet 0..4 | stop\n"
                        "drag e2e4 (straight, without asking the sensors)");
         return;

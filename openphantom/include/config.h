@@ -160,3 +160,12 @@ static constexpr uint32_t BATTERY_EVERY_MS   = 5000;
 static constexpr uint8_t  BUZZER_PIN         = 25;    // LEDC                        [VENDOR]
 static constexpr uint32_t SAFETY_IDLE_MS     = 30000; // switch a forgotten magnet off
 static constexpr float    TRAJ_POINT_SPACING = 0.5f;  // squares between path points [STOCK]
+
+// ---------------------------------------------------------------------------
+//  Reset without a cable: this many starts in a row, each switched off again
+//  within the time, erase settings, network and password. The stock firmware has
+//  a similar one. Any other kind of restart breaks the row, so a supply that dips
+//  (brownout) does not count.
+// ---------------------------------------------------------------------------
+static constexpr int      RESET_STARTS       = 5;
+static constexpr uint32_t RESET_START_MS     = 6000;

@@ -11,9 +11,8 @@
 //  Project: github.com/rilke1999/openphantom
 // ============================================================================
 #include <Arduino.h>
-#include <ESPmDNS.h>
+#include <Preferences.h>
 #include <SPIFFS.h>
-#include <WiFi.h>
 #include "BoardPins.h"
 #include "ConfigPortal.h"
 #include "Console.h"
@@ -27,7 +26,22 @@ static ConfigPortal   net;
 static MotionCore     core(settings);
 static GameController game(core, settings);
 static RestAdapter    rest(core, game, settings, net);
-static Console        console(core, settings);
+static Console        console(core, settings, net);
+
+// Counts starts that were switched off again at once (config.h, RESET_STARTS).
+static Preferences starts;
+static bool        counting = false;
+static bool resetAsked() {
+    starts.begin("op_starts", false);
+    const int before = starts.getInt("quick", 0);
+    int n = esp_reset_reason() == ESP_RST_POWERON ? before + 1 : 0;
+    const bool reset = n >= RESET_STARTS;
+    if (reset) n = 0;
+    if (n != before) starts.putInt("quick", n);
+    counting = n > 0;
+    if (n > 1) Serial.printf("Quick start %d of %d; the last one resets all settings\n", n, RESET_STARTS);
+    return reset;
+}
 
 void setup() {
     Serial.begin(115200);
@@ -43,14 +57,18 @@ void setup() {
     Serial.printf("Board version: %d%s\n", boardPins().version, boardPins().version ? "" : " (not recognised)");
     if (boardPins().version != TESTED_BOARD_VERSION)
         Serial.printf("WARNING: untested board version. This firmware has only been tested on version %d.\n", TESTED_BOARD_VERSION);
+    const bool reset = resetAsked();
     settings.begin();
     if (!SPIFFS.begin(true)) Serial.println("SPIFFS mount failed");
     Serial.printf("TMC drivers: %s\n", core.begin() ? "both answered" : "NO ANSWER (check TMC_RX_PIN / TMC_TX_PIN)");
     game.begin();                          // before WiFi: needs one large block of memory
 
-    const bool online = net.begin();
-    Serial.printf("Network: %s as '%s'\n", online ? WiFi.localIP().toString().c_str() : "setup AP", net.hostname().c_str());
-    if (online && MDNS.begin(net.hostname().c_str())) MDNS.addService("http", "tcp", 80);
+    net.begin();
+    if (reset) {
+        Serial.println("Reset by power switch: settings, network and password erased, restarting");
+        settings.forget(); net.forget();
+        ESP.restart();
+    }
 
     rest.begin();                          // connects the event stream...
     console.begin();
@@ -60,6 +78,8 @@ void setup() {
 }
 
 void loop() {
+    if (counting && millis() > RESET_START_MS) { starts.putInt("quick", 0); counting = false; }
+    net.tick();
     rest.tick();
     console.tick();
     delay(20);

@@ -1,39 +1,47 @@
 // SPDX-License-Identifier: MIT
 // ============================================================================
-//  ConfigPortal.h — WiFi provisioning + persisted settings (NVS)
+//  ConfigPortal.h: joins the WiFi network, or opens the setup network
 // ----------------------------------------------------------------------------
-//  Loads settings from NVS and brings up networking:
-//    * if station credentials exist and connect, we join that network;
-//    * otherwise we fall back to a SoftAP ("OpenPhantom-setup") so the user can
-//      open the web UI and enter WiFi details.
-//  Tunable values (StallGuard, currents, maxBattery...) also live in
-//  NVS and default to the constants in config.h when unset.
+//    * With a stored network the board joins it. Starting does not wait for that.
+//    * With none, or if it cannot be joined, it opens "OpenPhantom-setup", where
+//      the web page is at http://192.168.4.1.
+//    * It then keeps trying the stored network while nobody uses the setup
+//      network: after a power cut the router often starts slower than the board.
+//    * If the network is lost for a minute, the setup network opens as well.
+//  Network, host name and login hash are stored in NVS.
 // ============================================================================
 #pragma once
 #include <Arduino.h>
 #include <Preferences.h>
+#include <atomic>
 
 class ConfigPortal {
 public:
-    // Load NVS, attempt STA connect, else start the setup AP. Returns true if
-    // joined a real network (false means we are in SoftAP setup mode).
-    bool begin();
+    void begin();                            // returns at once
+    void tick();                             // from loop()
 
-    String hostname() const { return hostname_; }
-    bool   isAccessPoint() const { return apMode_; }
+    bool   online() const { return online_; }                 // joined the stored network
+    bool   isAccessPoint() const { return state_ == State::Setup; }
+    const String& hostname() const { return hostname_; }
+    const String& ssid() const { return ssid_; }              // empty: none stored
+    const char* error() const { return error_; }              // why joining failed, or nullptr
 
-    // Persist WiFi credentials and reconnect on next boot (or immediately).
-    void saveWifi(const String& ssid, const String& pass, const String& host);
-
-    // Generic settings access (used by the /config endpoint).
-    uint32_t getU32(const char* key, uint32_t def);
-    void     setU32(const char* key, uint32_t val);
+    void saveWifi(const String& ssid, const String& pass, const String& host);   // used from the next start on
+    String loginHash() { return prefs_.getString("login", ""); }
+    void   saveLoginHash(const String& h) { prefs_.putString("login", h); }
+    void   forget();                         // erase all of it
 
 private:
+    enum class State : uint8_t { Joining, Online, Setup };
     Preferences prefs_;
-    String  ssid_, pass_, hostname_ = "openphantom";
-    bool    apMode_ = false;
+    String  ssid_, pass_, hostname_;
+    std::atomic<State> state_{State::Setup};
+    std::atomic<bool> online_{false};
+    std::atomic<const char*> error_{nullptr};
+    bool     trying_ = false, named_ = false;
+    uint32_t since_ = 0;
 
-    bool connectSTA(uint32_t timeoutMs);
-    void startAP();
+    void join();
+    void openSetup();
+    void joined();
 };

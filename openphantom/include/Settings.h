@@ -29,6 +29,8 @@ public:
     static const SettingDef& def(int i);
     static int find(const char* key);                  // -1 if unknown
 
+    void    forget() { prefs_.clear(); }               // defaults from the next start on
+
     // Values owned by somebody else (engine settings), stored by name.
     int32_t loadExtra(const char* key, int32_t preset) { return prefs_.getInt(key, preset); }
     void    saveExtra(const char* key, int32_t v) { prefs_.putInt(key, v); }

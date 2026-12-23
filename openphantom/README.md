@@ -2,13 +2,13 @@
 
 Open firmware for the Phantom magnetic chessboard. It replaces the stock firmware
 with an **open WiFi REST API** — move pieces, read the board, home and calibrate
-over HTTP — and keeps the option of a **Bluetooth compatibility mode** so the
-original app still works.
+over HTTP — and keeps the option of a **Bluetooth compatibility mode**, not
+built yet, so that the original app can work again.
 
 - **MCU:** ESP32-WROOM (ESP32-D0WDQ6, 4 MB flash)
 - **Motion:** two TMC2209 steppers on a CoreXY gantry carrying an electromagnet
 - **Sensing:** 10×10 reed/hall matrix (inner 8×8 play area + outer captured-piece lane)
-- **Flashing:** over USB-C (on-board CH340, auto-reset) or Bluetooth OTA
+- **Flashing:** over USB-C (on-board CH340, auto-reset)
 
 > **⚠️ Experimental — and that's the whole point.** Flashing OpenPhantom
 > replaces the manufacturer's firmware. If you try it, you quite possibly **void
@@ -21,10 +21,11 @@ original app still works.
 > later, that still hasn't arrived in any usable form. So we built it ourselves.
 > **Free your Phantom.** 🔓♟️
 
-> Status: **early scaffold.** The architecture, hardware map, motion tiers,
-> homing and REST API are in place and documented; several constants are marked
-> `TUNE` and need a bench pass on real hardware (see `docs/OpenPhantom-Spec.md`
-> §13). Not yet a drop-in replacement — expect to calibrate.
+> Status: **experimental, but it plays.** Homing, moves, a capture and castling have
+> worked on one real board, of mainboard version 2, each of them only a few times
+> ([findings](../docs/HARDWARE-FINDINGS.md)). Bluetooth is not implemented yet, and the
+> engine is a stand-in that plays random moves. The default build is **safe mode**: it
+> reads the sensors but moves nothing.
 
 ## Why
 
@@ -39,11 +40,10 @@ own firmware and from its live serial console. Key facts baked into `include/con
 
 - **CoreXY kinematics** — the two motors mix to produce board X/Y (`dA = dx+dy`,
   `dB = dx−dy`). Confirmed from the stock homing log.
-- **Drive tiers** — one "speed" selects microstepping + current + chopper together:
-  slow `8× / 428 mA / StealthChop`, mid `32× / 673 mA / SpreadCycle`,
-  fast `64× / 520 mA`. (Measured on hardware.)
-- **Homing** — sensorless StallGuard into the bottom-left corner, back off, then a
-  sensor cross-check zero.
+- **Speeds** — 1 silent to 5 blitz, each with its own microstepping, current and
+  chopper, as in the stock firmware ([comparison](../docs/MOTION-COMPARISON.md)).
+- **Homing** — sensorless, against the bottom and the right stop, then checked with a
+  magnet and a sensor.
 - **Battery** — 12-bit ADC, full ≈ 3200 raw counts.
 
 ## Build & flash
@@ -73,16 +73,18 @@ esptool --port /dev/cu.usbserial-XXX --baud 230400 \
 On first boot with no WiFi saved, the board starts an access point
 **`OpenPhantom-setup`**; connect and open `http://192.168.4.1` to enter your WiFi.
 After that it joins your network and is reachable at `http://openphantom.local`.
+You can set a password for the page and the API there. If you forget it, or the
+network has changed: [reset without a cable](../docs/REST.md#wifi-and-reset).
 
-REST API (full contract in `docs/OpenPhantom-Spec.md` §5):
+REST API ([full contract](../docs/REST.md)):
 
 ```bash
 curl http://openphantom.local/api/v1/status
 curl http://openphantom.local/api/v1/board
-curl -XPOST http://openphantom.local/api/v1/home
-curl -XPOST http://openphantom.local/api/v1/move   -d '{"from":"e2","to":"e4","speed":"mid"}'
-curl -XPOST http://openphantom.local/api/v1/magnet -d '{"on":true}'
-curl -XPOST http://openphantom.local/api/v1/setup  -d '{"target":"startpos"}'
+post() { curl -H 'Content-Type: application/json' -d "$2" "http://openphantom.local/api/v1$1"; }
+post /home  '{}'
+post /move  '{"from":"e2","to":"e4","speed":"medium"}'
+post /setup '{"target":"startpos"}'
 ```
 
 A WebSocket at `/api/v1/events` streams live board changes and motion phases, and
@@ -108,6 +110,7 @@ enqueue commands, so two sources can never move the carriage at once.
 | `src/MotionCore.*` | homing, transport, centering, magnet, command queue |
 | `src/Sensors.*` | mux scan → occupancy matrix, change detection |
 | `src/RestAdapter.*` | HTTP + WebSocket API, serves the web UI |
+| `src/Login.*`, `include/Digest.h` | optional password |
 | `src/ConfigPortal.*` | WiFi provisioning + NVS settings |
 | `data/index.html` | web configuration/control UI |
 
