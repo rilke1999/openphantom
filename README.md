@@ -43,7 +43,7 @@ take the pawns home afterwards.
 |---|---|
 | Homing, moves, captures, castling by the board's motors | works on one real board, each tried a few times |
 | Homes by itself at start | works on the real board, tried once |
-| Pulls every piece to the middle of its square after homing | **fault on the real board:** Black ended in the middle, White about 17 mm beside it. Cause not found yet. In emulation it works |
+| Pulls every piece to the middle of its square after homing | **fault on the real board:** Black ended in the middle, White about 5 mm off, towards the middle of the board. Cause not found yet. In emulation it works |
 | **Simon**, a chess engine on the board | plays on the real board; no complete game yet. Complete games in emulation |
 | Chess clock, beeps, king in check and mated, change of sides by the motors, games as PGN | tested in emulation only |
 | Choosing the mode with pawns on the middle squares | tested in emulation only |
