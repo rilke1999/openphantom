@@ -1,7 +1,8 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
-# Write our firmware into app slot 0 and start it from there. The app in slot 1
-# (the stock one on a fresh board) and the settings are left alone.
+# Write our firmware into program slot 0 with our partition table and start it from
+# there. The settings are left alone. The stock program in slot 1 can no longer be
+# started afterwards: only a full backup brings the stock firmware back.
 #
 #   tools/flash.sh [BUILD_DIR]      default openphantom/.pio/build/phantom
 #
@@ -12,8 +13,8 @@ b=${1:-$root/openphantom/.pio/build/phantom}
 port=${PORT:-$(ls /dev/cu.usbserial* /dev/ttyUSB* 2>/dev/null | head -1)}
 et=$HOME/.platformio/packages/tool-esptoolpy
 py=${PYTHON:-python3}
-[ -s "$b/firmware.bin" ] || { echo "no $b/firmware.bin, run pio run"; exit 1; }
-set -- 0x10000 "$b/firmware.bin"
+for f in firmware partitions; do [ -s "$b/$f.bin" ] || { echo "no $b/$f.bin, run pio run"; exit 1; }; done
+set -- 0x8000 "$b/partitions.bin" 0x10000 "$b/firmware.bin"
 ota=$(mktemp); trap 'rm -f "$ota"' EXIT
 python3 - "$ota" <<'PY'
 import struct, sys, zlib     # boot record: sequence 3 selects slot 0

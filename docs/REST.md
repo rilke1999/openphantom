@@ -51,8 +51,8 @@ Commands always get through.
 
 | POST | Body | Does |
 |---|---|---|
-| `/home` | | run gently to the bottom and the right stop, then check the position with a magnet and a sensor |
-| `/centre` | | pull every piece to the middle of its square, also those the game expects and no sensor sees (unless more than 12 are missing). The setting `centre_home` does it after each homing |
+| `/home` | | run gently to the bottom and the right stop, then check the position with a magnet and a sensor. The board does this by itself 7 s after switching on; the setting `home_start` = 0 turns that off. Not after a crash or a voltage dip, and not on untested board versions |
+| `/centre` | | pull every piece to the middle of its square, also those the game expects and no sensor sees (unless more than 12 are missing). After each homing the setting `centre_home` does it by itself: 0 never, 1 (default) only for pieces no sensor sees, and only if nothing stands where it should not, 2 for all |
 | `/move` | `{from, to, speed?}` | carry one piece to a free square, around the others |
 | `/goto` | `{x, y, speed?}` | move the carriage without a piece |
 | `/setup` | `{target?}` | fill the squares of `startpos` or a FEN. Sensors cannot tell pieces apart: it does not sort them |

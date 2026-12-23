@@ -82,7 +82,7 @@ void MotionCore::execute(const Command& c) {
         case CmdType::Magnet:     setMagnet(c.magnet); break;
         case CmdType::SetSpeed:   settings_.set(Set::Speed, c.speed); break;
         case CmdType::AutoSetup:  ok = autoSetup(c.target); break;
-        case CmdType::Centre:     ok = centrePieces(c.squares); break;
+        case CmdType::Centre:     ok = centrePieces(c.squares, c.unseen); break;
         case CmdType::Stop:       setMagnet(0); abort_ = false; break;
         case CmdType::Jog:        ok = jog(c.x, c.y); break;
         case CmdType::DriverInfo: driverInfo(); break;
@@ -433,18 +433,24 @@ bool MotionCore::playMove(const Command& c) {
 // Pull every piece to the middle of its square, as the stock firmware does at
 // every start. Also where the game expects a piece that no sensor sees: it stands
 // too far off the middle, and nothing else would ever bring it back.
-bool MotionCore::centrePieces(uint64_t expected) {
+bool MotionCore::centrePieces(uint64_t expected, bool onlyUnseen) {
     if (!state_.homed) return fail("not_homed");
     setPhase("centring");
     const Matrix now = scanBoard();
     auto wanted = [&](int f, int r) { return (expected >> ((r - 1) * 8 + f - 1) & 1) && !now.cell[r][f]; };
-    int lost = 0;
-    for (int r = 1; r <= 8; r++) for (int f = 1; f <= 8; f++) lost += wanted(f, r);
-    if (lost > MAX_LOST) expected = 0;                       // that is not the position on the board
+    int lost = 0, strange = 0;
+    for (int r = 1; r <= 8; r++) for (int f = 1; f <= 8; f++) {
+        lost += wanted(f, r);
+        strange += now.cell[r][f] && !(expected >> ((r - 1) * 8 + f - 1) & 1);
+    }
+    // Then this is not the position on the board. By itself (onlyUnseen) we are stricter:
+    // one piece on a square that should be empty is enough to leave everything alone.
+    if (lost > MAX_LOST || (onlyUnseen && strange)) expected = 0;
+    if (onlyUnseen && (!lost || !expected)) return true;
     setTier(SPEEDS[speed()].setup);
     for (int r = 8; r >= 1; r--) for (int i = 8; i >= 1; i--) {
         const int f = r % 2 ? 9 - i : i;                     // there and back
-        if (!now.cell[r][f] && !wanted(f, r)) continue;
+        if (!wanted(f, r) && (onlyUnseen || !now.cell[r][f])) continue;
         if (!pullTo(magnets::mm(f), magnets::mm(r), now.cell[r][f])) return false;
     }
     return true;

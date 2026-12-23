@@ -8,7 +8,9 @@ Board: ESP32-D0WDQ6 rev 1.0, 4 MB flash, no PSRAM. Software: Arduino-ESP32 2.0.1
 > flash only at rest (10.2); fewer WiFi buffers, smaller stack and queues, limits for request
 > size and largest block (step 1, with 4 static receive buffers and limits of 12 instead of 8).
 > In emulation six clients without pause now leave 28 KB instead of 17 KB. Not yet
-> measured on the real board. **Open:** new flash layout, Bluetooth, the two modes, and the
+> measured on the real board. The new flash layout (step 2) is in use. **Decided:** two modes, and Bluetooth mode runs
+> without Simon, because the original app brings its own opponents; that frees another 64 KB.
+> **Open:** Bluetooth itself, the switch between the modes, and the
 > step pulses from a timer (10.1).
 
 How to read the numbers:

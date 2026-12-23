@@ -171,3 +171,5 @@ static constexpr float    TRAJ_POINT_SPACING = 0.5f;  // squares between path po
 // ---------------------------------------------------------------------------
 static constexpr int      RESET_STARTS       = 5;
 static constexpr uint32_t RESET_START_MS     = 6000;
+// Homing by itself waits until the quick starts above are over, and leaves time to press Stop.
+static constexpr uint32_t HOME_START_MS      = RESET_START_MS + 1000;

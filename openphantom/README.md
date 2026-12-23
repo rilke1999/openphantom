@@ -86,6 +86,10 @@ post /move  '{"from":"e2","to":"e4","speed":"medium"}'
 post /setup '{"target":"startpos"}'
 ```
 
+**The board moves by itself:** 7 seconds after switching on it finds its zero point, then it
+pulls pieces that no sensor sees to the middle of their squares. Keep your hands off, or
+press Stop before. Both can be turned off in the settings (`home_start`, `centre_home`).
+
 A WebSocket at `/api/v1/events` streams live board changes and motion phases, and
 the built-in web UI (served at `/`) wraps all of this.
 

@@ -69,9 +69,9 @@ does with the stock firmware. The protocol is described in [API.md](API.md).
   give the same answers and equivalent movements ([method](../sim/esp32sim/README.md)).
 - Then the real app: connect, new game, moves of both sides, captures, castling, settings.
 - Bluetooth and WiFi together do not leave enough memory next to Simon
-  ([audit](MEMORY-AND-RADIO.md)). Proposed: one firmware with two modes, WiFi or Bluetooth,
-  Simon in both; changing the mode restarts the board.
-- Larger program slots first: with Bluetooth the present one would be 98 to 99 % full.
+  ([audit](MEMORY-AND-RADIO.md)). Decided: one firmware with two modes. WiFi mode has the page, the API and
+  Simon; Bluetooth mode has the original app and no Simon. Changing the mode restarts the board.
+- A way back to WiFi mode without the page, for example three quick starts.
 - The app's own firmware update must not damage the board or our settings.
 
 **Goals:** every command in API.md compared, no unexplained difference. 5 complete games with

@@ -68,5 +68,6 @@ private:
     void watchBoard();
     void think();
     bool engineTurn() const;
+    bool homeByItself(const MotionState& m) const;
     static void taskTrampoline(void* self);
 };

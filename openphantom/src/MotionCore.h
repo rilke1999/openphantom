@@ -43,6 +43,7 @@ struct Command {
     SpeedClass speed;                             // SetSpeed, moves
     char    target[92];                           // AutoSetup: "startpos" or a FEN
     uint64_t squares;                             // Centre: pieces the game expects, bit 0 = a1
+    bool    unseen;                               // Centre: only those no sensor sees
     uint32_t id;                                  // to match results over the API
 };
 
@@ -88,7 +89,7 @@ private:
     bool jog(float dx, float dy);
     void driverInfo();
     bool playMove(const Command& c);
-    bool centrePieces(uint64_t expected);
+    bool centrePieces(uint64_t expected, bool onlyUnseen);
     bool pullTo(float px, float py, bool seen);
     bool carry(int ff, int fr, int tf, int tr, SpeedClass s, bool game, bool blind = false);
     bool haul(float x, float y, const path::Point* p, int n, SpeedClass s, bool game);

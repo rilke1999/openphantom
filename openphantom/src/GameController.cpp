@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "GameController.h"
+#include "BoardPins.h"
 #include <esp_heap_caps.h>
 #include <simon_book_data.h>
 #include <esp_timer.h>
@@ -60,16 +61,33 @@ void GameController::startTask() {
     // free for the network.
     xTaskCreatePinnedToCore(&GameController::taskTrampoline, "game", 8192, this, 1, nullptr, 1);
 }
+// Only after switching on or a wanted restart. After a crash or a voltage dip it could
+// go on for ever: homing, crash, homing. And only on the board version we have tested.
+bool GameController::homeByItself(const MotionState& m) const {
+    const esp_reset_reason_t why = esp_reset_reason();
+    return !OPENPHANTOM_SAFE_MODE && settings_.get(Set::HomeAtStart)
+        && (why == ESP_RST_POWERON || why == ESP_RST_EXT || why == ESP_RST_SW)
+        && boardPins().version == TESTED_BOARD_VERSION && core_.driversAnswered()
+        && !m.homed && !m.busy && !m.queued && !m.lastCmdId;     // nobody was faster, not even with Stop
+}
 void GameController::taskTrampoline(void* p) {
     auto* g = static_cast<GameController*>(p);
-    bool wasHomed = false;
+    bool wasHomed = false, atStart = false;
     for (;;) {
         const MotionState m = g->core_.state();
+        if (!atStart && millis() > HOME_START_MS) {
+            atStart = true;                                      // once: after a failure a person has to look
+            if (g->homeByItself(m)) {
+                Command c{}; c.type = CmdType::Home;
+                g->core_.enqueue(c);
+                continue;
+            }
+        }
         if (!m.homed) wasHomed = false;
         if (m.homed && !wasHomed && !m.busy && !m.queued) {      // before Simon thinks of moving
             wasHomed = true;
-            if (g->settings_.get(Set::CentreAfterHome)) {
-                Command c{}; c.type = CmdType::Centre; c.squares = g->pieces();
+            if (const int how = g->settings_.get(Set::CentreAfterHome)) {
+                Command c{}; c.type = CmdType::Centre; c.squares = g->pieces(); c.unseen = how == 1;
                 g->core_.enqueue(c);
                 continue;
             }
