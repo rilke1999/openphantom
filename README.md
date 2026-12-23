@@ -23,20 +23,36 @@
 OpenPhantom runs on the board itself. Plug it in, open `http://openphantom.local`, play.
 No app, no account, no cloud. MIT licence.
 
+## Playing
+
+- **Against Simon**, the chess engine on the board itself. Move your pieces by hand or on the web
+  page; the motors move his. Choose his strength, your colour and a chess clock under "New game".
+- **Change sides** without turning the board: the motors carry every piece to the other end.
+- **The king** trembles in check. Mated, he shakes and leaves the board.
+- **Beeps** for a move that is not legal, and when the time is up.
+- **Games are kept** on the board, about 120 of them. Download them from the page as PGN.
+- **With the original Phantom app** instead: [Bluetooth mode](docs/BLUETOOTH.md), without web page and Simon.
+
+**Choosing the mode without a screen:** push pawns to the middle squares, then switch the board on.
+Two side by side (d4 and e4) mean Bluetooth, all four (d4, e4, d5, e5) mean WiFi. The motors
+take the pawns home afterwards.
+
 ## What it does
 
 | | Status (2026-12-23) |
 |---|---|
 | Homing, moves, captures, castling by the board's motors | works on one real board, each tried a few times |
-| **Simon**, a chess engine on the board | plays on the real board; no complete game yet |
+| Homes by itself at start, then pulls every piece to the middle of its square | works on the real board: 28 of 32 pieces seen before, all 32 after; tried once |
+| **Simon**, a chess engine on the board | plays on the real board; no complete game yet. Complete games in emulation |
 | Chess clock, beeps, king in check and mated, change of sides by the motors, games as PGN | tested in emulation only |
+| Choosing the mode with pawns on the middle squares | tested in emulation only |
 | Web page and [REST API](docs/REST.md) over WiFi | works on the real board |
-| Homes by itself at start, moves pieces back to the middle of their squares | tested in emulation only |
 | [Bluetooth mode](docs/BLUETOOTH.md) for the original Phantom app | tested in emulation only, not with the app yet |
 | WiFi setup from the phone, reset without a cable | works, see [REST.md](docs/REST.md#wifi-and-reset) |
 
-> **The board moves by itself**: it homes about 7 seconds after it is switched on, and may then
-> move pieces to the middle of their squares. Both can be switched off in the settings.
+> **The board moves by itself**: it homes about 7 seconds after it is switched on, then pulls
+> every piece to the middle of its square, which takes about a minute. Keep your hands off meanwhile. Both can be
+> switched off in the settings.
 
 ## Try it
 

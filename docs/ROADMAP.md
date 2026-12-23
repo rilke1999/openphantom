@@ -12,7 +12,7 @@ have been **measured on a real board**, not when the code is written.
 | Simon plays, 4 moves in a row with motors | No complete game yet |
 | WiFi, web page, REST API | Free memory once fell to 9 KB during a game |
 | Recognising moves made by hand | Stops working when a piece stands too far off the middle |
-| | Centring: built, only tested in emulation |
+| Homing by itself at start, then centring: tried once, 28 pieces seen before, 32 after | |
 | | Bluetooth mode for the original app: built, only tested in emulation |
 | | Mainboard version 1: never tried |
 
