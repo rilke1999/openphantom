@@ -101,7 +101,7 @@ void MotionCore::execute(const Command& given) {
         case CmdType::SetSpeed:   settings_.set(Set::Speed, c.speed); break;
         case CmdType::AutoSetup:  ok = autoSetup(c.target); break;
         case CmdType::Centre:     ok = centrePieces(c.squares, c.unseen); break;
-        case CmdType::King:       ok = kingInTrouble(c.fromFile, c.fromRank, c.mate); break;
+        case CmdType::King:       ok = kingInTrouble(c.fromFile, c.fromRank, c.mate, c.id); break;
         case CmdType::Stop:       setMagnet(0); abort_ = false; break;
         case CmdType::Jog:        ok = jog(c.x, c.y); break;
         case CmdType::DriverInfo: driverInfo(); break;
@@ -297,6 +297,10 @@ bool MotionCore::magnetSeen(int magnet, int file, int rank) {
 bool MotionCore::homeSide(int dx, int dy, int magnet, int file, int rank, bool sure) {
     const float v = SPEEDS[SPEED_HOMING].setup_mm_s;
     float before = 0;
+    // Taken pieces in the lane at the bottom: the magnet would pull at them, and where the carriage is along that
+    // side is not known yet. Then two touches that agree have to do.
+    bool pieces = false;
+    if (!sure) { const Matrix m = scanBoard(); for (int f = 1; f <= 8; f++) pieces |= m.cell[0][f]; }
     for (int touch = 0; touch < 4; touch++) {
         // Aim beyond the stop: while braking a contact is felt less well
         const float far = touch ? HOMING_BACK_MM + HOMING_TOLERANCE_MM + HOMING_BRAKE_MM : MAX_TRAVEL_MM;
@@ -307,7 +311,7 @@ bool MotionCore::homeSide(int dx, int dy, int magnet, int file, int rank, bool s
         snprintf(buf, sizeof buf, "{\"type\":\"seek\",\"dx\":%d,\"dy\":%d,\"stalled\":%s,\"at\":%.2f}", dx, dy, e == End::Hit ? "true" : "false", at);
         publish(buf);
         if (e == End::Arrived) return fail("no_end_stop");
-        const bool seen = magnetSeen(magnet, file, rank);
+        const bool seen = !pieces && magnetSeen(magnet, file, rank);
         {   // each touch, for whoever asks afterwards why homing has failed
             Lock l(lock_);
             const size_t n = strlen(lastHome_);
@@ -491,19 +495,33 @@ bool MotionCore::haul(float px, float py, const path::Point* p, int n, SpeedClas
     return true;
 }
 
-bool MotionCore::clearToLane(int f, int r, SpeedClass s, bool game) {
+bool MotionCore::taken(uint32_t& from, Taken& out) {
+    Lock l(lock_);
+    if (takenCount_ - from > 16) from = takenCount_ - 16;
+    if (from == takenCount_) return false;
+    out = taken_[from++ % 16];
+    return true;
+}
+bool MotionCore::clearToLane(int f, int r, SpeedClass s, bool game, uint32_t id) {
     int lf, lr;
     const Matrix m = scanBoard();
     if (!m.cell[r][f]) return fail("no_piece");
     if (!path::nearestLane(m.cell, f, r, lf, lr)) return fail("lane_full");
-    return carry(f, r, lf, lr, s, game);
+    if (!carry(f, r, lf, lr, s, game)) return false;
+    if (id) {
+        const bool turned = settings_.get(Set::Turned);
+        Lock l(lock_);
+        Taken& t = taken_[takenCount_++ % 16];
+        t.id = id; t.f = turned ? 9 - lf : lf; t.r = turned ? 9 - lr : lr;
+    }
+    return true;
 }
 
 // A complete chess move. Each part runs only if the one before it worked.
 bool MotionCore::playMove(const Command& c) {
     if (!state_.homed) return fail("not_homed");
     const SpeedClass s = c.speed ? c.speed : speed();
-    if (c.capFile && !clearToLane(c.capFile, c.capRank, s, true)) return false;
+    if (c.capFile && !clearToLane(c.capFile, c.capRank, s, true, c.id)) return false;
     if (!carry(c.fromFile, c.fromRank, c.toFile, c.toRank, s, true)) return false;
     return !c.rookFromFile || carry(c.rookFromFile, c.fromRank, c.rookToFile, c.fromRank, s, true);
 }
@@ -578,7 +596,7 @@ int MotionCore::magnetFor(float px, float py) const {
 
 // Check: the king trembles, 3 mm to each side. Mate: 6 mm and longer, then it leaves the board.
 // Slower than a move and within its own square, so that gears and neighbours are safe.
-bool MotionCore::kingInTrouble(int f, int r, bool mate) {
+bool MotionCore::kingInTrouble(int f, int r, bool mate, uint32_t id) {
     if (!state_.homed) return fail("not_homed");
     if (!scanBoard().cell[r][f]) return true;                 // in a hand already
     const float px = magnets::mm(f), py = magnets::mm(r);
@@ -597,7 +615,7 @@ bool MotionCore::kingInTrouble(int f, int r, bool mate) {
     rest();
     setMagnet(0);
     if (!ok || !pullTo(px, py, true)) return false;
-    if (!mate || clearToLane(f, r, speed(), true)) return true;
+    if (!mate || clearToLane(f, r, speed(), true, id)) return true;
     if (!state_.homed) return false;
     error_ = nullptr;                                         // no way out: then it stays
     return true;

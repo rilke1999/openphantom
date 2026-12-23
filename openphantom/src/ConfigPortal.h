@@ -26,7 +26,10 @@
 class ConfigPortal {
 public:
     void begin();                            // returns at once
-    void tick();                             // from loop()
+    // From loop(). While the motors run nothing new is begun: joining or searching keeps the processor
+    // so busy that the motor load cannot be read, and then the motors have to stop.
+    void tick(bool motorsRun);
+    bool settled() const { return state_ != State::Joining; }  // joined, or given up for now
 
     bool   online() const { return online_; }                 // joined the stored network
     bool   isAccessPoint() const { return state_ == State::Setup; }

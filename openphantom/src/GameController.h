@@ -21,6 +21,7 @@
 #include "Settings.h"
 #include "simon.h"
 #include <ArduinoJson.h>
+#include <vector>
 
 class GameController {
 public:
@@ -55,6 +56,7 @@ public:
     void sortLater() { signLeft_ = true; }             // pawns chose the radio, but not every piece was seen: look again after centring
     void sensorTest(bool on) { testFrom_ = on ? millis() | 1 : 0; pause(); }      // a person tries the sensors: no moves, no motors
     bool testing() const { const uint32_t t = testFrom_; return t && millis() - t < 15 * 60000; }
+    void networkReady(bool yes) { if (!yes) joinedAt_ = 0; else if (!joinedAt_) joinedAt_ = millis() | 1; }     // homing at start waits for it
     void pause();                                      // Stop: Simon waits until something happens
     void wake();                                       // settings changed: think again
 
@@ -124,12 +126,21 @@ private:
     std::atomic<bool>     sortWaits_{false};           // for a person: a piece lies between two squares
     std::atomic<bool>     noCentre_{false};            // whoever ends a sorting early does not expect the centring that was due
     std::atomic<uint32_t> testFrom_{0};
+    std::atomic<uint32_t> joinedAt_{0};
+    uint32_t              blindAt_ = 0;                // when homing was repeated because no load could be read...
+    bool                  blindTried_ = false;         // ...and it has not succeeded since
+    bool homeAgain(const MotionState& m);
     std::atomic<bool>     paused_{false};
     pieces::Position      sortNow_, sortBefore_;
     int                   sortTries_ = 0;
     bool                  signLeft_ = false;
     bool                  sortOnlyIf_ = false;        // give up quietly if the pieces do not stand as expected
     Lane                  lane_;                       // where the taken pieces are
+    // Taken pieces the motors are to carry away: which command, which piece. Moves can be queued.
+    struct OnTheWay { uint32_t id; char piece; };
+    std::vector<OnTheWay> onTheWay_;
+    uint32_t              takenSeen_ = 0;
+    void noteTaken();                                  // holds lock_
     bool                  sortLooked_ = false;         // unseen pieces have been searched for
 
     // The show. It plays its moves through commit() like everybody else

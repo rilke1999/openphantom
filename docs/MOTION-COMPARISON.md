@@ -134,6 +134,7 @@ the board. Homing has since worked once on the real board, see
 | Something in the way while homing | takes it for the end stop. With an obstacle at x = 100 mm it was wrong by 108 mm and went on centring | reports `magnet_not_seen` and does not move on | the next moves would run into a stop |
 | Something in the way of a move | keeps pushing | stops at once at speeds 1 to 3 | protects belts and gears |
 | Corners with a piece | taken at full speed | slowed down, so that no motor changes its speed by more than 77 mm/s at once. b1-c3 at speed 4 takes 1.3 s instead of 1.0 s | at speed 3 the real board stopped at a corner |
+| Magnet check at the bottom stop | always | not with taken pieces in the lane there; a second touch instead | the magnet dragged a piece 13 mm out of its place, in emulation |
 | Way to the right stop | beside rank 2, under ranks 1 and 2 | along the rank with the fewest pieces | the iron of the magnets drags pieces along, on our board a rook into the lane |
 | Default speed | 4 (stored on our board) | 3 | a collision can be felt |
 | First step of homing | 25 mm to the left, without feeling for the stop | left out | grinds if the carriage stands at the left stop |

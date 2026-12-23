@@ -27,10 +27,15 @@ public:
     void reset(const bool seen[10][10]) { known_ = pieces::Position(); taken_ = 0; remember(seen); }
     // A move has been made. `piece` is the one it takes, 0 = none.
     void moved(char piece, const bool seen[10][10]) {
+        // The answer can come before anybody has looked: what a hand has taken off lies there already
+        if (taken_) look(seen);
         if (!piece) { if (!taken_) remember(seen); return; }
         if (taken_) remember(seen);                    // the one before was never found
         taken_ = piece;
+        look(seen);
     }
+    // The motors have put a piece here
+    void put(char piece, int f, int r) { known_.at[r][f] = piece; before_[r][f] = true; }
     // Whenever nothing moves: what the sensors see
     void look(const bool seen[10][10]) {
         int f = 0, r = 0, n = 0;

@@ -446,6 +446,10 @@ static void taken() {
     b[9][3] = true; l.reset(b); l.look(b); CHECK(l.at(3, 9) == 0);             // a spare piece from the start: unknown
     l.moved('p', b); l.look(b); b[5][9] = true; l.look(b); CHECK(l.at(9, 5) == 'p');          // by the magnet, after the move
     b[4][9] = true; l.look(b); CHECK(l.at(9, 4) == 0); l.moved('Q', b); l.look(b); CHECK(l.at(9, 4) == 'Q' && l.at(9, 5) == 'p');   // by a hand, before it
+    {   // taken by a hand, and the answer takes something too, at once: nobody has looked in between
+        bool c[10][10] = {}; Lane k; k.reset(c); c[5][9] = true; k.moved('p', c); k.moved('P', c); CHECK(k.at(9, 5) == 'p');
+        c[5][0] = true; k.look(c); CHECK(k.at(0, 5) == 'P' && k.at(9, 5) == 'p');
+    }
     l.moved(0, b); l.moved('n', b); l.look(b); l.moved(0, b); l.moved('r', b); b[0][2] = true; l.look(b); CHECK(l.at(2, 0) == 'r');  // the knight stands beside the board
     l.moved('b', b); b[0][4] = b[0][5] = true; l.look(b); CHECK(!l.at(4, 0) && !l.at(5, 0));  // two at once: not known
     b[5][9] = false; l.look(b); CHECK(l.at(9, 5) == 0 && l.at(9, 4) == 'Q');   // taken away

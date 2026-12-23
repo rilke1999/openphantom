@@ -71,6 +71,10 @@ public:
     bool enqueue(const Command& c);     // any task; false if the queue is full
     MotionState state();
     Matrix board();                     // last scan, in board orientation
+    // Where a Play or King command has put the taken piece, in the squares of the game. Commands can be
+    // queued, so several may be on their way at once. `from` counts what has been fetched already.
+    struct Taken { uint32_t id = 0; int8_t f = 0, r = 0; };
+    bool taken(uint32_t& from, Taken& out);
     String lastHit() ;                    // the last stop by load in a move, as JSON
     String lastHome();                    // each contact of the last homing, and what the sensor said
     bool driversAnswered() const { return tmc_.answered(); }
@@ -97,11 +101,11 @@ private:
     bool centrePieces(uint64_t expected, bool onlyUnseen);
     bool pullTo(float px, float py, bool seen);
     bool pullAlongLane(int f, int r);
-    bool kingInTrouble(int f, int r, bool mate);
+    bool kingInTrouble(int f, int r, bool mate, uint32_t id);
     int  magnetFor(float px, float py) const;
     bool carry(int ff, int fr, int tf, int tr, SpeedClass s, bool game, bool blind = false);
     bool haul(float x, float y, const path::Point* p, int n, SpeedClass s, bool game);
-    bool clearToLane(int f, int r, SpeedClass s, bool game);
+    bool clearToLane(int f, int r, SpeedClass s, bool game, uint32_t id = 0);
     bool autoSetup(const char* target);
 
     // Moving. travel() and shift() stop at an obstacle and report "blocked";
@@ -137,6 +141,7 @@ private:
     Sensors      sensors_;
 
     MotionState  state_;                       // guarded by lock_
+    Taken        taken_[16]; uint32_t takenCount_ = 0;      // guarded by lock_
     char         lastHit_[160] = "";           // guarded by lock_
     char         lastHome_[200] = "";          // likewise
     Matrix       board_;                       // guarded by lock_

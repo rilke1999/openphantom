@@ -113,9 +113,10 @@ void ConfigPortal::joined() {
     if (!named_ && MDNS.begin(hostname_.c_str())) { MDNS.addService("http", "tcp", 80); named_ = true; }
 }
 
-void ConfigPortal::tick() {
+void ConfigPortal::tick(bool motorsRun) {
     const uint32_t now = millis();
     online_ = ssid_.length() && WiFi.status() == WL_CONNECTED;
+    if (motorsRun) { if (state_ == State::Setup) dns_.processNextRequest(); return; }
     if (searching_) {
         if (found_) { collect(WiFi.scanComplete()); searching_ = false; }
         else if (now - searchAt_ > SEARCH_MS) searching_ = false;

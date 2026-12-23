@@ -50,7 +50,7 @@ sim/esp32sim/timeline.py /tmp/ours.tl
 Options of the board, joined with commas: `rev=1`, `fen=PLACEMENT`, `at=X/Y` (where
 the carriage starts, mm), `wall=MM@SECONDS` (an obstacle in the way to the right from
 that time on), `see=MM` (range of the sensors), `grab=MM` (from how far a magnet takes a piece), `off=e2/DX/DY` (a piece beside the middle of its square, may be repeated),
-`mute=SECONDS` (the drivers do not answer from then on), `log=FILE`,
+`mute=SECONDS` (the drivers do not answer from then on; `mute=FROM/UNTIL`: only for that time), `log=FILE`,
 `hands=FILE` (moves by hand, below).
 
 **Moves by hand.** `hands=FILE` names a text file with one action per line. The file may

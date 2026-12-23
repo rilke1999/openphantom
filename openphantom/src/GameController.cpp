@@ -76,7 +76,9 @@ void GameController::taskTrampoline(void* p) {
     for (;;) {
         const MotionState m = g->core_.state();
         g->runClock(m);
-        if (!atStart && millis() > HOME_START_MS) {
+        // Not while the board is still joining the WiFi: that disturbs the motor load readings
+        const uint32_t joined = g->joinedAt_;
+        if (!atStart && millis() > HOME_START_MS && ((joined && millis() - joined > 1500) || millis() > HOME_START_LATEST_MS)) {
             atStart = true;                                      // once: after a failure a person has to look
             if (g->settings_.get(Set::HomeAtStart) && g->core_.mayHomeByItself()) {
                 Command c{}; c.type = CmdType::Home;
@@ -88,6 +90,7 @@ void GameController::taskTrampoline(void* p) {
         if (m.busy || m.queued) { vTaskDelay(pdMS_TO_TICKS(50)); continue; }
         g->watchBoard();
         if (g->testing()) { vTaskDelay(pdMS_TO_TICKS(50)); continue; }
+        if (g->homeAgain(m)) continue;
         if (g->sort_ == Sort::Runs) {
             if (m.homed) g->sortStep();                          // centring comes after it
         } else if (m.homed && !wasHomed) {                       // before Simon thinks of moving
@@ -112,6 +115,19 @@ void GameController::taskTrampoline(void* p) {
         }
         vTaskDelay(pdMS_TO_TICKS(50));
     }
+}
+
+// The motors stopped because their load could not be read for a moment: nothing was in the way, but the
+// carriage does not know its place any more. Home again by itself, but only once in a while.
+bool GameController::homeAgain(const MotionState& m) {
+    if (m.homed) { blindTried_ = false; return false; }
+    if (OPENPHANTOM_SAFE_MODE || !m.error || strcmp(m.error, "no_load_reading") || paused_ || !settings_.get(Set::HomeAtStart)
+        || boardPins().version != TESTED_BOARD_VERSION) return false;
+    if (blindTried_ || (blindAt_ && millis() - blindAt_ < 120000)) return false;
+    blindAt_ = millis() | 1; blindTried_ = true;
+    vTaskDelay(pdMS_TO_TICKS(1000));
+    Command c{}; c.type = CmdType::Home;
+    return core_.enqueue(c);
 }
 
 // ---------------------------------------------------------------------------
@@ -182,6 +198,7 @@ const char* GameController::startGame(const chess::Board& b, const simon_time_pr
     // A finished game has been handed over with its last move. The show is nobody's game.
     if (!show_.on && result_ == chess::Result::Ongoing && (game_.count >= WORTH_KEEPING || game_.flags)) archive_.add(snapshot(false));
     // The motors put the pieces back, the taken ones too, if they stand as in the game that ends
+    noteTaken();
     const Matrix m = core_.board();
     const MotionState now = core_.state();
     const uint64_t want = onBoard();
@@ -448,7 +465,11 @@ void GameController::commit(const Move& m, const char* by, bool physical) {
     c.fromFile = chess::fileOf(m.from) + 1; c.fromRank = chess::rankOf(m.from) + 1;
     c.toFile   = chess::fileOf(m.to) + 1;   c.toRank   = chess::rankOf(m.to) + 1;
     const int cap = board_.captureSquare(m);
-    lane_.moved(cap >= 0 ? board_.at(cap) : 0, core_.board().cell);
+    // Taken by a hand: it turns up in the lane. By the motors: they will say where they have put it
+    noteTaken();
+    const char takes = cap >= 0 ? board_.at(cap) : 0;
+    const bool byMotors = physical && !OPENPHANTOM_SAFE_MODE;
+    lane_.moved(byMotors ? 0 : takes, core_.board().cell);
     if (cap >= 0) { c.capFile = chess::fileOf(cap) + 1; c.capRank = chess::rankOf(cap) + 1; }
     if (board_.isCastling(m)) {
         const Move r = chess::Board::castlingRook(m);
@@ -496,6 +517,7 @@ void GameController::commit(const Move& m, const char* by, bool physical) {
     char buf[200]; serializeJson(d, buf); core_.publish(buf);
 #if !OPENPHANTOM_SAFE_MODE
     lastPlay_.id = c.id = nextId_++;
+    if (takes && byMotors) onTheWay_.push_back({ c.id, takes });
     if (physical && !core_.enqueue(c)) core_.publish("{\"type\":\"error\",\"error\":\"queue_full\"}");
 #endif
 }
@@ -525,6 +547,19 @@ RecordPtr GameController::snapshot(bool lock) {
     return r;
 }
 
+// What the motors have carried to the lane since the last call
+void GameController::noteTaken() {
+    MotionCore::Taken t;
+    while (core_.taken(takenSeen_, t)) for (size_t i = 0; i < onTheWay_.size(); i++) {
+        if (onTheWay_[i].id != t.id) continue;
+        lane_.put(onTheWay_[i].piece, t.f, t.r);
+        // A new game has been asked for meanwhile: it belongs to the pieces to be put back
+        if (sort_ != Sort::No) sortNow_.at[t.r][t.f] = sortBefore_.at[t.r][t.f] = onTheWay_[i].piece;
+        onTheWay_.erase(onTheWay_.begin() + i);
+        break;
+    }
+}
+
 // Did the person move a piece? Uses the scans MotionCore makes while idle.
 void GameController::watchBoard() {
     const Matrix m = core_.board();
@@ -535,6 +570,7 @@ void GameController::watchBoard() {
     {
         Lock l(lock_);
         seen_ = occ;
+        noteTaken();
         if (now.busy || now.queued || sort_ == Sort::Runs) { setUp_ = 0; return; }
         if (testing()) { setUp_ = 0; detector_.reset(); return; }
         lane_.look(m.cell);
@@ -542,6 +578,8 @@ void GameController::watchBoard() {
             checkPlay_ = false;
             if (!now.error) { mayRepeat_ = false; detector_.trust(); }
         }
+        // The motors have given up, so a hand has to take these away
+        if (!mayRepeat_ && !onTheWay_.empty()) { for (const OnTheWay& t : onTheWay_) lane_.moved(t.piece, m.cell); onTheWay_.clear(); }
         if (show_.on) { setUp_ = 0; return; }          // nobody else moves during the show
         if (result_ == chess::Result::Ongoing) {
             Move mv;
@@ -628,11 +666,11 @@ bool GameController::showKing() {
     const bool mate = king_ == King::Mate;
     const int s = kingSquare();
     king_ = mate && settings_.get(Set::KingShow) ? King::Gone : King::Calm;
-    if (king_ == King::Gone) lane_.moved(board_.at(s), core_.board().cell);
     if (!settings_.get(Set::KingShow) || s < 0) return false;
     Command c{};
     c.type = CmdType::King; c.id = nextId_++; c.mate = mate;
     c.fromFile = c.toFile = chess::fileOf(s) + 1; c.fromRank = c.toRank = chess::rankOf(s) + 1;
+    if (king_ == King::Gone) onTheWay_.push_back({ c.id, board_.at(s) });
     core_.enqueue(c);
     return true;
 }
@@ -650,6 +688,7 @@ void GameController::repeatMove() {
         const uint64_t taken = c.capFile ? 1ULL << ((c.capRank - 1) * 8 + c.capFile - 1) : 0;
         if (taken && seen_ == (before_ & ~taken)) c.capFile = c.capRank = 0;      // the taken piece is gone already
         else if (seen_ != before_) return;
+        for (OnTheWay& t : onTheWay_) if (t.id == c.id) t.id = nextId_;
         lastPlay_.id = c.id = nextId_++;
         checkPlay_ = true;
     }

@@ -160,7 +160,12 @@ void loop() {
         starts.putInt("quick", 0);
         counting = 0;
     }
-    if (!bluetooth) { net.tick(); rest.tick(); }
+    if (!bluetooth) {
+        const MotionState m = core.state();
+        net.tick(m.busy || m.queued);
+        game.networkReady(net.settled());
+        rest.tick();
+    }
     console.tick();
     delay(20);
 }

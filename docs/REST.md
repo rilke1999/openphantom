@@ -55,7 +55,7 @@ Commands always get through.
 
 | POST | Body | Does |
 |---|---|---|
-| `/home` | | run gently to the bottom and the right stop, then check the position with a magnet and a sensor. The board does this by itself 7 s after switching on; the setting `home_start` = 0 turns that off. Not after a crash or a voltage dip, and not on untested board versions |
+| `/home` | | run gently to the bottom and the right stop, then check the position with a magnet and a sensor. The board does this by itself after switching on, as soon as it has joined the WiFi, at the earliest after 7 s; the setting `home_start` = 0 turns that off. Not after a crash or a voltage dip, and not on untested board versions |
 | `/centre` | | pull every piece to the middle of its square, also those the game expects and no sensor sees (unless more than 12 are missing). After each homing the setting `centre_home` does it by itself: 0 never, 1 only for pieces no sensor sees, and only if nothing stands where it should not, 2 (default) for all, which takes about a minute |
 | `/move` | `{from, to, speed?}` | carry one piece to a free square, around the others. Places in the lane: `"+3"` beside h3, `"-5"` beside a5, `"c+"` behind c8, `"f-"` below f1 |
 | `/goto` | `{x, y, speed?}` | move the carriage without a piece |
@@ -116,7 +116,8 @@ memory and whether the router answers.
 - A new game begins by itself, with the same clock, when all pieces have stood in the starting
   position for 3 seconds.
 - **Taken pieces:** `GET /game` has `lane`, the ones whose place the board knows, for example `{"+3": "N"}`: a white
-  knight beside h3. It knows a piece if one square of the lane was filled when it was taken, by the magnet or by hand.
+  knight beside h3. The motors note where they put a piece. One taken off by hand is known if just one more square of the lane is
+  filled afterwards.
 - **Tidying up:** with `POST /game/new` the motors carry all pieces to the new position, the taken ones too, if the
   board is homed and stands as in the game that ends. `"tidy": false` leaves that out. Pieces that lie elsewhere
   are missing afterwards; the page names their squares.

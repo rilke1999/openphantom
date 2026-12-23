@@ -175,3 +175,4 @@ static constexpr uint32_t CRASH_FREE_MS      = 60000;  // ...unless the board ra
 static constexpr uint32_t RESET_START_MS     = 6000;
 // Homing by itself waits until the quick starts above are over, and leaves time to press Stop.
 static constexpr uint32_t HOME_START_MS      = RESET_START_MS + 1000;
+static constexpr uint32_t HOME_START_LATEST_MS = 45000;    // if the network cannot make up its mind

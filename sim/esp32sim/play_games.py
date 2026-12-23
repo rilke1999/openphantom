@@ -282,7 +282,8 @@ class Board:
             if sq is not None and want.pop(sq, None) != p: self.wrong(f"{what}: {p} stands on {place}, the game has {self.pos.b[sq]}")
             if sq is None: tray.append(p)
             ox, oy = self.off.get(sq, (0, 0))
-            off = math.hypot(x - (f - 4.5) * 50 - ox, y - (r - 4.5) * 50 - oy)
+            dx, dy = x - (f - 4.5) * 50, y - (r - 4.5) * 50
+            off = min(math.hypot(dx - ox, dy - oy), math.hypot(dx, dy))     # as the hand left it, or put right by the motors
             if (ox, oy) == (0, 0): self.farthest = max(self.farthest, off)
             if off > MIDDLE_MM: self.wrong(f"{what}: {p} is {off:.1f} mm off the middle of {place}")
         if g["result"] == "checkmate" and self.simon:               # the king has left the board
@@ -526,6 +527,18 @@ def tidy(a):
     b.until(lambda: "sorting" not in b.get("/game"), 200, "the pieces to go back"); b.rest(); b.anew(); b.tray = []; b.off = {}; b.matches()
     b.note(f"tidied up in {b.now - t:.0f} s"); b.check("everything back"); b.play("e2e4", "hand")
 
+def hurry(a):
+    """the game of 2026-12-23 on the real board: the next move comes while the motors still carry a taken piece away; then everything goes home"""
+    b = Board(a, "hurry"); yield b
+    for m in "e2e4 e7e5 d2d3 b8c6 g1f3 g8f6 c1g5 h7h6 h2h4".split(): b.play(m)
+    for m in "h6g5 h4g5 h8h1 g5f6 d8f6".split(): b.post("/game/move", move=m); b.track(m); b.pause(1.2)      # five captures, nobody waits
+    b.until(lambda: not (s := b.get("/status"))["busy"] and not s["queue_len"], 120, "the motors to finish"); b.pause(1); b.matches(); g = b.check("five captures in a hurry")
+    b.note(f"in the lane: {g['lane']}")
+    if sorted(g["lane"].values()) != sorted("BPRnp"): b.wrong(f"the taken pieces are not known: {g['lane']}")
+    b.play("c2c4"); b.play("f8b4"); b.play("b1d2"); b.play("b4e7"); b.post("/game/resign"); b.post("/game/new"); b.anew(); b.tray = []; carried(b, "every piece at home"); b.play("e2e4", "hand")
+    # A new game while a taken piece is on its way
+    b.play("d7d5"); b.events(); b.post("/game/move", move="e4d5"); b.pause(0.6); b.post("/game/new"); b.anew(); b.tray = []; carried(b, "a new game while a piece is carried away")
+
 def startpos(a):
     """setting up the starting position out of a game: the knight on f6 is nearer to e7 than the pawn on e5, but does not belong there"""
     b = Board(a, "startpos"); yield b
@@ -603,6 +616,13 @@ def afresh(a):
     # The first and the last piece on their way back still look like one wrong move
     if sum(l == "sound hz=440" for _, l in b.lines) > 2: b.wrong("it beeps while the pieces are set up")
     b.until(lambda: b.get("/game")["moves"] == 0, 6, "a new game"); b.anew(); b.matches(); b.check("a new game by itself"); b.play("d2d4", "hand")
+
+def blind(a):
+    """the motor load cannot be read for a second while the pieces are centred, as when the WiFi is joined: home again, once, and go on"""
+    b = Board(a, "blind", options=",mute=26/27.2", wait=False); yield b
+    b.until(lambda: b.now > 27.5, 60, "the outage"); b.note(f"after it: {b.get('/status').get('last_error')}, homed {b.get('/status')['homed']}")
+    b.until(lambda: b.get("/status")["homed"], 60, "homing again"); b.rest(200); b.events(ignore=True); b.matches(); b.check("all centred"); b.play("e2e4"); b.play("e7e5", "hand")
+    if (n := open(b.file + ".log", errors="replace").read().count('"home","result":"start"')) != 2: b.wrong(f"homed {n} times")
 
 def signhand(a):
     """four pawns choose WiFi, but a hand puts them back before the motors do: the game must not hang"""
@@ -804,7 +824,7 @@ def obstacle(a):
     b.setup("4k3/8/8/8/R7/8/8/4K3 w - - 0 1"); blocked("with a piece", "a4h4", 40)
     b.play("e8e7"); b.play("h4a4")
 
-SCENARIOS = {f.__name__: f for f in (game, captures, castling, pawns, sides, turn, turnstop, beside, tidy, startpos, takeback, fetch, correct, replay, afresh, sign, signhand, king, clock, stop, unhomed, quick, centre, obstacle)}
+SCENARIOS = {f.__name__: f for f in (game, captures, castling, pawns, sides, turn, turnstop, beside, tidy, hurry, startpos, takeback, fetch, correct, replay, afresh, sign, signhand, blind, king, clock, stop, unhomed, quick, centre, obstacle)}
 
 
 def run(a, key):

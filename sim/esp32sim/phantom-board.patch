@@ -38,10 +38,10 @@ index 11c12b0..27c867b 100644
          return Some(Box::new(ros_driver::RosDriver::with_sim(addr)));
 diff --git a/esp32/src/board/phantom.rs b/esp32/src/board/phantom.rs
 new file mode 100644
-index 0000000..d87b84d
+index 0000000..c94e74e
 --- /dev/null
 +++ b/esp32/src/board/phantom.rs
-@@ -0,0 +1,680 @@
+@@ -0,0 +1,684 @@
 +//! The Phantom chessboard's mainboard (ESP32-D0WDQ6): a magnet carriage under the board on a
 +//! CoreXY belt drive, which moves the pieces, and a magnetic sensor under every square.
 +//!
@@ -67,7 +67,7 @@ index 0000000..d87b84d
 +//! `--board phantom[,rev=1|2][,fen=PLACEMENT][,wall=MM@SECONDS][,log=FILE]`: `fen` sets the pieces,
 +//! `wall` puts an obstacle at x = MM from that time on, met when moving right, `at=X/Y` is where the
 +//! carriage starts, `see=MM` how far a sensor sees its magnets, `off=e2/DX/DY` moves a piece off the
-+//! middle of its square (may be repeated), from `mute=SECONDS` on the drivers do not answer, `hands=FILE` moves pieces by hand (see `read_hands`), `log` writes a timeline: `seconds kind key=value ...`.
++//! middle of its square (may be repeated), from `mute=SECONDS` on, or during `mute=FROM/UNTIL`, the drivers do not answer, `hands=FILE` moves pieces by hand (see `read_hands`), `log` writes a timeline: `seconds kind key=value ...`.
 +use esp_soc::board::{BoardEdge, BoardModel};
 +use esp_soc::uart::{UartInput, UartRoute};
 +use std::collections::VecDeque;
@@ -225,7 +225,7 @@ index 0000000..d87b84d
 +
 +pub struct Phantom {
 +    /// From this time on the drivers do not answer over UART.
-+    mute: Option<u64>,
++    mute: Option<(u64, u64)>,
 +    /// A person's hand: the file its moves come from, how much of it is read, what is still to do.
 +    hands: Option<String>,
 +    hands_read: usize,
@@ -286,7 +286,11 @@ index 0000000..d87b84d
 +                }
 +                Some(("grab", r)) => grab = r.parse::<f64>().map_err(|_| format!("grab={r}: expected millimetres"))?,
 +                Some(("see", r)) => see = r.parse::<f64>().map_err(|_| format!("see={r}: expected millimetres"))?,
-+                Some(("mute", t)) => mute = Some((t.parse::<f64>().map_err(|_| format!("mute={t}: expected seconds"))? * CPU_HZ as f64) as u64),
++                Some(("mute", t)) => {
++                    let cycles = |x: &str| x.parse::<f64>().map(|s| (s * CPU_HZ as f64) as u64).map_err(|_| format!("mute={t}: expected seconds"));
++                    let (from, until) = t.split_once('/').unwrap_or((t, "1e6"));
++                    mute = Some((cycles(from)?, cycles(until)?));
++                }
 +                Some(("hands", file)) if !file.is_empty() => hands = Some(file.to_string()),
 +                Some(("off", o)) => {
 +                    let mut part = o.split('/');
@@ -564,7 +568,7 @@ index 0000000..d87b84d
 +            if reg == 0x41 { self.note(end, format_args!("sg m={} value={}", i + 1, u32::from_be_bytes(v))); }
 +            let mut out = vec![5, 0xff, reg, v[0], v[1], v[2], v[3]];
 +            out.push(crc(&out));
-+            if self.mute.is_some_and(|m| end >= m) { return; }
++            if self.mute.is_some_and(|m| end >= m.0 && end < m.1) { return; }
 +            for (n, b) in out.into_iter().enumerate() { self.reply.push_back((end + (8 + 10 * (n as u64 + 1)) * bit, baud, b)); }
 +        }
 +    }

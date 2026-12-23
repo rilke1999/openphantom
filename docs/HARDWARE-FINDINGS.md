@@ -175,6 +175,21 @@ On 2026-12-23, right after switching the board off and on with pawns on the midd
 the sensor saw the magnet at none of them. It stopped as it should. A second try a little later, from the page, worked.
 The readings were lost. Now `last_home` in `/status` keeps every contact of the last homing.
 
+## Where the taken pieces are
+
+On 2026-12-23 two taken pieces did not find their way home after a game. The board used to conclude from the sensors, once
+everything stood still, which piece had appeared at the edge. In that game the next move came while the motors were still
+carrying a rook and a knight away, so two pieces appeared at once and neither was known. Now the motors report the place of each
+piece they put down at the edge; only a piece taken off by hand is still found with the sensors. The same game, with five
+captures one right after the other, is the scenario `hurry` in the emulator.
+
+## Joining the WiFi disturbs the motors
+
+Twice on 2026-12-23 a movement right after switching on ended with `no_load_reading`: homing at 12 s, and centring at 22 s, both within a
+second of the moment the board joined the WiFi. For 150 ms no motor load could be read, and then the motors stop, as they should. Now
+homing at the start waits until the board has joined the network or given up, nothing in the network code begins while the motors
+run, and after `no_load_reading` the board homes again by itself, at most once in two minutes.
+
 ## Two board versions
 
 The stock 3.x firmware holds two pin assignments and picks one at start:

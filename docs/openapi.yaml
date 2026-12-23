@@ -113,7 +113,7 @@ paths:
       tags: [Motion]
       operationId: home
       summary: Find the zero point
-      description: Runs gently to the bottom and the right stop and checks the position with a magnet and a sensor. The board does this by itself about 7 s after switching on (setting `home_start`).
+      description: Runs gently to the bottom and the right stop and checks the position with a magnet and a sensor. The board does this by itself after switching on, once it has joined the WiFi (setting `home_start`).
       requestBody: {$ref: '#/components/requestBodies/Empty'}
       responses: &motion
         '202': {$ref: '#/components/responses/Accepted'}

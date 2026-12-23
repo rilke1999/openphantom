@@ -48,7 +48,8 @@ dialog{max-width:min(420px,90vw);border:1px solid var(--edge);border-radius:12px
 #board{display:grid;grid-template:repeat(8,1fr)/repeat(8,1fr);aspect-ratio:1;container-type:inline-size}
 #board button{all:unset;cursor:pointer;display:grid;place-items:center;position:relative;color:#11141b;background:var(--c);min-width:0}
 #board b{font:9.6cqw/1 sans-serif}
-.l{--c:#c3cbd8}.d{--c:#7a879f}.l.last{--c:#e3cd7c}.d.last{--c:#b89a45}.l.simon{--c:#a5d69b}.d.simon{--c:#5fa364}
+.l{--c:#c3cbd8}.d{--c:#7a879f}.l.last{--c:#e3cd7c}.d.last{--c:#b89a45}.l.chk,.d.chk{--c:#d9342b}.l.chk{--c:#e5534b}#head.chk{color:#c62828}@media(prefers-color-scheme:dark){#head.chk{color:#ff6b62}}
+.l.simon{--c:#a5d69b}.d.simon{--c:#5fa364}
 #board .w{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000}
 #board .sel{box-shadow:inset 0 0 0 4px #1746c4}#board button:focus-visible{outline:3px solid #1746c4;outline-offset:-3px}
 #board button::before,#board button::after{content:attr(data-r);position:absolute;left:3px;top:3px;font:600 11px/1 system-ui;color:#11141b;text-shadow:none}#board button::after{content:attr(data-f);left:auto;top:auto;right:3px;bottom:3px}
@@ -75,7 +76,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0 0 12px}dd{m
 <header>
  <div id="dot"></div><h1>Open<span>Phantom</span></h1>
  <select id="mode" aria-label="Who moves the pieces" onchange="setMode(this.value)">
-  <option value="simon">Simon</option><option value="board">2 at the board</option><option value="page">2, one here</option><option value="bluetooth">Bluetooth (app)</option>
+  <option value="simon">Simon</option><option value="two">2 players</option><option value="bluetooth">Bluetooth (app)</option>
  </select>
  <span id="bat" role="img" hidden><svg width="30" height="16" viewBox="0 0 30 16" aria-hidden="true"><rect x="1" y="1" width="25" height="14" rx="3.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M28 5.5v5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><rect id="fill" x="3.4" y="3.4" height="9.2" rx="1.6"/><path id="bolt" d="M15.5 2.2 9.6 8.9h4.2l-1.3 4.9 6-6.8h-4.3z" stroke="var(--panel)" stroke-width="1" fill="currentColor"/></svg><b id="pct"></b></span>
  <button id="gear" aria-label="Settings" aria-expanded="false" onclick="location.hash=location.hash==='#settings'?'':'settings'">
@@ -132,7 +133,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0 0 12px}dd{m
    </section>
    <form id="new" hidden onsubmit="newGame(this.elements);return false"><section>
     <h2 tabindex="-1">New game</h2>
-    <label>Players<select name="against" onchange="whoPlays()"><option value="simon">Against Simon</option><option value="board">2 at the board</option><option value="page">2, one here</option></select></label>
+    <label>Players<select name="against" onchange="whoPlays()"><option value="simon">Against Simon</option><option value="two">2 players</option></select></label>
     <label id="mycolour">You play<select name="you"><option value="white">White</option><option value="black">Black</option></select></label>
    <label id="lvl">Simon's strength<select name="level"></select></label>
     <label>Chess clock<select name="clock" onchange="ownClock()"></select></label>
@@ -284,7 +285,7 @@ function showStatus(){
  if(bat>=0){
   const t='Battery '+bat+' %'+(s.charging?', charging':s.external_power?', on mains':'');
   $('bat').title=t;$('bat').setAttribute('aria-label',t);$('bat').className=bat<20?'low':'';
-  text('pct',bat+' %');$('fill').setAttribute('width',(20.2*bat/100).toFixed(1));$('bolt').style.display=s.charging?'':'none';
+  text('pct',bat+' %');$('fill').setAttribute('width',(20.2*bat/100).toFixed(1));$('bolt').style.display=s.charging||s.external_power?'':'none';
  }
  document.querySelectorAll('.mot').forEach(b=>b.disabled=s.safe_mode);
  $('status').replaceChildren(...Object.entries({Now:PHASE[s.state]||(s.homed?'Ready':'Not homed'),Motors:s.drivers_answered?'answering':'no answer','Pieces seen':s.pieces_detected,
@@ -300,14 +301,18 @@ const PHASE={homing:'Finding the zero point',centring:'Centring the pieces',snap
 const NAME={k:'king',q:'queen',r:'rook',b:'bishop',n:'knight',p:'pawn'},START='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
 const glyph=c=>'\u265A\u265B\u265C\u265D\u265E\u265F'['kqrbnp'.indexOf(c.toLowerCase())]+'\uFE0E',cap=s=>s[0].toUpperCase()+s.slice(1),pretty=m=>m.replace(/(..)(..)/,'$1\u2013$2');
 const side=w=>w?'White':'Black',level=()=>eng.settings.find(s=>s.name==='level');
-// Two people: both at the board, or one of them on this page. The board need not know; this browser keeps it
-let seat={at:'board',side:'white'};
-try{seat=JSON.parse(localStorage.seat)||seat;}catch(e){}
-const sit=x=>{seat={...seat,...x};try{localStorage.seat=JSON.stringify(seat);}catch(e){}};
-const simon=()=>eng&&eng.enabled?eng.side:'',mine=()=>!simon()&&seat.at==='page'?seat.side:'',other=c=>c==='white'?'black':'white';
+// Two people may move at the board or on a page, as they like. This page notices who does what in the
+// game: how = {white: 'board' or 'page', black: ..., me: the colour moved here}
+let how={};
+try{how=JSON.parse(localStorage.how)||{};}catch(e){}
+const keepHow=()=>{try{localStorage.how=JSON.stringify(how);}catch(e){}};
+const simon=()=>eng&&eng.enabled?eng.side:'',mine=()=>!simon()&&how.me&&how[other(how.me)]==='board'?how.me:'',other=c=>c==='white'?'black':'white';
 const flip=()=>turned!==(simon()?simon()==='white':mine()?mine()==='black':!!game.turned);
-// On this page only one's own colour moves
-const notMine=()=>mine()&&game.turn!==mine()&&!toast('It is the other player\'s move, at the board.');
+async function playMove(move){
+ const c=game.turn,ok=await post('/game/move',{move});
+ if(ok&&!simon()){how.me=how.me&&how.me!==c?'':c;keepHow();}
+ return ok;
+}
 function squares(fen=game.fen||''){       // FEN -> {e2:'P', ...}
  const o={};fen.split(' ')[0].split('/').forEach((row,i)=>{let f=0;for(const c of row){if(c>'0'&&c<'9')f+=+c;else o['abcdefgh'[f++]+(8-i)]=c;}});return o;
 }
@@ -316,8 +321,8 @@ let rec={m:[],fen:START};
 try{rec=JSON.parse(localStorage.game);}catch(e){}
 function record(){
  const n=game.moves,a=rec.m,l=game.last_move;
- if(!n)rec={m:[],fen:game.fen};
- else if(a.length===n-1)a.push(l);
+ if(!n){rec={m:[],fen:game.fen};how={};keepHow();}
+ else if(a.length===n-1){a.push(l);how[other(game.turn)]=game.last_by==='hand'?'board':'page';keepHow();}
  else if(a[n-1]!==l)rec={m:[...Array(n-1).fill('?'),l],fen:START};
  try{localStorage.game=JSON.stringify(rec);}catch(e){}
  loadMoves();
@@ -337,8 +342,8 @@ async function loadMoves(){
  }catch(e){sanFor='';}
 }
 async function sayMove(i){
- const move=i.value.trim();if(!move||notMine())return;
- if(await post('/game/move',{move})){i.value='';sel=null;}
+ const move=i.value.trim();if(!move)return;
+ if(await playMove(move)){i.value='';sel=null;}
  i.focus();
 }
 // --- Replaying games: the famous ones, those the board has kept, or a PGN file
@@ -438,7 +443,8 @@ function draw(){
   game.winner?({time:'Time is up: ',resigned:'Resigned: '}[game.result]||'Checkmate: ')+(!S?cap(game.winner)+' wins':S===game.winner?'Simon wins':'you win'):game.result==='time'?'Time is up: draw, there is nothing left to win with':over?'Draw: '+game.result.replace('_',' '):
   game.sorting==='running'&&st.homed?'Carrying the pieces':game.show?(game.show.paused?'Replay, paused':'Replay'):PHASE[st.state]?(byS&&st.state==='moving'?'Simon is moving':PHASE[st.state]):
   his?(st.homed||st.safe_mode?'Simon is thinking':'Simon waits for the board'):(S||mine()===game.turn?'Your move':mine()?'The other player is to move':side(W)+' to move')+(game.check?': check!':''));
- text('sub',l?(byS?'Simon':S||mine()===(W?'black':'white')?'You':side(!W))+' played '+(san.length===game.moves?san.at(-1):pretty(l))+(game.opening?', '+game.opening:''):his?'':mine()?mine()===game.turn?'Move here, the motors move the piece':'Waiting for a move at the board':'Move a piece, on the board or here');
+ $('head').className=on&&game.check?'chk':'';
+ text('sub',l?(byS?'Simon':S||mine()===(W?'black':'white')?'You':side(!W))+' played '+(san.length===game.moves?san.at(-1):pretty(l))+(game.opening?', '+game.opening:''):his?'':mine()?mine()===game.turn?'Move a piece, on the board or here':'Waiting for a move at the board':'Move a piece, on the board or here');
  $('swap').hidden=over||game.sorting==='running'||(!S&&st.safe_mode);if($('swap').hidden&&!$('sides').hidden)openSides(false);
  const m=san.length===rec.m.length?san:rec.m.map(pretty),k=$('moves');
  $('resign').hidden=$('undo').hidden=over||!game.moves||!!game.show;
@@ -453,7 +459,7 @@ function players(p){
  for(const w of [true,false]){
   const name=side(w).toLowerCase(),e=$(w!==flip()?'bottom':'top'),lv=level();
   e.className=(w?'who':'who bl')+(game.result==='ongoing'&&game.turn===name?' now':'');
-  e.replaceChildren(el('i'),el('b',{},side(w)+(simon()?simon()===name?', Simon ('+lv.choices[lv.value]+')':', you':mine()?mine()===name?', you, on this page':', at the board':'')),
+  e.replaceChildren(el('i'),el('b',{},side(w)+(simon()?simon()===name?', Simon ('+lv.choices[lv.value]+')':', you':mine()===name?', you':how[name]?', '+(how[name]==='board'?'at the board':'on the page'):'')),
    el('span',{className:'mut'},[...(w?'qrbnp':'QRBNP')].map(c=>glyph(c).repeat(Math.max(0,n(all,c)-n(p,c)))).join('')));
  }
 }
@@ -481,15 +487,17 @@ const cells=Array.from({length:64},(_,i)=>{
 function drawBoard(){
  const p=squares(),l=game.last_move||'',turn=flip();
  const live=matrix&&!PHASE[st.state]&&matrix.some(x=>x.some(y=>y));
+ // The king in check, or mated
+ const king=game.check?game.turn==='white'?'K':'k':0;
  miss=[];extra=[];
  cells.forEach((b,i)=>{
   const f=turn?7-i%8:i%8,r=turn?(i>>3)+1:8-(i>>3),s='abcdefgh'[f]+r,c=p[s],wrong=live&&!matrix[r][f+1]===!!c;
   if(wrong)(c?miss:extra).push(s);
-  b.className=(wrong?c?'gone ':'extra ':'')+((r+f)%2?'d':'l')+(c<'a'?' w':'')+(s===sel?' sel':'')+(l.slice(0,2)===s||l.slice(2,4)===s?game.last_by==='engine'||mine()&&game.last_by==='hand'?' simon':' last':'');
+  b.className=(wrong?c?'gone ':'extra ':'')+((r+f)%2?'d':'l')+(c<'a'?' w':'')+(s===sel?' sel':'')+(l.slice(0,2)===s||l.slice(2,4)===s?game.last_by==='engine'||mine()&&game.last_by==='hand'?' simon':' last':'')+(c===king?' chk':'');
   Object.assign(b.dataset,{sq:s,r:i%8?'':r,f:i>55?s[0]:''});
   b.firstChild.textContent=c?glyph(c):'';
   b.lastChild.hidden=!wrong;
-  b.setAttribute('aria-label',s+(c?' '+side(c<'a')+' '+NAME[c.toLowerCase()]:' empty')+(wrong?c?', not seen by the board':', unexpected piece':''));
+  b.setAttribute('aria-label',s+(c?' '+side(c<'a')+' '+NAME[c.toLowerCase()]:' empty')+(c===king?', in check':'')+(wrong?c?', not seen by the board':', unexpected piece':''));
   b.setAttribute('aria-pressed',s===sel);
  });
  if(eng)players(p);drawClocks();
@@ -499,16 +507,15 @@ function click(s){
  $('promo').hidden=true;sel=null;
  if(game.result!=='ongoing')toast(say('game_over'));
  else if(simon()===game.turn)toast(say('engine_turn'));
- else if(notMine());
  else if(own)sel=from===s?null:s;
  else if(!from)toast(c?'It is '+side(W)+"'s turn.":'Tap one of your pieces first.');
  else if('Pp'.includes(p[from])&&from[1]===(W?'7':'2')&&s[1]===(W?'8':'1'))promote(from+s);
- else post('/game/move',{move:from+s});
+ else playMove(from+s);
  drawBoard();
 }
 function promote(m){
  const box=$('promo'),end=()=>{box.hidden=true;cells.find(b=>b.tabIndex===0).focus();};
- box.replaceChildren('Turn the pawn into a',el('div',{className:'btns'},...[...'qrbn'].map(q=>btn(cap(NAME[q]),()=>{end();post('/game/move',{move:m+q});})),btn('Cancel',end)));
+ box.replaceChildren('Turn the pawn into a',el('div',{className:'btns'},...[...'qrbn'].map(q=>btn(cap(NAME[q]),()=>{end();playMove(m+q);})),btn('Cancel',end)));
  box.onkeydown=e=>{if(e.key==='Escape')end();};
  box.hidden=false;box.querySelector('button').focus();
 }
@@ -552,8 +559,8 @@ function openNew(on=$('new').hidden){
  const c=localStorage.clock||'',o=/^([\d.]+)\+([\d.]+)$/.exec(c);
  if(o){f.min.value=o[1];f.sec.value=o[2];}
  f.clock.value=o?'own':c;if(!f.clock.value)f.clock.value='';ownClock();
- f.against.value=eng.ready&&(simon()||!game.moves&&!localStorage.seat)?'simon':seat.at;f.against.options[0].disabled=!eng.ready;
- f.you.value=simon()?other(simon()):seat.side;whoPlays();
+ f.against.value=eng.ready&&(simon()||!game.moves)?'simon':'two';f.against.options[0].disabled=!eng.ready;
+ f.you.value=simon()?other(simon()):'white';whoPlays();
  text('start',game.moves&&game.result==='ongoing'?'End this game and start':'Start');
  $('new').querySelector('h2').focus();$('new').scrollIntoView({block:'nearest'});
 }
@@ -576,7 +583,7 @@ function drawSensors(){
  });
  text('senstext',n+' of 96 sensors have seen a piece.'+(left.length&&left.length<13?' Still missing on the board: '+left.join(', ')+'.':left.length?'':' All 64 squares of the board work.'));
 }
-function whoPlays(){const f=$('new').elements,a=f.against.value;$('lvl').hidden=a!=='simon';$('mycolour').hidden=a==='board';}
+function whoPlays(){const f=$('new').elements,a=f.against.value;$('lvl').hidden=$('mycolour').hidden=a!=='simon';}
 function ownClock(){const f=$('new').elements;$('own').hidden=f.clock.value!=='own';}
 async function newGame(f){
  const you=f.you.value,against=f.against.value,fen=f.fen.value.trim(),was=simon(),b=$('start');
@@ -586,7 +593,6 @@ async function newGame(f){
   const clock=f.clock.value==='own'?(+f.min.value||10)+'+'+(+f.sec.value||0):f.clock.value;
   localStorage.clock=clock;
   if(await post('/game/new',{...(fen?{fen}:{}),clock,tidy:f.tidy.checked})){
-   if(against!=='simon')sit({at:against,...(against==='page'?{side:you}:{})});
    if(against!=='simon'||await post('/engine',{enabled:true,side:other(you),settings:{level:+f.level.value}})){f.fen.value='';openNew(false);scrollTo(0,0);}
   }else if(was)await post('/engine',{enabled:true});
  }
@@ -596,17 +602,16 @@ function openSides(on=$('sides').hidden){
  const me=simon()==='white'?'White':'Black';
  $('sides').hidden=!on;$('swap').setAttribute('aria-expanded',on);
  if(!on)return $('swap').focus();
- $('carry').hidden=!!st.safe_mode;$('colours').hidden=!simon()&&!mine();
+ $('carry').hidden=!!st.safe_mode;$('colours').hidden=!simon();
  $('sidestext').textContent=(st.safe_mode?'':'The motors carry every piece to the other end, one at a time, which takes about three minutes. The board stays where it is'+(simon()?', and you play '+me:'')+'. Keep your hands off until it is done. ')+(simon()?'"Swap colours only" moves nothing.':'');
  $('sides').querySelector('h2').focus();
 }
 async function changeSides(){
- sel=null;const me=mine();if(await post('/game/change_sides')){if(me)sit({side:other(me)});openSides(false);toast('The pieces change ends. The board menu can stop it.');}
+ sel=null;if(await post('/game/change_sides')){openSides(false);toast('The pieces change ends. The board menu can stop it.');}
  refresh(ENGINE);
 }
 async function swapSides(){
  openSides(false);
- if(mine()){sel=null;sit({side:other(mine())});draw();return toast('You play '+side(mine()==='white')+' now.');}
  const W=simon()==='white';sel=null;
  if(await post('/engine',{side:W?'black':'white'}))toast('You play '+side(W)+' now.');
  refresh(ENGINE);
@@ -649,18 +654,17 @@ async function saveConfig(f){if(await post('/config',values(f,cfg)))toast('Saved
 async function saveEngine(f){
  if(await post('/engine',{max_millis:Math.round(f.secs.value*1000),settings:values(f,eng.settings)}))toast('Saved');refresh(ENGINE);}
 function showMode(){
- $('mode').value=eng&&eng.enabled?'simon':seat.at;
+ $('mode').value=eng&&eng.enabled?'simon':'two';
 }
 async function setMode(m){
  if(m==='bluetooth'){
   if(await sure('Bluetooth is for the original Phantom app. The board restarts, and this page and Simon are off until you go back to WiFi: unplug USB, switch it off, put pawns on d4, e4, d5 and e5, and switch it on.','Switch to Bluetooth')&&await post('/radio',{mode:'bluetooth'}))toast('The board restarts in Bluetooth mode. Open the Phantom app.');
   return showMode();
  }
- if(m!=='simon')sit({at:m});
  const ok=await post('/engine',{enabled:m==='simon'});
  try{eng=await get('/engine');}catch(e){}
  showMode();draw();
- if(ok)toast(m==='simon'?'Simon plays '+eng.side+'.':m==='page'?'You play '+side(mine()==='white')+' here. The motors make your moves, the other player moves the pieces.':'Two players at the board, taking turns.');
+ if(ok)toast(m==='simon'?'Simon plays '+eng.side+'.':'Two players. Move at the board or on this page, as you like.');
 }
 function view(e){
  const on=location.hash==='#settings';
