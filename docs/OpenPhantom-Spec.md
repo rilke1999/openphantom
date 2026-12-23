@@ -2,7 +2,7 @@
 
 **Open firmware for the Phantom magnetic chessboard: an open WiFi REST API, with optional Bluetooth compatibility for the stock app.**
 
-Version 0.1 (draft), 2026-12-23. Derived by interoperability reverse-engineering of a device the owner purchased as open-source hardware: the open-source 0.1.6 firmware source, the official 0.3.x firmware images (analyzed), the FCC filing 2BD3K-PHANTOM internal photos, and two community driver projects. Companion documents: [API.md](API.md) (BLE protocol), [STOCK-FIRMWARE-FINDINGS.md](STOCK-FIRMWARE-FINDINGS.md) (findings from the stock 3.x firmware), [CUSTOM-FIRMWARE.md](CUSTOM-FIRMWARE.md) (feasibility + drive profile).
+Version 0.1 (draft), 2026-12-23. Derived by interoperability reverse-engineering of a device the owner purchased as open-source hardware: the open-source 0.1.6 firmware source, the official 0.3.x firmware images (analyzed), the FCC filing 2BD3K-PHANTOM internal photos, and two community driver projects. Companion documents: [API.md](API.md) (BLE protocol), [STOCK-FIRMWARE-FINDINGS.md](STOCK-FIRMWARE-FINDINGS.md) (findings from the stock 3.x firmware), [CUSTOM-FIRMWARE.md](CUSTOM-FIRMWARE.md) (feasibility + drive profile), [BRINGUP-AND-TESTING.md](BRINGUP-AND-TESTING.md) (staged bring-up + differential testing against stock, incl. the Virtual Phantom emulator).
 
 ---
 

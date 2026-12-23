@@ -19,6 +19,20 @@
 #include <Arduino.h>
 
 // ----------------------------------------------------------------------------
+// 0. SAFE MODE  — read-only bring-up gate (docs/BRINGUP-AND-TESTING.md, M1)
+//    When 1, the firmware is READ-ONLY: WiFi, REST, the web UI and sensor
+//    scanning all work, but the TMC drivers are never energized, the magnet
+//    stays off, and motion commands (home/move/goto/setup) are refused with a
+//    clear reason. This is the safe state for the very first flash: you can
+//    verify the sensor matrix against the stock firmware with zero risk of the
+//    carriage moving. Flip to 0 only once the matrix matches stock and you are
+//    ready to bring up motion (M2).
+// ----------------------------------------------------------------------------
+#ifndef OPENPHANTOM_SAFE_MODE
+#define OPENPHANTOM_SAFE_MODE 1
+#endif
+
+// ----------------------------------------------------------------------------
 // 1. STEPPER MOTORS  [VENDOR]
 //    Two TMC2209 drivers in step/dir mode. The carriage is CoreXY (see §4) so
 //    "MOTOR_A"/"MOTOR_B" are belt motors, NOT the board's X/Y axes directly.

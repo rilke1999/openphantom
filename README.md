@@ -12,7 +12,7 @@
 > that still hasn't arrived in any usable form. So we built it ourselves.
 > **Free your Phantom.** 🔓♟️
 
-Status 2026-12-23. Protocol reference: [docs/API.md](docs/API.md). Findings from the stock 3.x firmware: [docs/STOCK-FIRMWARE-FINDINGS.md](docs/STOCK-FIRMWARE-FINDINGS.md). **Custom-firmware plan (WiFi REST): [docs/CUSTOM-FIRMWARE.md](docs/CUSTOM-FIRMWARE.md).** Read-only probe: [tools/phantom_probe.py](tools/phantom_probe.py). Firmware images: [firmware/](firmware/).
+Status 2026-12-23. Protocol reference: [docs/API.md](docs/API.md). Findings from the stock 3.x firmware: [docs/STOCK-FIRMWARE-FINDINGS.md](docs/STOCK-FIRMWARE-FINDINGS.md). **Custom-firmware plan (WiFi REST): [docs/CUSTOM-FIRMWARE.md](docs/CUSTOM-FIRMWARE.md).** Bring-up & testing vs stock: [docs/BRINGUP-AND-TESTING.md](docs/BRINGUP-AND-TESTING.md). Read-only probe: [tools/phantom_probe.py](tools/phantom_probe.py). Firmware images: [firmware/](firmware/).
 
 **You very likely do not need the app, new firmware or a screwdriver.** The board is controlled over unprotected Bluetooth LE, the protocol is largely known, and two open-source projects already drive it. None of this has been tried on your board yet.
 

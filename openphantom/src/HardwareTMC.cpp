@@ -9,7 +9,11 @@ bool HardwareTMC::begin() {
 
     // Enable the drivers (shared /EN is active-low).
     pinMode(MOTOR_ENABLE_PIN, OUTPUT);
+#if OPENPHANTOM_SAFE_MODE
+    digitalWrite(MOTOR_ENABLE_PIN, HIGH);  // SAFE MODE: drivers stay DISABLED
+#else
     digitalWrite(MOTOR_ENABLE_PIN, LOW);   // LOW = drivers enabled
+#endif
 
     bool ok = true;
     for (TMC2209Stepper* d : {&drvA, &drvB}) {

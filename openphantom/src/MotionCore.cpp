@@ -60,6 +60,22 @@ void MotionCore::execute(const Command& c) {
     xSemaphoreGive(lock_);
     lastActivityMs_ = millis();
 
+#if OPENPHANTOM_SAFE_MODE
+    // Read-only bring-up (docs/BRINGUP-AND-TESTING.md, M1): accept the request
+    // but refuse anything that would energize the motors or magnet.
+    switch (c.type) {
+        case CmdType::Home: case CmdType::MoveSquare: case CmdType::GotoXY:
+        case CmdType::Magnet: case CmdType::AutoSetup:
+            setMagnet(false);
+            xSemaphoreTake(lock_, portMAX_DELAY);
+            state_.busy = false; state_.phase = "safe-mode";
+            xSemaphoreGive(lock_);
+            emit("{\"type\":\"motion\",\"phase\":\"refused\",\"reason\":\"safe_mode\"}");
+            return;
+        default: break;   // SetSpeed / Stop are harmless
+    }
+#endif
+
     bool ok = true;
     switch (c.type) {
         case CmdType::Home:       ok = home(); break;

@@ -118,6 +118,16 @@ enqueue commands, so two sources can never move the carriage at once.
 - **Phase 2:** Bluetooth compatibility adapter so the stock app still works.
 - **Phase 3:** move-detection events, FEN auto-setup, Home-Assistant discovery.
 
+## Bring-up & testing
+
+The first flash boots in **safe mode** (`OPENPHANTOM_SAFE_MODE` in `config.h`):
+WiFi, REST, the web UI and sensor scanning all work, but the motor drivers stay
+de-energized and motion is refused — so you can verify the board sensing against
+the stock firmware with zero mechanical risk before enabling motion. The staged
+plan, the differential tests against stock, and the off-hardware **Virtual
+Phantom** emulator (diffing our move paths against the stock behaviour) are in
+[../docs/BRINGUP-AND-TESTING.md](../docs/BRINGUP-AND-TESTING.md).
+
 ## Safety
 
 Motors and the electromagnet are disabled on idle and on low battery; the magnet
