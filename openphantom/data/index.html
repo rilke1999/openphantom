@@ -38,6 +38,10 @@
   #board i{position:absolute;right:5%;top:5%;width:16%;height:16%;border-radius:50%;background:var(--ok);border:1px solid #0b1020}
   #board i.miss{background:var(--bad)}
   #log{white-space:pre-wrap;font:12px/1.5 ui-monospace,monospace;color:var(--mut);max-height:180px;overflow:auto;margin:0}
+  #wifi.first{grid-column:1/-1;border-color:var(--acc)}
+  #saved{border:1px solid var(--ok);border-radius:8px;padding:12px 14px;margin-top:10px}#saved a{color:var(--acc)}
+  #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);max-width:92vw;background:#22402f;border:1px solid var(--ok);border-radius:8px;padding:10px 16px;z-index:2}
+  #toast.bad{background:#472626;border-color:var(--bad)}
   #turn{font-weight:600;margin:10px 0 0}
   @media(max-width:760px){main{grid-template-columns:minmax(0,1fr)}}
 </style>
@@ -50,7 +54,8 @@
 <div id="login">This board has a password. The user name is <b>phantom</b>. <button onclick="location.reload()">Log in</button></div>
 <div id="untested"></div>
 <div id="safe">Safe mode: motors and magnet are locked in this firmware build. Sensors, game and settings work; make the engine's moves by hand.</div>
-<main>
+<div id="toast" role="status" hidden></div>
+<main id="main">
   <div class="col">
     <section>
       <div id="board" aria-label="Chess board"></div>
@@ -82,15 +87,17 @@
       </div>
     </section>
     <details><summary>Motion settings</summary><form id="config" onsubmit="saveConfig(event)"></form></details>
-    <details><summary>WiFi</summary>
-      <form onsubmit="saveWifi(event)">
-        <label>Network<input name="ssid" required maxlength="32"></label>
+    <details id="wifi" ontoggle="if(this.open)loadNets()"><summary>WiFi</summary>
+      <p class="mut" id="wifinote"></p>
+      <form id="wifiform" onsubmit="saveWifi(event)">
+        <label>Network<select id="nets" onchange="pickNet()"></select></label>
+        <label id="other" hidden>Name of the network<input name="ssid" maxlength="32" autocapitalize="off" autocorrect="off"></label>
         <label>WiFi password<input name="pass" type="password" maxlength="63" autocomplete="off"></label>
         <label>Name on the network<input name="hostname" id="hn" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9\-]*"></label>
         <label id="ownrow">New password for this page (optional)<input name="own" type="password" minlength="8" maxlength="63" autocomplete="new-password"></label>
-        <p class="mut" id="wifinote"></p>
-        <div class="btns"><button class="main">Save and restart</button></div>
+        <div class="btns"><button class="main">Save and restart</button><button type="button" id="again" onclick="loadNets(true)">Search again</button></div>
       </form>
+      <div id="saved" role="status" hidden></div>
     </details>
     <details><summary>Password for this page</summary>
       <p class="mut" id="pwnote"></p>
@@ -113,6 +120,9 @@ const BASE='http://'+(new URLSearchParams(location.search).get('host')||location
 const $=id=>document.getElementById(id);
 const el=(t,p={},...c)=>{const e=Object.assign(document.createElement(t),p);e.append(...c);return e;};
 let game={},matrix=null,sel=null,safe=false,eng=null;
+let toastTimer;
+const toast=(m,bad)=>{const t=$('toast');t.textContent=m;t.className=bad?'bad':'';t.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.hidden=true,bad?7000:4000);};
+const done=m=>{log(m);toast(m);};
 const log=m=>{const l=$('log');l.textContent=(new Date().toLocaleTimeString()+'  '+m+'\n'+l.textContent).slice(0,8000);};
 
 const ERR={safe_mode:'motion is locked in safe mode',not_homed:'home the board first',driver_silent:'a motor driver does not answer',
@@ -128,12 +138,12 @@ async function post(p,b){
   try{
     const r=await fetch(BASE+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})});
     const j=await r.json();
-    if(j.error)log(say(j));
+    if(j.error){log(say(j));toast(say(j),true);}
     refresh();return !j.error;
-  }catch(e){log('No reply from the board');return false;}
+  }catch(e){log('No reply from the board');toast('No reply from the board',true);return false;}
 }
 
-let running=false,again=false,locked=false;
+let running=false,again=false,locked=false,setupShown=false,stored='';
 function needLogin(){locked=true;$('login').style.display='block';$('dot').className='';$('fw').textContent='not logged in';scrollTo(0,0);}
 async function refresh(){
   if(locked)return;
@@ -149,8 +159,10 @@ async function refresh(){
     $('status').replaceChildren(...[['State',s.state],['Homed',s.homed?'yes':'no'],['Motor drivers',s.drivers_answered?'answering':'no answer'],
       ['Pieces seen',s.pieces_detected],['Battery',s.battery_pct==null?'unknown':s.battery_pct+' %'+(s.charging?', charging':s.charged?', charged':s.external_power?', plugged in':'')],['Address',s.hostname+'.local, '+s.ip]].flatMap(([k,v])=>[el('dt',{textContent:k}),el('dd',{textContent:v})]));
     if(!$('hn').value)$('hn').value=s.hostname;
+    stored=s.wifi_ssid;
+    if(s.setup_ap&&!setupShown){setupShown=true;$('wifi').className='first';$('main').prepend($('wifi'));$('wifi').open=true;}
     $('ownrow').hidden=s.password_set;$('pwoff').hidden=!s.password_set;
-    $('wifinote').textContent=s.wifi_error?'Could not join "'+s.wifi_ssid+'": '+(ERR[s.wifi_error]||s.wifi_error):s.setup_ap?'':'Joined "'+s.wifi_ssid+'"';
+    $('wifinote').textContent=s.wifi_error?'Could not join "'+s.wifi_ssid+'": '+(ERR[s.wifi_error]||s.wifi_error):s.setup_ap?'Choose your WiFi network, so that the board can join it.':'Joined "'+s.wifi_ssid+'".';
     $('pwnote').textContent=(s.password_set?'A password is set.':'No password: everyone in your network can use the board.')+' The user name is always "phantom". Do not reuse an important password: the connection is not encrypted.';
     draw();
   }catch(e){if(e.message==='401')needLogin();else{$('dot').className='';$('fw').textContent='not connected';}}
@@ -210,16 +222,39 @@ async function loadForms(){
     el('label',{},'Time per move (ms)',el('input',{type:'number',name:'max_millis',min:50,max:600000,value:eng.max_millis,required:true})),
     ...rows(eng.settings.filter(s=>s.name!=='move_time')),saveRow());
 }
-async function saveConfig(e){e.preventDefault();if(await post('/config',values(e.target,cfg)))log('Settings saved');}
+async function saveConfig(e){e.preventDefault();if(await post('/config',values(e.target,cfg)))done('Settings saved');}
 async function saveEngine(e){e.preventDefault();const f=e.target.elements;
-  if(await post('/engine',{enabled:f.enabled.checked,side:f.side.value,max_millis:+f.max_millis.value,settings:values(e.target,eng.settings.filter(s=>s.name!=='move_time'))}))log('Engine settings saved');}
-async function saveWifi(e){e.preventDefault();const f=e.target.elements;
-  if(await post('/wifi',{ssid:f.ssid.value,pass:f.pass.value,hostname:f.hostname.value||'openphantom',page_password:f.own.value}))log('Saved. The board restarts and joins "'+f.ssid.value+'". Find it at http://'+(f.hostname.value||'openphantom')+'.local');}
+  if(await post('/engine',{enabled:f.enabled.checked,side:f.side.value,max_millis:+f.max_millis.value,settings:values(e.target,eng.settings.filter(s=>s.name!=='move_time'))}))done('Engine settings saved');}
+// Networks the board can see. The search takes a moment, so ask until it is done.
+async function loadNets(search){
+  if(search)await post('/networks');
+  $('again').disabled=true;$('again').textContent='Searching';
+  for(let i=0;i<10;i++){
+    try{
+      const n=await get('/networks'),old=$('nets').value||'n'+stored;
+      $('nets').replaceChildren(...n.networks.map(x=>el('option',{value:'n'+x.ssid,textContent:x.ssid+(x.signal<-75?' (weak)':'')+(x.open?' (open)':'')})),el('option',{value:'o',textContent:'Other network'}));
+      if([...$('nets').options].some(o=>o.value===old&&old!=='o'))$('nets').value=old;
+      pickNet();
+      if(!n.searching&&(n.networks.length||search))break;
+      if(!n.searching&&!search){search=true;await post('/networks');}
+    }catch(e){}
+    await new Promise(r=>setTimeout(r,1000));
+  }
+  $('again').disabled=false;$('again').textContent='Search again';
+}
+function pickNet(){const o=$('nets').value==='o';$('other').hidden=!o;$('wifiform').elements.ssid.required=o;}
+async function saveWifi(e){e.preventDefault();const f=e.target.elements,v=$('nets').value,ssid=v==='o'?f.ssid.value:v.slice(1),host=f.hostname.value||'openphantom',at='http://'+host+'.local';
+  if(!await post('/wifi',{ssid,pass:f.pass.value,hostname:host,page_password:f.own.value}))return;
+  done('Saved. The board restarts.');$('wifiform').hidden=true;$('wifinote').hidden=true;
+  $('saved').replaceChildren(el('b',{textContent:'Saved. The board restarts in a few seconds and joins "'+ssid+'".'}),
+    el('p',{textContent:'1. Connect this device to "'+ssid+'" as well.'}),el('p',{},'2. Open ',el('a',{href:at,textContent:at}),f.own.value?'. The user name is "phantom".':'.'),
+    el('p',{className:'mut',textContent:'If the board cannot join, the network "OpenPhantom-setup" appears again after about 30 seconds, and this page tells you why.'}));
+  $('saved').hidden=false;$('saved').scrollIntoView({block:'center'});}
 async function savePassword(e){e.preventDefault();const f=e.target.elements;
-  if(f.own.value!==f.again.value){log('The two passwords differ');return;}
-  if(await post('/password',{password:f.own.value})){e.target.reset();log('Password saved. Log in as "phantom".');}}
-async function removePassword(){if(confirm('Remove the password? Everyone in your network can then use the board.')&&await post('/password',{password:''}))log('Password removed');}
-async function resetAll(){if(confirm('Erase all settings, the WiFi network and the password?')&&await post('/reset',{confirm:true}))log('Erased. The board restarts and opens the network "OpenPhantom-setup".');}
+  if(f.own.value!==f.again.value){toast('The two passwords differ',true);return;}
+  if(await post('/password',{password:f.own.value})){e.target.reset();done('Password saved. Log in as "phantom".');}}
+async function removePassword(){if(confirm('Remove the password? Everyone in your network can then use the board.')&&await post('/password',{password:''}))done('Password removed');}
+async function resetAll(){if(confirm('Erase all settings, the WiFi network and the password?')&&await post('/reset',{confirm:true}))done('Erased. The board restarts and opens the network "OpenPhantom-setup".');}
 
 function onEvent(m){
   if(m.type==='board'){matrix=m.matrix;draw();return;}

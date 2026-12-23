@@ -14,10 +14,11 @@ where = (url.hostname, url.port or 80)
 fails = checks = 0
 md5 = lambda s: hashlib.md5(s.encode()).hexdigest()
 
-def send(method, path, body=None, auth=None):
+def send(method, path, body=None, auth=None, host=None):
     c = http.client.HTTPConnection(*where, timeout=10)
     h = {"Content-Type": "application/json"} if body is not None else {}
     if auth: h["Authorization"] = auth
+    if host: h["Host"] = host
     c.request(method, path, None if body is None else json.dumps(body), h)
     r = c.getresponse(); data = r.read(); c.close()
     return r.status, data, r.getheader("WWW-Authenticate") or ""
@@ -42,7 +43,7 @@ def call(method, path, body=None, password=None):
 def websocket(query="", auth=None):
     """Status code of the handshake, and the open socket."""
     s = socket.create_connection(where, 10)
-    s.sendall((f"GET /api/v1/events{query} HTTP/1.1\r\nHost: board\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+    s.sendall((f"GET /api/v1/events{query} HTTP/1.1\r\nHost: 192.168.4.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                f"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n" + (f"Authorization: {auth}\r\n" if auth else "") + "\r\n").encode())
     return int(s.recv(1024).split()[1]), s
 
@@ -57,6 +58,13 @@ if s["wifi_ssid"] or s["password_set"]: sys.exit("A network or a password is sto
 check("setup network", s["setup_ap"], True)
 speed = next(x for x in call("GET", "/api/v1/config")[1]["settings"] if x["name"] == "speed")
 
+# Phones ask a server on the internet whether they get through, and are sent to the page
+for host, path in (("captive.apple.com", "/hotspot-detect.html"), ("connectivitycheck.gstatic.com", "/generate_204"), ("example.com", "/")):
+    check("sent to the page: " + host, send("GET", path, host=host)[0], 302)
+for host in ("192.168.4.1", "openphantom.local", "OpenPhantom", "localhost:8080"): check("own name " + host, send("GET", "/", host=host)[0], 200)
+check("search", call("POST", "/api/v1/networks", {})[0], 200)
+n = call("GET", "/api/v1/networks")[1]; check("networks", (type(n["searching"]), type(n["networks"])), (bool, list))
+
 # Without a password everything is open
 check("open page", send("GET", "/")[0], 200)
 check("open events", websocket()[0], 101)
@@ -68,7 +76,7 @@ check("nothing stored", (call("GET", "/api/v1/status")[1]["wifi_ssid"], call("GE
 # With one, nothing is
 PW = 'correct horse, "battery"'
 check("set", call("POST", "/api/v1/password", {"password": PW})[0], 200)
-for path in ("/", "/index.html", "/api/v1/status", "/api/v1/board", "/api/v1/ticket", "/nothing"): check("closed " + path, send("GET", path)[0], 401)
+for path in ("/", "/index.html", "/api/v1/status", "/api/v1/board", "/api/v1/ticket", "/api/v1/networks", "/nothing"): check("closed " + path, send("GET", path)[0], 401)
 for path in ("/stop", "/home", "/wifi", "/password", "/reset", "/config"): check("closed POST " + path, call("POST", "/api/v1" + path, {"confirm": True, "password": ""})[0], 401)
 check("closed events", websocket()[0], 401)
 check("page with login", send("GET", "/", None, answer(nonce(), "GET", "/", PW))[0], 200)

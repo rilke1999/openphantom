@@ -24,6 +24,18 @@ static bool speedOf(JsonVariantConst v, SpeedClass& s) {
     return false;
 }
 
+// A phone that has just joined the setup network asks some server on the internet
+// whether it gets through. Our name server sends it here, and a redirect tells it
+// that there is a page to show.
+bool RestAdapter::foreignName(const String& host) const {
+    String h = host.substring(0, host.indexOf(':') < 0 ? host.length() : host.indexOf(':'));
+    h.toLowerCase();
+    bool name = false;
+    for (char c : h) name |= isalpha((unsigned char)c) != 0;
+    String own = net_.hostname(); own.toLowerCase();
+    return name && h != "localhost" && h != own && h != own + ".local";
+}
+
 // Register a POST handler with a JSON object as body. Requiring the JSON content
 // type also keeps other web sites from sending commands through the browser.
 void RestAdapter::post(const char* path, BodyFn fn) {
@@ -48,7 +60,11 @@ void RestAdapter::submit(AsyncWebServerRequest* r, Command& c) {
 void RestAdapter::begin() {
     // Before anything else is looked at: page, API and event stream alike
     login_.begin();
-    server_.addMiddleware([this](AsyncWebServerRequest* r, ArMiddlewareNext next) { if (login_.allowed(r)) next(); else login_.refuse(r); });
+    server_.addMiddleware([this](AsyncWebServerRequest* r, ArMiddlewareNext next) {
+        if (net_.isAccessPoint() && foreignName(r->host())) r->redirect(String("http://") + WiFi.softAPIP().toString() + "/");
+        else if (login_.allowed(r)) next();
+        else login_.refuse(r);
+    });
     server_.addHandler(&ws_);
     core_.onEvent([this](const char* json) { ws_.textAll(json); });
 
@@ -71,6 +87,14 @@ void RestAdapter::begin() {
     });
 
     server_.on("/api/v1/ticket", HTTP_GET, [this](AsyncWebServerRequest* r) { JsonDocument d; d["ticket"] = login_.ticket(); reply(r, 200, d); });
+
+    server_.on("/api/v1/networks", HTTP_GET, [this](AsyncWebServerRequest* r) {
+        JsonDocument d; d["searching"] = net_.searching();
+        JsonArray a = d["networks"].to<JsonArray>();
+        for (const auto& n : net_.networks()) { JsonObject o = a.add<JsonObject>(); o["ssid"] = n.ssid; o["signal"] = n.signal; o["open"] = n.open; }
+        reply(r, 200, d);
+    });
+    post("/api/v1/networks", [this](AsyncWebServerRequest* r, JsonObjectConst) { net_.search(); replyOk(r); });
 
     // Motion
     post("/api/v1/home",      [this](AsyncWebServerRequest* r, JsonObjectConst) { Command c{}; c.type = CmdType::Home; submit(r, c); });
@@ -235,7 +259,7 @@ void RestAdapter::postWifi(AsyncWebServerRequest* r, JsonObjectConst b) {
     if (core_.state().busy) { replyError(r, 409, "busy"); return; }
     net_.saveWifi(ssid, pass, host);
     if (own.length()) login_.setPassword(own);
-    restartSoon(r);
+    restartSoon(r, 8000);                     // on a phone the page closes with the setup network
 }
 
 // An empty password removes the login.
@@ -255,8 +279,8 @@ void RestAdapter::postReset(AsyncWebServerRequest* r, JsonObjectConst b) {
     restartSoon(r);
 }
 
-void RestAdapter::restartSoon(AsyncWebServerRequest* r) {
-    restartAt_ = (millis() + 1500) | 1;       // let the reply get out first
-    JsonDocument d; d["ok"] = true; d["restarting"] = true;
+void RestAdapter::restartSoon(AsyncWebServerRequest* r, uint32_t ms) {
+    restartAt_ = (millis() + ms) | 1;         // let the reply get out, and be read, first
+    JsonDocument d; d["ok"] = true; d["restarting"] = true; d["in_ms"] = ms;
     reply(r, 200, d);
 }

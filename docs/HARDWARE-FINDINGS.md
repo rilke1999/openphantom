@@ -88,6 +88,16 @@ pieces, in 8.7 s and 5.9 s including the way to the piece. No false stop, and th
 sensors showed the expected squares after both moves. Each of the five speeds has now
 moved pieces on the real board.
 
+## WiFi on the real board
+
+The board joined the network and answered, but minutes later nobody could reach it any
+more, while it still believed to be connected. It had joined a distant access point, at
+-80 to -84 dBm: the WiFi library takes the first one of the right name, not the
+strongest. We also send with reduced power, so the router probably heard the board
+even less well than the other way round. Now it takes the strongest: -49 dBm, and pages arrive in
+about 0.03 s instead of up to 3 s. It also pings the router now and then and joins again
+if that stays silent; this has not been needed on the real board yet.
+
 ## Two board versions
 
 The stock 3.x firmware holds two pin assignments and picks one at start:

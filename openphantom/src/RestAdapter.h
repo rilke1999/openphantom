@@ -46,5 +46,6 @@ private:
     void postWifi(AsyncWebServerRequest* r, JsonObjectConst b);
     void postPassword(AsyncWebServerRequest* r, JsonObjectConst b);
     void postReset(AsyncWebServerRequest* r, JsonObjectConst b);
-    void restartSoon(AsyncWebServerRequest* r);
+    void restartSoon(AsyncWebServerRequest* r, uint32_t ms = 1500);
+    bool foreignName(const String& host) const;
 };

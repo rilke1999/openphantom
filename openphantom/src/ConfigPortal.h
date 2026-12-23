@@ -8,12 +8,20 @@
 //    * It then keeps trying the stored network while nobody uses the setup
 //      network: after a power cut the router often starts slower than the board.
 //    * If the network is lost for a minute, the setup network opens as well.
+//    * In the setup network every name leads to the board, so that a phone opens
+//      the page by itself, as in a hotel.
+//    * With several access points of one name it takes the strongest. Now and then
+//      it asks the router for a sign of life: a router that no longer hears the
+//      board does not tell it so.
 //  Network, host name and login hash are stored in NVS.
 // ============================================================================
 #pragma once
 #include <Arduino.h>
+#include <DNSServer.h>
 #include <Preferences.h>
 #include <atomic>
+#include <mutex>
+#include <vector>
 
 class ConfigPortal {
 public:
@@ -26,9 +34,16 @@ public:
     const String& ssid() const { return ssid_; }              // empty: none stored
     const char* error() const { return error_; }              // why joining failed, or nullptr
 
+    // Networks nearby, strongest first. A search takes a few seconds.
+    struct Network { String ssid; int signal; bool open; };
+    void search() { searchWanted_ = true; }
+    bool searching() const { return searchWanted_ || searching_; }
+    std::vector<Network> networks() { std::lock_guard<std::mutex> l(listLock_); return list_; }
+
     void saveWifi(const String& ssid, const String& pass, const String& host);   // used from the next start on
     String loginHash() { return prefs_.getString("login", ""); }
     void   saveLoginHash(const String& h) { prefs_.putString("login", h); }
+    void   report();                         // state and a ping to the router, on the USB console
     void   forget();                         // erase all of it
 
 private:
@@ -40,8 +55,20 @@ private:
     std::atomic<const char*> error_{nullptr};
     bool     trying_ = false, named_ = false;
     uint32_t since_ = 0;
+    DNSServer dns_;
+    std::atomic<bool> searchWanted_{false}, searching_{false}, found_{false};
+    uint32_t searchAt_ = 0;
+    std::mutex listLock_;
+    std::vector<Network> list_;
+    // Signs of life from the router; pings_ and answers_ are counted by the ping task
+    std::atomic<uint32_t> pings_{0}, answers_{0};
+    uint32_t pingAt_ = 0, silent_ = 0;
+    bool     answersPings_ = false;          // some routers never do
 
     void join();
     void openSetup();
     void joined();
+    void startSearch(uint32_t now);
+    void collect(int found);
+    void askRouter(uint32_t now);
 };

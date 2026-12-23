@@ -71,6 +71,8 @@ After `blocked` and `not_verified` the position is no longer trusted: home again
 - `GET /config`: every setting with name, title, range, default and value.
 - `POST /config` `{name: value, ...}`: all are checked before any is stored.
 - `POST /wifi` `{ssid, pass, hostname, page_password?}`: stores and restarts.
+- `GET /networks`: `{searching, networks: [{ssid, signal, open}]}`, strongest first.
+  `POST /networks` searches again, which takes a few seconds.
 - `POST /reset` `{"confirm": true}`: erases settings, network and password, restarts.
 
 `/wifi` and `/reset` answer `409 busy` while the board is moving.
@@ -78,19 +80,23 @@ After `blocked` and `not_verified` the position is no longer trusted: home again
 ## WiFi and reset
 
 1. Without a stored network the board opens the network `OpenPhantom-setup`, without a
-   password. The page is at `http://192.168.4.1` there. Enter your network; the board
-   restarts and joins it.
+   password. Most phones then open the page by themselves; if not, it is at
+   `http://192.168.4.1`. Pick your network from the list; the board restarts and joins it.
+   Only 2.4 GHz networks work.
 2. If it cannot join within 20 seconds, it opens the setup network again and names the
    reason on the page. It keeps trying your network once a minute while nobody uses the
    setup network, so it finds its way back when the router starts slower than the board.
    The same happens when the network is gone for a minute.
+   With several access points of one name it joins the strongest. Every 20 seconds it
+   pings the router and joins again when three answers in a row are missing.
 3. **Reset without the page or a cable:** unplug the cable, since the board also runs
    from USB. Switch it on, wait two seconds, switch it off, wait two seconds. Do this
    four times, then switch it on and leave it on. The fifth start in a row that follows
    on starts of less than 6 seconds erases settings, network and password. Restarts by
    a dipping supply do not count.
 
-On the USB console, `reset settings` does the same.
+On the USB console, `reset settings` does the same. `net` there shows signal strength,
+memory and whether the router answers.
 
 ## Game and engine
 
