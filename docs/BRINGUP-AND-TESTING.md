@@ -141,16 +141,48 @@ confidence:
 
 - **Ground-truth the model** against the real board for a handful of moves (the
   on-hardware tests above), then trust it for the combinatorial rest.
-- *(Heavy, optional)* run the actual stock `firmware/0.3.4.bin` under an
-  Xtensa / QEMU-style emulator and capture its real GPIO step pulses — true
-  ground truth in software, but a large effort and probably unnecessary if the
-  trajectory model already matches hardware on the sampled moves.
+- *(Heavier, optional)* run the actual stock `firmware/0.3.4.bin` in **esp32sim**
+  (see "Level 2" below) and capture its real GPIO step pulses — true ground truth
+  in software, the strongest check, but more setup.
 
 **Emulator first for logic; hardware for calibration.** The virtual board turns
 "does a knight weave correctly past a full back rank?" into a fast, deterministic
 test over *every* piece type and crowded position. It cannot settle the physical
 unknowns — sensor mux mapping, real StallGuard thresholds, belt slop, magnet
 strength — those still need M1–M2 on the board.
+
+### Level 2 — running the real binaries in esp32sim (ground truth)
+
+[esp32sim](https://github.com/mikroverk/esp32sim) (Rust, MIT) is an
+instruction-level ESP32 emulator that boots real firmware — mask ROM, bootloader,
+app — for the **classic ESP32 (Xtensa LX6)**, our exact chip. It turns "a model
+of stock" into "the actual stock binary," so OpenPhantom can be diffed against
+ground truth, not just against our own reading of the firmware:
+
+- **Motor-driver commands.** Classic-ESP32 GPIO is modelled in full. `--buslog`
+  writes GPIO edges (and SPI byte runs) as readable text; `--vcd` writes them as a
+  waveform. UART TX goes to the console, so the firmware's TMC2209 register writes
+  are visible. Run stock `0.3.4.bin` and OpenPhantom through the same move and
+  diff the step/dir pulse trains and the driver-register sequence.
+- **Start-up & calibration.** `--regtrace` (+ the repo's `hw/compare.py`) and
+  `--trace-fn` capture the boot / homing / calibration order; compare stock vs
+  ours register-for-register.
+- **REST side, end to end.** The classic ESP32's WiFi is modelled (STA/AP, WPA2,
+  DHCP), so OpenPhantom runs headless in the emulator, takes REST calls over the
+  virtual network, and we capture the resulting motor pulses — a full CI loop with
+  no board.
+- **Stock iOS-app compatibility.** esp32sim models a BLE LE controller with the
+  same one-link / MTU-23 / no-pairing limits the real board has, so our Phase-2
+  BLE adapter can be exercised by a GATT client in-sim and checked against how
+  stock answers.
+
+**Gaps to bridge (classic-ESP32 support is marked "early").** esp32sim models the
+SoC, not the devices on *our* board: there is **no TMC2209 or hall-matrix model**,
+so the stock firmware's driver-init UART *reads* have no responder and may stall.
+Bridge it by feeding canned UART RX via `--script`, or by adding a small
+TMC2209 / matrix device model (esp32sim accepts peripheral/board contributions,
+MIT). The mask ROM must be fetched (`tools/fetch-demo-assets.sh`); it is not in
+the repo.
 
 ## First-session checklist (copy/paste)
 
