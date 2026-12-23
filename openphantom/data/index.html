@@ -48,7 +48,7 @@ dialog{max-width:min(420px,90vw);border:1px solid var(--edge);border-radius:12px
 #board{display:grid;grid-template:repeat(8,1fr)/repeat(8,1fr);aspect-ratio:1;container-type:inline-size}
 #board button{all:unset;cursor:pointer;display:grid;place-items:center;position:relative;color:#11141b;background:var(--c);min-width:0}
 #board b{font:9.6cqw/1 sans-serif}
-.l{--c:#c3cbd8}.d{--c:#7a879f}.l.last{--c:#e3cd7c}.d.last{--c:#b89a45}
+.l{--c:#c3cbd8}.d{--c:#7a879f}.l.last{--c:#e3cd7c}.d.last{--c:#b89a45}.l.simon{--c:#a5d69b}.d.simon{--c:#5fa364}
 #board .w{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000}
 #board .sel{box-shadow:inset 0 0 0 4px #1746c4}#board button:focus-visible{outline:3px solid #1746c4;outline-offset:-3px}
 #board button::before,#board button::after{content:attr(data-r);position:absolute;left:3px;top:3px;font:600 11px/1 system-ui;color:#11141b;text-shadow:none}#board button::after{content:attr(data-f);left:auto;top:auto;right:3px;bottom:3px}
@@ -384,7 +384,7 @@ function drawBoard(){
  cells.forEach((b,i)=>{
   const f=turn?7-i%8:i%8,r=turn?(i>>3)+1:8-(i>>3),s='abcdefgh'[f]+r,c=p[s],wrong=live&&!matrix[r][f+1]===!!c;
   if(wrong)(c?miss:extra).push(s);
-  b.className=(wrong?c?'gone ':'extra ':'')+((r+f)%2?'d':'l')+(c<'a'?' w':'')+(s===sel?' sel':'')+(l.slice(0,2)===s||l.slice(2,4)===s?' last':'');
+  b.className=(wrong?c?'gone ':'extra ':'')+((r+f)%2?'d':'l')+(c<'a'?' w':'')+(s===sel?' sel':'')+(l.slice(0,2)===s||l.slice(2,4)===s?game.last_by==='engine'?' simon':' last':'');
   Object.assign(b.dataset,{sq:s,r:i%8?'':r,f:i>55?s[0]:''});
   b.firstChild.textContent=c?glyph(c):'';
   b.lastChild.hidden=!wrong;
