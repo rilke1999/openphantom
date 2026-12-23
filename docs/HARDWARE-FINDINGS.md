@@ -14,11 +14,28 @@ means what the stock 3.x firmware prints while it starts.
 | Sensors | One address per square; see the table in `src/Sensors.cpp` | published, identical in the stock 3.x firmware; rank 8 read correctly once GPIO 18 was used |
 | Board version | Two pin assignments exist, see below. Ours is version 2 | stock firmware, measured |
 | Motor load, moving freely | StallGuard at 428 mA, motor A / B: 134-212 / 124-242 at 50 mm/s, 74-128 / 66-146 at 22 mm/s, 46-96 / 36-112 at 15 mm/s | measured |
-| Load change between two readings, moving freely | at most 34 (A) and 54 (B) in one 10 mm move at homing settings, start and end included. 80 means a stop | measured, one move |
+| Load change between two readings, moving freely | at most 34 (A) and 54 (B) in two 10 mm moves at homing settings, start and end included. 80 means a stop | measured |
 | Motor load at a stop | 172 / 44 at 50 mm/s; at 22 mm/s never below 32. The value jumps because the motor slips, so a fixed limit does not work | measured |
 | Battery | the first reading of our firmware was 93 %, external power and charging both on | measured |
 | Homing check | the stock log of our board shows `SENSOR INIT: 0 SENSOR END: 97`. In emulation it prints that only if the lane sensor beside rank 2 really sees magnet 3 | measured, emulation |
 | Sensor range | a carriage magnet is seen from somewhere between 6 and 9.5 mm away | measured |
+
+## Homing on the real board
+
+Our first version compared the motor load with a fixed limit, noticed the left
+stop too late and pushed against it. The present one follows the stock firmware
+([MOTION-COMPARISON.md](MOTION-COMPARISON.md)). Its first run, started near the left
+edge at rank 5, took 16 s and succeeded:
+
+| Step | Result |
+|---|---|
+| Bottom stop, first touch | felt after 217.9 mm. No sensor in reach there |
+| Bottom stop, second touch | 2.6 mm from the first, 9.6 mm are allowed |
+| Right stop | felt after 394.5 mm |
+| Check at the right stop | the lane sensor beside rank 2 saw magnet 3 |
+
+One run only. How far the motors pushed at each touch cannot be read directly; the
+two touches at the bottom agree within 2.6 mm.
 
 ## Two board versions
 
@@ -50,10 +67,6 @@ Address map, auxiliary channels and a preliminary schematic: [MULTIPLEXERS.md](M
 ## Open
 
 - What GPIO 4 switches on version 2.
-- Homing has not completed on the real board yet. Our first version noticed the
-  left stop too late and pushed against it. It now follows the stock firmware
-  ([MOTION-COMPARISON.md](MOTION-COMPARISON.md)). On the board the new version has
-  made one 10 mm move; its homing has only run in emulation.
 - No piece has been moved by this firmware on a real board.
 
 ## Trying it

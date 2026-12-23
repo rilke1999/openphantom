@@ -108,7 +108,8 @@ motors pushed against a stop before they halted, in mm for each contact:
 
 Up to 5 mm remain when a movement starts right at a stop, as neither firmware
 watches the first 4 mm. How the load jumps at a stop is chance, in the model as on
-the board.
+the board. Homing has since worked once on the real board, see
+[HARDWARE-FINDINGS.md](HARDWARE-FINDINGS.md).
 
 ## Different on purpose
 
