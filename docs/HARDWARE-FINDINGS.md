@@ -54,7 +54,8 @@ both pawns were still seen on their squares, and the corners caused no false sto
 motor A had to go from standstill to about 170 mm/s at once; at speed 2 it was
 77 mm/s, and that worked. Whether the load only swung or the motor could not follow
 is not known. The firmware now slows down at corners to what worked, and reports the
-load readings that made it stop (`hit`). Not yet tried on the board.
+load readings that made it stop (`hit`). With that, the same move at speed 3 arrived
+on b1 without a stop.
 
 ## Two board versions
 
@@ -86,8 +87,9 @@ Address map, auxiliary channels and a preliminary schematic: [MULTIPLEXERS.md](M
 ## Open
 
 - What GPIO 4 switches on version 2.
-- Captures, castling, centring and speeds 3 to 5 have not been tried on the real
+- Captures, castling, centring and speeds 4 and 5 have not been tried on the real
   board.
+- How can homing avoid moving pieces?
 
 ## Trying it
 
