@@ -176,6 +176,11 @@ static void stallDetection() {
     auto move = [](int before, int after) { StallDetector d(80, StallDetector::Rule::Move); d.add(before, 10); return d.add(after, 11); };
     CHECK(!move(336, 436)); CHECK(!move(436, 336)); CHECK(!move(20, 160));
     CHECK(move(104, 2)); CHECK(move(112, 2)); CHECK(move(122, 4)); CHECK(move(436, 40));
+    // Falls in two steps, then swings by less than 80: missed by the stock rule alone
+    auto steady = [](std::initializer_list<int> r, bool same) { StallDetector d(80); int n = 0; for (int x : r) { n++; if (d.add(x, 10, same)) return n; } return 0; };
+    CHECK(steady({158, 188, 178, 162, 152, 178, 168, 158, 182, 172, 158, 108, 60, 60, 138, 90}, true) == 14);
+    CHECK(steady({158, 188, 178, 162, 152, 178, 168, 158, 182, 172, 158, 108, 60, 60, 138, 90}, false) == 0);   // braking
+    CHECK(steady({134, 212, 150, 190, 140, 205, 134, 200, 212, 140, 160, 134, 134, 200}, true) == 0);           // free, real board
     StallDetector corner(80); corner.add(170, 10); corner.restart();
     CHECK(!corner.add(60, 10)); CHECK(!corner.add(130, 10)); CHECK(corner.add(20, 10));
     CHECK(stopAfter({0, 200, 10, 200, 10}, 0.5f) == 0);                                       // still starting

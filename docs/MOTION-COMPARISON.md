@@ -61,6 +61,13 @@ speeds, the sudden change does not. Our first version compared with a fixed
 limit. It passed in emulation, but on the real board it noticed the stop much too
 late.
 
+**A gap in that rule, closed in ours.** If the load falls in two steps and then
+swings by less than 80, the rule sees nothing. In one emulated run with an obstacle
+the carriage pushed on for 5 s. Ours therefore also stops after two readings in a row
+below half of the average, unless it is braking, and its second touch aims 14 mm
+further, so that it does not brake before the stop. With obstacles at seven positions
+it then pushed for at most 2.8 mm.
+
 **Outside homing** the stock firmware does not react to a collision. With an
 obstacle in the way while centring at speed 3 it sent all its steps, about 7 mm
 against the obstacle, and went on with a wrong position. Ours watches the load in
@@ -100,12 +107,12 @@ motors pushed against a stop before they halted, in mm for each contact:
 
 | Start (x, y) | Stock | OpenPhantom |
 |---|---|---|
-| -60, -40 | 0.3, 0.3, 0.4 | 0.3, 0.3 |
+| -60, -40 | 0.3, 0.3, 0.4 | 0.3, 0.5 |
 | -209, 25, near the left stop | **24.0**, 1.6, 2.3 | 0.4, 0.3 |
-| 150, 150 | 0.7, 0.3, 1.7 | 0.5, 0.4, 1.9 |
-| 207, 198, near the top right corner | 0.2, 0.7 | 2.5, 2.6, 1.6, 1.6 |
-| -209, -198, near the bottom left corner | **24.0**, 6.1, 0.8 | 5.0, 1.8 |
-| 0, -197, near the bottom stop | 2.8, 2.2, 1.7 | 2.6, 2.8, 0.5 |
+| 150, 150 | 0.7, 0.3, 1.7 | 0.5, 0.4, 1.4 |
+| 207, 198, near the top right corner | 0.2, 0.7 | 2.5, 2.1, 1.8, 2.1 |
+| -209, -198, near the bottom left corner | **24.0**, 6.1, 0.8 | 5.0, 1.2 |
+| 0, -197, near the bottom stop | 2.8, 2.2, 1.7 | 2.6, 2.0, 2.1 |
 
 Up to 5 mm remain when a movement starts right at a stop, as neither firmware
 watches the first 4 mm. How the load jumps at a stop is chance, in the model as on

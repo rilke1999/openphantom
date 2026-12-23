@@ -57,7 +57,7 @@ public:
     bool  busy() const { return at_ < n_; }
     void  stop() { at_ = n_; }
     float speed() const { return busy() ? v_ : 0; }                          // of the carriage, mm/s
-    bool  steady() const { return busy() && v_ > 0.97f * top_; }
+    bool  braking() const { return braking_; }
     float done() const { return busy() ? before_ + leg_[at_].mm * i_ / count_ : total_; }
     bool  forward(int motor) const { return (motor ? leg_[at_].b : leg_[at_].a) >= 0; }   // of the present leg
     int   leg() const { return at_; }
@@ -92,7 +92,7 @@ private:
         // Slow enough for the corners after and before it as well
         for (int i = n_ - 1; i > 0; i--) corner_[i] = least(corner_[i], reach(corner_[i + 1], leg_[i].mm));
         for (int i = 1; i < n_; i++)     corner_[i] = least(corner_[i], reach(corner_[i - 1], leg_[i - 1].mm));
-        at_ = 0; before_ = 0; i_ = 0; next_ = 0; due_ = 0; started_ = false;
+        v_ = 0; at_ = 0; before_ = 0; i_ = 0; next_ = 0; due_ = 0; started_ = false;
         if (n_) enter();
     }
     static float least(float a, float b) { return a < b ? a : b; }
@@ -115,6 +115,7 @@ private:
         pace();
     }
     void pace() {
+        const float was = v_;
         const float s = done(), left = total_ - s, near = s < left ? s : left;
         if (curve_ == Curve::Carry) {
             const float first = first_ * slant_;
@@ -123,6 +124,7 @@ private:
             v_ = least(v_, least(reach(corner_[at_], in), reach(corner_[at_ + 1], leg_[at_].mm - in)));
         }
         else { v_ = sqrtf(START_MM_S * START_MM_S + 2 * acc_ * near); if (v_ > top_) v_ = top_; }
+        braking_ = v_ < was;
         wait_ = (uint32_t)(256e6f * leg_[at_].mm / (v_ * count_));
     }
     static long labs_(long v) { return v < 0 ? -v : v; }
@@ -136,7 +138,7 @@ private:
     long     absA_ = 0, absB_ = 0, count_ = 1, i_ = 0, errA_ = 0, errB_ = 0;
     uint32_t next_ = 0;                              // us
     uint32_t wait_ = 0, due_ = 0;                    // 1/256 us
-    bool     started_ = false;
+    bool     started_ = false, braking_ = false;
 };
 
 } // namespace linemover

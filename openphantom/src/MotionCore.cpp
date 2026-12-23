@@ -155,7 +155,7 @@ bool MotionCore::hitSomething(const long from[2]) {
     const int reading[2] = { l.a, l.b };
     bool hit = false;
     for (int i = 0; i < 2; i++)
-        if (reading[i] >= 0) hit |= stall_[i].add(reading[i], labs(pos_[i] - from[i]) / perMm());
+        if (reading[i] >= 0) hit |= stall_[i].add(reading[i], labs(pos_[i] - from[i]) / perMm(), !line_.braking());
     return hit;
 }
 
@@ -255,7 +255,8 @@ bool MotionCore::homeSide(int dx, int dy, int magnet, int file, int rank, bool s
     const float v = SPEEDS[SPEED_HOMING].setup_mm_s;
     float before = 0;
     for (int touch = 0; touch < 4; touch++) {
-        const float far = touch ? HOMING_BACK_MM + HOMING_TOLERANCE_MM : MAX_TRAVEL_MM;
+        // Aim beyond the stop: while braking a contact is felt less well
+        const float far = touch ? HOMING_BACK_MM + HOMING_TOLERANCE_MM + HOMING_BRAKE_MM : MAX_TRAVEL_MM;
         const End e = seek(dx * far, dy * far, v);
         if (e == End::Failed) return false;
         const float at = dx ? x() : y();

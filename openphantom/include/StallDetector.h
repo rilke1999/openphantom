@@ -16,6 +16,10 @@
 //  250 mm/s on our board. At a real stop they fell from above 100 to 2-4. So in
 //  a move only a fall counts, and only to less than half.
 //
+//  The stock rule misses a load that falls in two steps and then swings by less
+//  than 80; in emulation the carriage once pushed on for 5 s. So there is a second
+//  one, ours: unless it is braking, two readings in a row below half of the average.
+//
 //  Plain C++ without Arduino, so test/native runs it on a desktop.
 // ============================================================================
 #pragma once
@@ -26,7 +30,8 @@ public:
     explicit StallDetector(int jump, Rule rule = Rule::Homing) : jump_(jump), rule_(rule) {}
 
     // moved: millimetres since the start of this movement. True: stop now.
-    bool add(int reading, float moved) {
+    // steady: not braking, so the reading should not become lower.
+    bool add(int reading, float moved, bool steady = false) {
         const int before = last_;
         previous_ = before; last_ = reading;
         if (before < 0 || moved < START_MM) return false;
@@ -34,9 +39,9 @@ public:
         if (reading < low_) low_ = reading;
         if (reading > high_) high_ = reading;
         if (d > most_) most_ = d;
-        return d > jump_ && (rule_ == Rule::Homing || reading * 2 < before);
+        return low(reading, steady) || (d > jump_ && (rule_ == Rule::Homing || reading * 2 < before));
     }
-    void restart() { last_ = -1; }                   // the next reading has nothing to compare with
+    void restart() { last_ = -1; count_ = 0; lows_ = 0; }                   // the next reading has nothing to compare with
     // What was seen, for tuning
     int lowest() const { return low_; }
     int highest() const { return high_; }
@@ -45,6 +50,17 @@ public:
     int previous() const { return previous_; }       // and the one before
 
 private:
+    bool low(int reading, bool steady) {
+        if (!steady) { count_ = 0; lows_ = 0; return false; }
+        if (count_ >= SETTLED && reading * 2 < average_) return ++lows_ >= 2;
+        lows_ = 0;
+        average_ = count_ ? average_ + (reading - average_) / (count_ < SETTLED ? count_ + 1 : SETTLED) : reading;
+        if (count_ < SETTLED) count_++;
+        return false;
+    }
+    static constexpr int SETTLED = 8;            // readings that make an average
+    float average_ = 0;
+    int   count_ = 0, lows_ = 0;
     static constexpr float START_MM = 4;         // the readings swing while the motor starts
     int jump_;
     Rule rule_;

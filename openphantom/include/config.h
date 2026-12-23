@@ -146,6 +146,7 @@ static constexpr uint16_t TMC_REST_mA     = 184;  // between moves; standing sti
 static constexpr int   STALL_JUMP       = 80;  // change between two load readings that means: stop
 static constexpr float HOMING_BACK_MM   = 20;  // off the stop before touching it again
 static constexpr float HOMING_TOLERANCE_MM = 9.6f;  // both touches must agree this well
+static constexpr float HOMING_BRAKE_MM  = 14;  // way it takes to brake from homing speed
 static constexpr float HOMING_LIFT_MM   = 74;  // height at which it goes to the right stop
 
 // ----------------------------------------------------------------------------
