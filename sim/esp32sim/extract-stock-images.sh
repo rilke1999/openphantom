@@ -31,7 +31,7 @@ dd if="$backup" of="$out/app.bin"        bs=4096 skip=16 count=320 status=none
 
 echo "Extracted from: $backup"
 for f in bootloader ptable app; do
-  printf '  %-11s %8d bytes  (first byte 0x%02x)\n' \
+  printf '  %-11s %8d bytes  (first byte 0x%s)\n' \
     "$f.bin" "$(wc -c < "$out/$f.bin")" \
     "$(od -An -tx1 -N1 "$out/$f.bin" | tr -d ' ')"
 done

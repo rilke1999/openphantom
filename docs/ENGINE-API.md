@@ -1,0 +1,140 @@
+# OpenPhantom local engine API — spec for an on-device chess engine
+
+This is the contract for a **local chess engine** that runs on the board itself,
+so the Phantom can play fully offline — no app, no cloud. Hand this document to
+the engine author (e.g. calcsim). The engine is pure chess: position in, move
+out. It never touches the motors, sensors, Bluetooth, WiFi, files or the RTOS —
+the firmware does all of that and simply asks the engine for a move, then drives
+it through `MotionCore`.
+
+## Target hardware
+
+| | |
+|---|---|
+| MCU | ESP32-D0WDQ6, dual-core Xtensa **LX6 @ 240 MHz** |
+| FPU | **single-precision only** — no hardware `double`; avoid doubles |
+| PSRAM | **none** (ESP32-WROOM-32 module) — internal SRAM only |
+| Flash | 4 MB, dual-OTA; **~365 KB free in the active app slot** today |
+| SPIFFS | ~1.40 MB data partition (available for an opening book, if wanted) |
+| Toolchain | xtensa-esp32 GCC (ESP-IDF 4.4 / Arduino), C or C++ |
+
+## Resource budget for the engine
+
+Measured from the current firmware build (app 71% full, RAM 14% static):
+
+- **Code (flash):** target **≤ 128 KB**, hard ceiling **256 KB**. ~365 KB is free
+  in the live app slot; staying ≤128 KB leaves margin for firmware growth.
+- **Working RAM:** the firmware hands the engine **one fixed arena** at startup —
+  guaranteed **≥ 96 KB, target 128 KB**, contiguous internal SRAM. The engine
+  must live entirely inside it: board state, move stack, and any transposition /
+  hash table. **No `malloc`/`new` outside the arena, no unbounded growth, no
+  recursion deeper than the arena can hold.** (A transposition table of
+  16–64 KB inside the arena is fine.)
+- **CPU / timing:** assume **one core at 240 MHz** (the other runs WiFi/BT and the
+  web server). The engine must be **cooperative** — either return within the
+  given time budget, or implement the `step()` call so the firmware can slice the
+  search and keep motion/WiFi responsive. No busy-wait, no OS calls.
+- **No floating point** needed; integer evaluation preferred. No exceptions, no
+  RTTI, freestanding-friendly (`-fno-exceptions -fno-rtti` build).
+- **No I/O:** the engine performs no file, network or console access. If an
+  opening book is wanted, the firmware will pass its bytes in; the engine does
+  not open files itself.
+
+- **Language:** C or C++ for the core (it also keeps the engine portable to the
+  other platforms you target). **Hand-written Xtensa LX6 assembly is allowed and
+  welcome** for the hot inner loops — move generation, evaluation — where it buys
+  speed or tightness in the budget. The *only* hard requirement is the C ABI seam
+  below: behind it, C, C++ or asm is entirely the author's choice.
+
+"You can do a lot in 128 KB": a solid alpha-beta engine with quiescence,
+iterative deepening and a small TT fits this budget comfortably.
+
+## Interface (C ABI)
+
+The engine is delivered as source (preferred) or a static lib exposing this
+header. C linkage so a C or C++ engine both work. One engine instance, not
+reentrant — the firmware calls it from a single dedicated task.
+
+```c
+// openphantom_engine.h  — implemented by the engine, called by the firmware.
+#include <stdint.h>
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct {
+    char from[3];   // origin square, e.g. "e2"  (null-terminated)
+    char to[3];     // target square, e.g. "e4"
+    char promo;     // 'q','r','b','n' for a promotion, else 0
+} op_move_t;
+
+typedef struct {
+    uint32_t max_millis;   // think-time budget in ms (0 = ignore, use max_depth)
+    uint16_t max_depth;    // ply cap (0 = no explicit cap, bounded by time/arena)
+    uint8_t  skill;        // 0..20 difficulty (0 = weakest/random-ish, 20 = full)
+} op_engine_limits_t;
+
+// One-time init. The firmware passes the dedicated work arena; the engine must
+// use ONLY this memory. Returns 0 on success, <0 on error (e.g. arena too small).
+int  op_engine_init(void *arena, size_t arena_bytes);
+
+// Start a fresh game (reset any internal state, clear the TT). 
+void op_engine_new_game(void);
+
+// Set the position to think about, as Forsyth–Edwards Notation (FEN), including
+// side to move, castling rights, en passant, and the halfmove/fullmove counters.
+// Returns 0 on success, <0 if the FEN is invalid.
+int  op_engine_set_position_fen(const char *fen);
+
+// Compute a move for the side to move, within `lim`. Returns:
+//   1  = move produced in *out
+//   0  = no legal move (checkmate or stalemate — *out is unset)
+//  <0  = error
+int  op_engine_bestmove(const op_engine_limits_t *lim, op_move_t *out);
+
+// OPTIONAL cooperative search. If provided, the firmware calls this repeatedly
+// with a small per-slice micro-budget so the search never starves the RTOS.
+//   returns 1 = done (move in *out), 0 = needs more slices, <0 = error.
+// If the engine cannot slice, implement it to just call bestmove once and return 1.
+int  op_engine_step(uint32_t budget_micros, op_move_t *out);
+
+// Human-readable engine name/version, e.g. "CSsim 0.1". Static string.
+const char *op_engine_name(void);
+
+#ifdef __cplusplus
+}
+#endif
+```
+
+### Semantics / rules
+
+- **Moves are from/to squares** in lowercase algebraic (`a1`–`h8`), plus a promo
+  piece letter when promoting. Castling is expressed as the **king's** move
+  (`e1`→`g1` etc.); the firmware moves the rook. En-passant captures are given as
+  the pawn's from/to; the firmware removes the captured pawn.
+- **Legality is the engine's job** — the firmware trusts the returned move is
+  legal for the given FEN. (The firmware still sensor-verifies the physical move.)
+- **The engine owns no clock.** It stops at `max_millis` / `max_depth`, whichever
+  binds first, or when the search is exhausted.
+- **Determinism** is not required; a little randomness at low skill is welcome.
+
+## Firmware side (for reference — not the engine's concern)
+
+- The firmware registers the engine, reserves the arena, and exposes a REST
+  endpoint `POST /api/v1/engine` to enable it and set `{skill, side, max_millis}`.
+- On the engine's turn: firmware builds the FEN from the sensed board (plus game
+  history for castling/en-passant), calls `op_engine_bestmove` (or loops
+  `op_engine_step`), then executes the move via `MotionCore.moveSquare`, routing
+  captures to the outer lane.
+- An invalid or illegal engine move is rejected and surfaced over the event
+  stream rather than driven to the motors.
+
+## Deliverable we'd like back
+
+Source for the engine (C or C++), building under the ESP32 Arduino/ESP-IDF
+toolchain, implementing `openphantom_engine.h`, within the budget above — plus a
+one-line note of its measured flash size and peak arena use. A desktop test main
+(reads FEN on stdin, prints the move) is handy for diffing against our native
+harness, but optional.
