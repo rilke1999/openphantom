@@ -18,3 +18,6 @@ openphantom/.pio/
 .DS_Store
 .vscode/
 *.swp
+
+# esp32sim stock images (vendor binaries sliced from the backup, local only)
+/sim/esp32sim/stock/

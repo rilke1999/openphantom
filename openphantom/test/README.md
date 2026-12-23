@@ -1,0 +1,33 @@
+# openphantom/test/ — native Virtual Phantom harness (Level 1, planned)
+
+Fast, board-free tests that run OpenPhantom's own logic against a simulated board
+and diff it against the stock move behaviour — the cheapest way to catch routing
+bugs (the knight weaving past pieces, captures to the outer lane, off-centre
+drops). See the concept in
+[../../docs/BRINGUP-AND-TESTING.md](../../docs/BRINGUP-AND-TESTING.md) and the
+harness overview in [../../sim/README.md](../../sim/README.md).
+
+## The seam this needs
+
+Today `MotionCore` talks to `HardwareTMC`, `Sensors` and AccelStepper directly.
+To run natively we introduce a thin hardware interface with two backends:
+
+- `Esp32Hardware` — the real pins (current behaviour), used on-device.
+- `VirtualPhantom` — a host model: CoreXY gantry (motor steps → carriage x,y),
+  magnet (grabs the nearest piece in tolerance), a 10×10 piece map, and frame
+  limits for homing.
+
+`MotionCore` is then compiled for PlatformIO's `native` env against
+`VirtualPhantom`, and tests drive moves and assert the resulting paths / final
+matrix equal the stock model within tolerance.
+
+## Status
+
+Planned. The esp32sim Level-2 ground-truth layer (`sim/esp32sim/`) is being built
+first; its captured stock traces become the reference this native harness diffs
+against. When this lands:
+
+```sh
+cd openphantom
+pio test -e native
+```
