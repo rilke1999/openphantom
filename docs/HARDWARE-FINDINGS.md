@@ -165,6 +165,12 @@ There are two reasons for pieces that go missing:
 So whatever is
 decided from the pieces at the start has to do without one of them, or wait until they are centred.
 
+## Homing failed once: `no_end_stop`
+
+On 2026-12-23, right after switching the board off and on with pawns on the middle squares, homing gave up: four contacts, and
+the sensor saw the magnet at none of them. It stopped as it should. A second try a little later, from the page, worked.
+The readings were lost. Now `last_home` in `/status` keeps every contact of the last homing.
+
 ## Two board versions
 
 The stock 3.x firmware holds two pin assignments and picks one at start:

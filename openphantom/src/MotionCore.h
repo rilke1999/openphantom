@@ -72,6 +72,7 @@ public:
     MotionState state();
     Matrix board();                     // last scan, in board orientation
     String lastHit() ;                    // the last stop by load in a move, as JSON
+    String lastHome();                    // each contact of the last homing, and what the sensor said
     bool driversAnswered() const { return tmc_.answered(); }
     bool mayHomeByItself();             // after this kind of start, on this board, and nobody was faster
 
@@ -137,6 +138,7 @@ private:
 
     MotionState  state_;                       // guarded by lock_
     char         lastHit_[160] = "";           // guarded by lock_
+    char         lastHome_[200] = "";          // likewise
     Matrix       board_;                       // guarded by lock_
     const char*  error_ = nullptr;
     DriveTier    tier_ = SPEEDS[SPEED_HOMING].setup;   // as set in the drivers

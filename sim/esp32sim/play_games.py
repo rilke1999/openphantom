@@ -534,6 +534,14 @@ def afresh(a):
     if sum(l == "sound hz=440" for _, l in b.lines) > 2: b.wrong("it beeps while the pieces are set up")
     b.until(lambda: b.get("/game")["moves"] == 0, 6, "a new game"); b.anew(); b.matches(); b.check("a new game by itself"); b.play("d2d4", "hand")
 
+def signhand(a):
+    """four pawns choose WiFi, but a hand puts them back before the motors do: the game must not hang"""
+    b = Board(a, "signhand", there="rnbqkbnr/ppp2ppp/8/3pp3/3PP3/8/PPP2PPP/RNBQKBNR", wait=False); yield b
+    b.until(lambda: b.get("/status")["state"] == "homing", 20, "homing to begin")
+    b.hand("d4", "d2=P", "e4", "e2=P", "d5", "d7=p", "e5", "e7=p")
+    b.until(lambda: b.get("/status")["homed"] and "sorting" not in b.get("/game"), 90, "the game to be free"); b.rest(200); b.events(ignore=True); b.matches()
+    b.note("last_home: " + str(b.get("/status").get("last_home"))); b.check("put back by hand"); b.play("e2e4", "hand")
+
 def king(a):
     """check: the king trembles on its square; mate: it shakes and leaves the board. Simon on and off"""
     b = Board(a, "king"); yield b
@@ -725,7 +733,7 @@ def obstacle(a):
     b.setup("4k3/8/8/8/R7/8/8/4K3 w - - 0 1"); blocked("with a piece", "a4h4", 40)
     b.play("e8e7"); b.play("h4a4")
 
-SCENARIOS = {f.__name__: f for f in (game, captures, castling, pawns, sides, turn, turnstop, beside, tidy, afresh, sign, king, clock, stop, unhomed, quick, centre, obstacle)}
+SCENARIOS = {f.__name__: f for f in (game, captures, castling, pawns, sides, turn, turnstop, beside, tidy, afresh, sign, signhand, king, clock, stop, unhomed, quick, centre, obstacle)}
 
 
 def run(a, key):

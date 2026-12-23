@@ -279,7 +279,10 @@ void RestAdapter::getStatus(AsyncWebServerRequest* r) {
     if (s.error) d["last_error"] = s.error;
     const String hit = core_.lastHit();
     if (hit.length()) d["last_hit"] = serialized(hit);
+    const String home = core_.lastHome();
+    if (home.length()) d["last_home"] = home;
     d["queue_len"] = s.queued;
+    d["uptime_s"] = (uint32_t)(esp_timer_get_time() / 1000000);
     d["drivers_answered"] = core_.driversAnswered();
     d["pieces_detected"] = core_.board().count();
     if (s.battery >= 0) d["battery_pct"] = s.battery; else d["battery_pct"] = nullptr;

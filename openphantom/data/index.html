@@ -209,7 +209,11 @@ async function refresh(what=STATUS|GAME){
  while(due&&!locked){
   const w=due;due=0;
   try{
-   if(w&STATUS){st=await get('/status');showStatus();}
+   if(w&STATUS){
+    const up=st.uptime_s;st=await get('/status');showStatus();
+    // The board has started again. A power cut does not close our line, the browser would wait on it for ever
+    if(st.uptime_s<up){const old=ws;ws=null;if(old&&old.close){old.onclose=null;old.close();}due|=ALL;openWs();}
+   }
    if(w&BOARD)matrix=(await get('/board')).matrix;
    if(w&GAME){game=await get('/game');clockAt=Date.now();record();}
    if(w&ENGINE||!eng){eng=await get('/engine');showMode();}
@@ -222,7 +226,7 @@ async function refresh(what=STATUS|GAME){
   draw();await sleep(600);
  }
  running=false;clearTimeout(pollTimer);
- pollTimer=setTimeout(()=>refresh(ws?STATUS|GAME|ENGINE:ALL),misses||st.busy?2000:10000);
+ pollTimer=setTimeout(()=>refresh(ALL),misses||st.busy?2000:10000);
 }
 function showStatus(){
  const s=st,bat=s.battery_pct;

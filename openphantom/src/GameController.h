@@ -99,6 +99,7 @@ private:
     enum class Sort : uint8_t { No, Runs, Stopped };
     std::atomic<Sort>     sort_{Sort::No};
     std::atomic<bool>     sortWaits_{false};           // for a person: a piece lies between two squares
+    std::atomic<bool>     noCentre_{false};            // whoever ends a sorting early does not expect the centring that was due
     std::atomic<bool>     paused_{false};
     pieces::Position      sortNow_, sortBefore_;
     int                   sortTries_ = 0;

@@ -307,7 +307,13 @@ bool MotionCore::homeSide(int dx, int dy, int magnet, int file, int rank, bool s
         snprintf(buf, sizeof buf, "{\"type\":\"seek\",\"dx\":%d,\"dy\":%d,\"stalled\":%s,\"at\":%.2f}", dx, dy, e == End::Hit ? "true" : "false", at);
         publish(buf);
         if (e == End::Arrived) return fail("no_end_stop");
-        if (magnetSeen(magnet, file, rank)) return true;
+        const bool seen = magnetSeen(magnet, file, rank);
+        {   // each touch, for whoever asks afterwards why homing has failed
+            Lock l(lock_);
+            const size_t n = strlen(lastHome_);
+            snprintf(lastHome_ + n, sizeof lastHome_ - n, "%s%s %.1f %s", n ? "; " : "", dx ? "right" : "bottom", at, seen ? "seen" : "not seen");
+        }
+        if (seen) return true;
         if (touch && fabsf(at - before) <= HOMING_TOLERANCE_MM) return sure ? fail("magnet_not_seen") : true;
         before = at;
         if (seek(-dx * HOMING_BACK_MM, -dy * HOMING_BACK_MM, v) == End::Failed) return false;
@@ -317,7 +323,7 @@ bool MotionCore::homeSide(int dx, int dy, int magnet, int file, int rank, bool s
 
 bool MotionCore::home() {
     setPhase("homing");
-    { Lock l(lock_); state_.homed = false; }
+    { Lock l(lock_); state_.homed = false; lastHome_[0] = 0; }
     if (!tmc_.answered()) return fail("driver_silent");      // could not feel the stop
     publish("{\"type\":\"home\",\"result\":\"start\"}");
     const Speed& slow = SPEEDS[SPEED_HOMING]; const Speed& quick = SPEEDS[SPEED_DEFAULT];
@@ -719,6 +725,7 @@ void MotionCore::readPower() {
 void MotionCore::setPhase(const char* p) { Lock l(lock_); state_.phase = p; }
 Matrix MotionCore::board() { Lock l(lock_); return board_; }
 String MotionCore::lastHit() { Lock l(lock_); return lastHit_; }
+String MotionCore::lastHome() { Lock l(lock_); return lastHome_; }
 MotionState MotionCore::state() {
     Lock l(lock_);
     MotionState s = state_; s.queued = (int)uxQueueMessagesWaiting(queue_);

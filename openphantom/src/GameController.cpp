@@ -92,7 +92,8 @@ void GameController::taskTrampoline(void* p) {
         } else if (m.homed && !wasHomed) {                       // before Simon thinks of moving
             wasHomed = true;
             { Lock l(g->lock_); g->repeat_ = g->mayRepeat_; }
-            if (const int how = g->settings_.get(Set::CentreAfterHome)) {
+            const int how = g->settings_.get(Set::CentreAfterHome);
+            if (how && !g->noCentre_.exchange(false)) {
                 Command c{}; c.type = CmdType::Centre; c.squares = g->pieces(); c.unseen = how == 1;
                 g->core_.enqueue(c);
             }
@@ -143,6 +144,7 @@ const char* GameController::newGame(const char* fen, const char* clock, bool tid
         tidy = tidy && !OPENPHANTOM_SAFE_MODE && now.homed && b.occupancy() != seen_ && sort_ == Sort::No
             && (moving || (!(seen_ & ~want) && __builtin_popcountll(want & ~seen_) <= 2));
         lane_.reset(m.cell);
+        noCentre_ = sort_ != Sort::No;
         board_ = b;
         timing_ = timing; king_ = King::Calm;
         if (timing_) {
@@ -439,6 +441,14 @@ void GameController::sortStep() {
     {
         Lock l(lock_);
         if (!fits(sortNow_)) {
+            // A hand has been quicker: everything stands where it should
+            pieces::Position there;
+            for (int s = 0; s < 64; s++) there.at[chess::rankOf(s) + 1][chess::fileOf(s) + 1] = board_.at(s);
+            if (!fits(sortBefore_) && fits(there)) {
+                sort_ = Sort::No; sortWaits_ = false; detector_.reset(); lane_.reset(m.cell);
+                core_.publish("{\"type\":\"game\",\"event\":\"sorted\"}");
+                return;
+            }
             // One of them may stand too far off the middle to be seen: pull there, once
             if (!sortLooked_) {
                 sortLooked_ = true;
