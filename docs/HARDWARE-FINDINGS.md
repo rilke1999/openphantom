@@ -40,6 +40,8 @@ After the correction all of rank 8 is read, and the board ran 11 minutes at rest
 without losing power; the longest run before was 50 s. Motion with the corrected
 pins is still to be tested.
 
+Address map, auxiliary channels and a preliminary schematic: [MULTIPLEXERS.md](MULTIPLEXERS.md).
+
 ## Open
 
 - Does the supply hold while the motors run, with the corrected pins?
