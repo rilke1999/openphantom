@@ -24,8 +24,11 @@ Measured from the current firmware build (app 71% full, RAM 14% static):
 
 - **Code (flash):** target **≤ 128 KB**, hard ceiling **256 KB**. ~365 KB is free
   in the live app slot; staying ≤128 KB leaves margin for firmware growth.
-- **Working RAM:** the firmware hands the engine **one fixed arena** at startup —
-  guaranteed **≥ 96 KB, target 128 KB**, contiguous internal SRAM. The engine
+- **Working RAM:** the firmware hands the engine **one fixed arena** at startup:
+  **about 108 KB** (110,576 bytes measured in emulation), contiguous internal
+  SRAM. The 128 KB named in the first version of this document cannot be had:
+  108 KB is the largest single block the chip offers. Expect less once Bluetooth
+  is added, so size tables from `arena_bytes`, never from a constant. The engine
   must live entirely inside it: board state, move stack, and any transposition /
   hash table. **No `malloc`/`new` outside the arena, no unbounded growth, no
   recursion deeper than the arena can hold.** (A transposition table of
@@ -57,6 +60,8 @@ reentrant — the firmware calls it from a single dedicated task.
 
 ```c
 // openphantom_engine.h  — implemented by the engine, called by the firmware.
+#ifndef OPENPHANTOM_ENGINE_H
+#define OPENPHANTOM_ENGINE_H
 #include <stdint.h>
 #include <stddef.h>
 
@@ -106,6 +111,7 @@ const char *op_engine_name(void);
 #ifdef __cplusplus
 }
 #endif
+#endif
 ```
 
 ### Semantics / rules
@@ -120,13 +126,24 @@ const char *op_engine_name(void);
   binds first, or when the search is exhausted.
 - **Determinism** is not required; a little randomness at low skill is welcome.
 
+## Simon: the extended interface
+
+The firmware uses the additional calls in `openphantom/include/simon.h`: a
+microsecond clock, sliced search (`simon_begin` / `op_engine_step` /
+`simon_abort`), the move history (for repetitions) and the settings table, from
+which the web page builds its form. With no legal move `op_engine_step` returns
+`SIMON_E_NO_MOVE`, because its 0 means "call again".
+
+Until the engine is ready, `openphantom/src/engine_dummy.cpp` implements both
+headers and plays random legal moves. To replace it, add the engine sources to
+`openphantom/src/` and build with `-DOPENPHANTOM_ENGINE_SIMON`.
+
 ## Firmware side (for reference — not the engine's concern)
 
 - The firmware registers the engine, reserves the arena, and exposes a REST
-  endpoint `POST /api/v1/engine` to enable it and set `{skill, side, max_millis}`.
-- On the engine's turn: firmware builds the FEN from the sensed board (plus game
-  history for castling/en-passant), calls `op_engine_bestmove` (or loops
-  `op_engine_step`), then executes the move via `MotionCore.moveSquare`, routing
+  endpoint `POST /api/v1/engine` to enable it and set side, time and settings.
+- On the engine's turn: firmware sets the starting position, replays the game,
+  loops `op_engine_step` in slices of 2 ms, checks the answer, then executes the move via `MotionCore.moveSquare`, routing
   captures to the outer lane.
 - An invalid or illegal engine move is rejected and surfaced over the event
   stream rather than driven to the motors.

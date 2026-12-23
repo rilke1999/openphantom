@@ -4,192 +4,211 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenPhantom</title>
+<link rel="icon" href="data:,">
 <style>
-  :root{--bg:#10131a;--panel:#191e29;--line:#2a3140;--txt:#e6e9ef;--mut:#8b94a7;--acc:#5b8cff;--ok:#39c07a;--warn:#e0a63a;--bad:#e05a5a;--sq-l:#b9c2d0;--sq-d:#6c7890}
+  :root{color-scheme:dark;--bg:#10131a;--panel:#191e29;--line:#2a3140;--txt:#e6e9ef;--mut:#9aa3b5;--acc:#6d98ff;--ok:#39c07a;--bad:#ff8a8a;--warn:#e9b44c;--l:#b9c2d0;--d:#6c7890}
   *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.5 system-ui,Segoe UI,Roboto,sans-serif}
-  header{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg)}
-  header h1{font-size:17px;margin:0;font-weight:650}
-  header h1 span{color:var(--acc)}
-  .dot{width:9px;height:9px;border-radius:50%;background:var(--bad);box-shadow:0 0 0 3px rgba(224,90,90,.15)}
-  .dot.on{background:var(--ok);box-shadow:0 0 0 3px rgba(57,192,122,.15)}
-  main{max-width:960px;margin:0 auto;padding:18px;display:grid;gap:16px;grid-template-columns:1fr 1fr}
-  .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
-  .panel.wide{grid-column:1/-1}
-  h2{font-size:13px;letter-spacing:.04em;text-transform:uppercase;color:var(--mut);margin:0 0 12px}
-  label{display:block;font-size:12px;color:var(--mut);margin:10px 0 4px}
-  input,select{width:100%;padding:8px 10px;background:#0e1118;border:1px solid var(--line);border-radius:8px;color:var(--txt);font-size:14px}
-  .row{display:flex;gap:8px}.row>*{flex:1}
-  button{cursor:pointer;border:1px solid var(--line);background:#222a39;color:var(--txt);padding:9px 12px;border-radius:8px;font-size:13px;font-weight:600}
-  button:hover{border-color:var(--acc)}
-  button.acc{background:var(--acc);border-color:var(--acc);color:#0b1020}
-  button.danger{background:#3a2024;border-color:#5a2a30;color:#ffb4b4}
+  body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.5 system-ui,sans-serif}
+  header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 18px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:1}
+  h1{font-size:18px;margin:0}h1 span{color:var(--acc)}
+  h2{font-size:15px;margin:0 0 10px}h3{font-size:13px;margin:16px 0 4px;color:var(--mut)}
+  #dot{width:10px;height:10px;border-radius:50%;background:var(--bad)}#dot.on{background:var(--ok)}
+  main{max-width:1000px;margin:0 auto;padding:16px;display:grid;gap:16px;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:start}
+  .col{display:grid;gap:16px}
+  section,details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
+  summary{cursor:pointer;font-weight:600}details[open] summary{margin-bottom:10px}
+  #safe{display:none;background:#33290f;color:var(--warn);padding:10px 18px;font-size:14px}
+  label{display:grid;grid-template-columns:1fr 130px;gap:10px;align-items:center;margin:8px 0;font-size:14px}
+  input,select{width:100%;padding:8px;background:#0e1118;border:1px solid var(--line);border-radius:6px;color:var(--txt);font:inherit}
+  input[type=checkbox]{width:20px;height:20px;justify-self:start}
+  button{cursor:pointer;border:1px solid var(--line);background:#252d3d;color:var(--txt);padding:8px 13px;border-radius:6px;font:inherit}
+  button:hover{border-color:var(--acc)}button.main{background:var(--acc);border-color:var(--acc);color:#0b1020}
+  button.stop{background:#a32f2f;border-color:#a32f2f;color:#fff;margin-left:auto}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
   .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
-  .kv{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px dashed var(--line);font-size:13px}
-  .kv b{font-weight:600}
-  .mut{color:var(--mut)}
-  /* board */
-  .board{display:grid;grid-template-columns:repeat(8,1fr);aspect-ratio:1;border:2px solid var(--line);border-radius:8px;overflow:hidden;max-width:380px;margin:0 auto}
-  .sq{display:flex;align-items:center;justify-content:center;font-size:18px}
-  .sq.l{background:var(--sq-l)}.sq.d{background:var(--sq-d)}
-  .sq .pc{width:56%;height:56%;border-radius:50%;background:transparent}
-  .sq.occ .pc{background:radial-gradient(circle at 35% 30%,#4a5568,#11141b);box-shadow:0 1px 2px rgba(0,0,0,.5)}
-  #log{grid-column:1/-1;background:#0b0e14;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:12px/1.5 ui-monospace,Menlo,monospace;color:#9fb0c9;max-height:150px;overflow:auto;white-space:pre-wrap}
-  .pill{display:inline-block;font-size:11px;padding:2px 8px;border-radius:20px;border:1px solid var(--line);color:var(--mut)}
-  @media(max-width:720px){main{grid-template-columns:1fr}}
+  .mut{color:var(--mut);font-size:13px}p{margin:8px 0}
+  dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0;font-size:14px}dt{color:var(--mut)}dd{margin:0;text-align:right}
+  #board{display:grid;grid-template:repeat(8,minmax(0,1fr))/repeat(8,minmax(0,1fr));aspect-ratio:1;border-radius:6px;overflow:hidden}
+  #board button{all:unset;box-sizing:border-box;cursor:pointer;display:grid;place-items:center;position:relative;color:#11141b;font-size:min(7vw,38px);line-height:1}
+  #board button:focus-visible{outline:3px solid var(--acc);outline-offset:-3px}
+  #board .l{background:var(--l)}#board .d{background:var(--d)}#board .w{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000}
+  #board .sel{box-shadow:inset 0 0 0 4px var(--acc)}#board .last{box-shadow:inset 0 0 0 3px var(--warn)}
+  #board i{position:absolute;right:5%;top:5%;width:16%;height:16%;border-radius:50%;background:var(--ok);border:1px solid #0b1020}
+  #board i.miss{background:var(--bad)}
+  #log{white-space:pre-wrap;font:12px/1.5 ui-monospace,monospace;color:var(--mut);max-height:180px;overflow:auto;margin:0}
+  #turn{font-weight:600;margin:10px 0 0}
+  @media(max-width:760px){main{grid-template-columns:minmax(0,1fr)}}
 </style>
 </head>
 <body>
 <header>
-  <div id="dot" class="dot"></div>
-  <h1>Open<span>Phantom</span></h1>
-  <span id="fw" class="pill">disconnected</span>
-  <div style="flex:1"></div>
-  <input id="host" style="max-width:220px" placeholder="openphantom.local">
-  <button class="acc" onclick="connect()">Connect</button>
+  <div id="dot"></div><h1>Open<span>Phantom</span></h1><span id="fw" class="mut">connecting</span>
+  <button class="stop" onclick="post('/stop')">Stop</button>
 </header>
-
+<div id="safe">Safe mode: motors and magnet are locked in this firmware build. Sensors, game and settings work; make the engine's moves by hand.</div>
 <main>
-  <!-- STATUS -->
-  <section class="panel">
-    <h2>Status</h2>
-    <div class="kv"><span class="mut">State</span><b id="s-state">—</b></div>
-    <div class="kv"><span class="mut">Homed</span><b id="s-homed">—</b></div>
-    <div class="kv"><span class="mut">Battery</span><b id="s-batt">—</b></div>
-    <div class="kv"><span class="mut">Pieces</span><b id="s-pieces">—</b></div>
-    <div class="kv"><span class="mut">Queue</span><b id="s-queue">—</b></div>
-    <div class="btns">
-      <button class="acc" onclick="post('/home')">Home</button>
-      <button class="danger" onclick="post('/stop')">Stop</button>
-      <button onclick="get('/selftest',true)">Self-test</button>
-    </div>
-  </section>
-
-  <!-- MANUAL CONTROL -->
-  <section class="panel">
-    <h2>Manual control</h2>
-    <label>Speed tier</label>
-    <select id="speed" onchange="post('/speed',{class:this.value})">
-      <option value="slow">slow · 128µ · ~1200mA · quiet</option>
-      <option value="mid" selected>mid · 16µ · ~900mA</option>
-      <option value="fast">fast · 8µ · ~400mA</option>
-    </select>
-    <div class="row" style="margin-top:12px">
-      <div><label>From</label><input id="mv-from" placeholder="e2"></div>
-      <div><label>To</label><input id="mv-to" placeholder="e4"></div>
-    </div>
-    <div class="btns">
-      <button class="acc" onclick="move()">Move piece</button>
-      <button onclick="post('/magnet',{on:true})">Magnet on</button>
-      <button onclick="post('/magnet',{on:false})">Magnet off</button>
-      <button onclick="post('/setup',{target:'startpos'})">Auto-setup</button>
-    </div>
-  </section>
-
-  <!-- BOARD -->
-  <section class="panel wide">
-    <h2>Board — live occupancy</h2>
-    <div id="board" class="board"></div>
-    <p class="mut" style="text-align:center;margin:10px 0 0;font-size:12px">Filled = piece detected by the sensor matrix (<code>GET /board</code>, live over WebSocket).</p>
-  </section>
-
-  <!-- WIFI -->
-  <section class="panel">
-    <h2>WiFi setup</h2>
-    <label>SSID</label><input id="wifi-ssid" placeholder="your network">
-    <label>Password</label><input id="wifi-pass" type="password" placeholder="••••••••">
-    <label>Hostname</label><input id="wifi-host" placeholder="openphantom">
-    <div class="btns"><button class="acc" onclick="saveWifi()">Save &amp; reconnect</button></div>
-  </section>
-
-  <!-- CALIBRATION -->
-  <section class="panel">
-    <h2>Calibration</h2>
-    <div class="row">
-      <div><label>StallGuard thr (sgthrs)</label><input id="cal-sgthrs" type="number" placeholder="tune"></div>
-      <div><label>Back-off steps</label><input id="cal-backoff" type="number" placeholder="75"></div>
-    </div>
-    <div class="row">
-      <div><label>Current slow/mid/fast (mA)</label><input id="cal-cur" placeholder="1200/900/400"></div>
-      <div><label>Microsteps</label><input id="cal-micro" placeholder="128/16/8"></div>
-    </div>
-    <div class="btns">
-      <button class="acc" onclick="saveCal()">Save calibration</button>
-      <button onclick="post('/home')">Test home</button>
-      <button class="danger" onclick="post('/calibrate',{reset:true})">Reset cal</button>
-    </div>
-  </section>
-
-  <div id="log">OpenPhantom config UI — enter the board address and Connect.</div>
+  <div class="col">
+    <section>
+      <div id="board" aria-label="Chess board"></div>
+      <p id="turn" aria-live="polite"></p>
+      <p class="mut">Click a piece, then its target. Green dot: the sensor sees a piece. Red dot: the sensor and the game disagree.</p>
+      <div class="btns">
+        <button class="main" onclick="post('/game/new')">New game</button>
+        <button class="mot" onclick="post('/setup',{target:'startpos'})">Fill start squares</button>
+        <button onclick="$('fen').hidden=!$('fen').hidden">Set position</button>
+      </div>
+      <form id="fen" hidden onsubmit="event.preventDefault();post('/game/new',{fen:this.f.value.trim()})">
+        <label style="grid-template-columns:1fr auto"><input name="f" aria-label="FEN" placeholder="FEN"><button>Set</button></label>
+      </form>
+    </section>
+    <section><h2>Events</h2><pre id="log"></pre></section>
+  </div>
+  <div class="col">
+    <section>
+      <h2>Engine</h2>
+      <p class="mut" id="ename"></p>
+      <form id="engine" onsubmit="saveEngine(event)"></form>
+    </section>
+    <section>
+      <h2>Board</h2>
+      <dl id="status"></dl>
+      <div class="btns">
+        <button class="mot main" onclick="post('/home')">Home</button>
+        <button class="mot" onclick="post('/calibrate')">Measure travel</button>
+      </div>
+      <div id="cal"></div>
+    </section>
+    <details><summary>Motion settings</summary><form id="config" onsubmit="saveConfig(event)"></form></details>
+    <details><summary>WiFi</summary>
+      <form onsubmit="saveWifi(event)">
+        <label>Network<input name="ssid" required maxlength="32"></label>
+        <label>Password<input name="pass" type="password" maxlength="63" autocomplete="off"></label>
+        <label>Name on the network<input name="hostname" id="hn" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9\-]*"></label>
+        <div class="btns"><button class="main">Save and restart</button></div>
+      </form>
+    </details>
+  </div>
 </main>
-
 <script>
-// ---- minimal REST client against /api/v1 (see docs/OpenPhantom-Spec.md) ----
-let BASE='', ws=null, poll=null;
+// Served by the board itself. For development: open the file with ?host=<address>.
+const BASE='http://'+(new URLSearchParams(location.search).get('host')||location.host)+'/api/v1';
 const $=id=>document.getElementById(id);
-const log=(m)=>{const l=$('log');l.textContent+='\n'+m;l.scrollTop=l.scrollHeight;};
+const el=(t,p={},...c)=>{const e=Object.assign(document.createElement(t),p);e.append(...c);return e;};
+let game={},matrix=null,sel=null,safe=false,eng=null;
+const log=m=>{const l=$('log');l.textContent=(new Date().toLocaleTimeString()+'  '+m+'\n'+l.textContent).slice(0,8000);};
 
-function api(path){return BASE+'/api/v1'+path;}
-async function get(path,show){try{const r=await fetch(api(path));const j=await r.json();if(show)log('GET '+path+' → '+JSON.stringify(j));return j;}catch(e){log('GET '+path+' failed: '+e.message);}}
-async function post(path,body){try{const r=await fetch(api(path),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});const j=await r.json();log('POST '+path+' '+(body?JSON.stringify(body):'')+' → '+JSON.stringify(j));refresh();return j;}catch(e){log('POST '+path+' failed: '+e.message);}}
+const ERR={safe_mode:'motion is locked in safe mode',not_homed:'home the board first',driver_silent:'a motor driver does not answer',
+  no_end_stop:'the end stop was not felt; adjust the StallGuard threshold',no_piece:'the sensor sees no piece there',occupied:'the target square is occupied',
+  no_path:'no way through between the pieces',not_verified:'the piece did not arrive',stopped:'stopped; home the board again',illegal_move:'not a legal move',
+  engine_turn:"it is the engine's turn",game_over:'the game is over',bad_fen:'not a usable FEN',out_of_range:'value out of range',pieces_missing:'not enough pieces on the board'};
+const say=j=>(ERR[j.error]||j.error)+(j.detail?' ('+j.detail+')':'');
 
-function connect(){
-  let h=$('host').value.trim()||'openphantom.local';
-  if(!/^https?:\/\//.test(h)) h='http://'+h;
-  BASE=h.replace(/\/$/,''); log('Connecting to '+BASE+' …');
-  refresh(); openWs();
-  clearInterval(poll); poll=setInterval(refresh,4000); // fallback if no WS
+async function get(p){const r=await fetch(BASE+p,{signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error(r.status);return r.json();}
+async function post(p,b){
+  try{
+    const r=await fetch(BASE+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})});
+    const j=await r.json();
+    if(j.error)log(say(j));
+    refresh();return !j.error;
+  }catch(e){log('No reply from the board');return false;}
 }
 
+let running=false,again=false;
 async function refresh(){
-  const s=await get('/status');
-  const online=!!s;
-  $('dot').classList.toggle('on',online);
-  $('fw').textContent=online?('fw '+(s.firmware||'?')):'disconnected';
-  if(!s)return;
-  $('s-state').textContent=s.state??'—';
-  $('s-homed').textContent=s.homed?'yes':'no';
-  $('s-batt').textContent=(s.battery_pct!=null?s.battery_pct+'%':'—');
-  $('s-pieces').textContent=s.pieces_detected??'—';
-  $('s-queue').textContent=s.queue_len??0;
-  const b=await get('/board'); if(b&&b.matrix) drawBoard(b.matrix);
+  if(running){again=true;return;}
+  running=true;
+  try{
+    const s=await get('/status');game=await get('/game');matrix=(await get('/board')).matrix;
+    $('dot').className='on';$('fw').textContent='firmware '+s.firmware;
+    safe=s.safe_mode;$('safe').style.display=safe?'block':'none';
+    document.querySelectorAll('.mot').forEach(b=>b.disabled=safe);
+    $('status').replaceChildren(...[['State',s.state],['Homed',s.homed?'yes':'no'],['Motor drivers',s.drivers_answered?'answering':'no answer'],
+      ['Pieces seen',s.pieces_detected],['Address',s.hostname+'.local, '+s.ip]].flatMap(([k,v])=>[el('dt',{textContent:k}),el('dd',{textContent:v})]));
+    if(!$('hn').value)$('hn').value=s.hostname;
+    draw();
+  }catch(e){$('dot').className='';$('fw').textContent='not connected';}
+  running=false;if(again){again=false;refresh();}
 }
 
+const GLYPH={k:'\u265A',q:'\u265B',r:'\u265C',b:'\u265D',n:'\u265E',p:'\u265F'};
+function squares(){                       // FEN -> {e2:'P', ...}
+  const o={};(game.fen||'').split(' ')[0].split('/').forEach((row,i)=>{let f=0;for(const c of row){if(c>'0'&&c<'9')f+=+c;else o['abcdefgh'[f++]+(8-i)]=c;}});return o;
+}
+function draw(){
+  const p=squares(),b=$('board'),last=game.last_move||'',focus=document.activeElement?.dataset?.sq;
+  const live=matrix&&matrix.some(x=>x.some(y=>y));   // no dots while no piece is seen at all
+  b.replaceChildren();
+  for(let r=8;r>=1;r--)for(let f=1;f<=8;f++){
+    const s='abcdefgh'[f-1]+r,c=p[s],seen=matrix&&matrix[r][f];
+    const q=el('button',{className:((r+f)%2?'l':'d')+(c&&c<'a'?' w':'')+(s===sel?' sel':(last.slice(0,2)===s||last.slice(2,4)===s)?' last':''),
+      textContent:c?GLYPH[c.toLowerCase()]+'\uFE0E':'',title:s,onclick:()=>click(s,c)});
+    q.dataset.sq=s;q.setAttribute('aria-label',s+(c?' '+(c<'a'?'white ':'black ')+{k:'king',q:'queen',r:'rook',b:'bishop',n:'knight',p:'pawn'}[c.toLowerCase()]:' empty')+(seen?', piece seen':''));
+    if((seen||c)&&live)q.append(el('i',{className:!!seen===!!c?'':'miss'}));
+    b.append(q);if(focus===s)q.focus();
+  }
+  const R={checkmate:'Checkmate',stalemate:'Stalemate',repetition:'Draw by repetition',fifty_moves:'Draw by the fifty-move rule',material:'Draw, not enough material'};
+  $('turn').textContent=game.result!=='ongoing'?(R[game.result]||''):(game.turn==='white'?'White':'Black')+' to move'+(game.check?', check':'')+(game.engine_thinking?', engine is thinking':'')+(last?' (last: '+last+' by '+game.last_by+')':'');
+}
+function click(s,c){
+  const mine=c&&(c<'a')===(game.turn==='white');
+  if(sel&&sel!==s&&!mine){
+    let m=sel+s;const p=squares()[sel];
+    if(p&&p.toLowerCase()==='p'&&(s[1]==='8'||s[1]==='1')){const q=(prompt('Promote to q, r, b or n','q')||'q')[0].toLowerCase();m+=q;}
+    sel=null;post('/game/move',{move:m});
+  }else sel=sel===s||!mine?null:s;
+  draw();
+}
+
+// Build form rows from a list of settings the board describes itself.
+function rows(list){return list.map(s=>{
+  let i;
+  if(s.choices){i=el('select',{name:s.name},...s.choices.map((t,k)=>el('option',{value:s.min+k,textContent:t})));i.value=s.value;}
+  else if(s.min===0&&s.max===1)i=el('input',{type:'checkbox',name:s.name,checked:!!s.value});
+  else i=el('input',{type:'number',name:s.name,min:s.min,max:s.max,value:s.value,required:true});
+  return el('label',{title:'Default '+s.default+', range '+s.min+' to '+s.max},s.title,i);
+});}
+const values=(form,list)=>Object.fromEntries(list.map(s=>{const i=form.elements[s.name];return [s.name,i.type==='checkbox'?+i.checked:+i.value];}));
+const saveRow=()=>el('div',{className:'btns'},el('button',{className:'main',textContent:'Save'}));
+
+let cfg=[];
+async function loadForms(){
+  cfg=(await get('/config')).settings.filter(s=>s.group!=='engine');
+  const f=$('config');f.replaceChildren();
+  for(const g of [...new Set(cfg.map(s=>s.group))])f.append(el('h3',{textContent:g[0].toUpperCase()+g.slice(1)}),...rows(cfg.filter(s=>s.group===g)));
+  f.append(saveRow());
+  eng=await get('/engine');
+  $('ename').textContent=eng.name+(eng.error?': '+say(eng):'')+', '+Math.round(eng.arena_bytes/1024)+' KB of memory';
+  const side=el('select',{name:'side'},el('option',{value:'white',textContent:'White'}),el('option',{value:'black',textContent:'Black'}));side.value=eng.side;
+  $('engine').replaceChildren(el('label',{},'Engine plays',el('input',{type:'checkbox',name:'enabled',checked:eng.enabled})),el('label',{},'Engine colour',side),
+    el('label',{},'Time per move (ms)',el('input',{type:'number',name:'max_millis',min:50,max:600000,value:eng.max_millis,required:true})),
+    ...rows(eng.settings.filter(s=>s.name!=='move_time')),saveRow());
+}
+async function saveConfig(e){e.preventDefault();if(await post('/config',values(e.target,cfg)))log('Settings saved');}
+async function saveEngine(e){e.preventDefault();const f=e.target.elements;
+  if(await post('/engine',{enabled:f.enabled.checked,side:f.side.value,max_millis:+f.max_millis.value,settings:values(e.target,eng.settings.filter(s=>s.name!=='move_time'))}))log('Engine settings saved');}
+async function saveWifi(e){e.preventDefault();const f=e.target.elements;
+  if(await post('/wifi',{ssid:f.ssid.value,pass:f.pass.value,hostname:f.hostname.value||'openphantom'}))log('Saved. The board restarts and joins "'+f.ssid.value+'". Find it at http://'+(f.hostname.value||'openphantom')+'.local');}
+
+function onEvent(m){
+  if(m.type==='board'){matrix=m.matrix;draw();return;}
+  if(m.type==='motion')log(m.ok?'Motion finished':'Motion failed: '+say(m));
+  else if(m.type==='home')log(m.result==='ok'?'Homed':'Homing');
+  else if(m.type==='game')log(m.event==='new'?'New game':m.move+' by '+m.by+(m.swap_piece?'. Replace the pawn by hand':'')+(m.result?', '+m.result:''));
+  else if(m.type==='engine')log(m.event==='error'?'Engine error: '+say(m):'Engine is thinking');
+  else if(m.type==='calibration'){
+    const b=el('button',{textContent:'Use threshold '+m.suggested_sgthrs,onclick:()=>post('/config',{sgthrs:m.suggested_sgthrs}).then(ok=>ok&&loadForms())});
+    $('cal').replaceChildren(el('p',{textContent:`Travel ${m.travel_x_squares.toFixed(2)} by ${m.travel_y_squares.toFixed(2)} squares at the current steps per square. Free load ${m.free_load}.`}),b);
+  }else log(JSON.stringify(m));
+  refresh();
+}
 function openWs(){
-  try{ if(ws)ws.close();
-    ws=new WebSocket(BASE.replace(/^http/,'ws')+'/api/v1/events');
-    ws.onmessage=e=>{const m=JSON.parse(e.data);
-      if(m.type==='board'&&m.matrix)drawBoard(m.matrix);
-      else log('event: '+JSON.stringify(m));};
-    ws.onopen=()=>log('WebSocket connected');
-    ws.onerror=()=>{};
-  }catch(e){}
+  const w=new WebSocket(BASE.replace('http','ws')+'/events');
+  w.onmessage=e=>{try{onEvent(JSON.parse(e.data));}catch(x){log('Bad event: '+x.message);}};
+  w.onopen=()=>{refresh();loadForms().catch(()=>log('Could not load the settings'));};
+  w.onclose=()=>{$('dot').className='';$('fw').textContent='reconnecting';setTimeout(openWs,2000);};
 }
-
-// matrix is 10x10; inner 8x8 (indices 1..8) is the play area
-function drawBoard(m){
-  const el=$('board'); el.innerHTML='';
-  for(let r=8;r>=1;r--){for(let c=1;c<=8;c++){
-    const d=document.createElement('div');
-    d.className='sq '+(((r+c)%2)?'l':'d')+(m[r]&&m[r][c]?' occ':'');
-    d.innerHTML='<div class="pc"></div>';
-    el.appendChild(d);
-  }}
-}
-
-function move(){const f=$('mv-from').value.trim(),t=$('mv-to').value.trim();if(f&&t)post('/move',{from:f,to:t,speed:$('speed').value});}
-function saveWifi(){post('/config',{wifi_ssid:$('wifi-ssid').value,wifi_pass:$('wifi-pass').value,hostname:$('wifi-host').value||'openphantom'},'PUT');}
-function saveCal(){
-  const body={};
-  if($('cal-sgthrs').value)body.sgthrs=+$('cal-sgthrs').value;
-  if($('cal-backoff').value)body.backoff_steps=+$('cal-backoff').value;
-  const cur=$('cal-cur').value.split('/'),mic=$('cal-micro').value.split('/');
-  if(cur.length===3){body.current_slow=+cur[0];body.current_mid=+cur[1];body.current_fast=+cur[2];}
-  if(mic.length===3){body.microsteps_slow=+mic[0];body.microsteps_mid=+mic[1];body.microsteps_fast=+mic[2];}
-  post('/calibrate',body);
-}
-// draw an empty board on load
-drawBoard(Array.from({length:10},()=>Array(10).fill(0)));
+openWs();setInterval(refresh,10000);
 </script>
 </body>
 </html>

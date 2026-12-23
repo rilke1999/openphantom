@@ -1,5 +1,15 @@
 # openphantom/test/ — native Virtual Phantom harness (Level 1, planned)
 
+## What runs today
+
+- `test/native/run.sh`: chess rules (perft), hand-move detection, routing between
+  pieces, dummy engine. On the desktop, no hardware, a few seconds.
+- `test/rest_smoke.py`: the REST API of a running firmware. Works against
+  `sim/esp32sim/run-openphantom.sh`, which boots the real binary in emulation.
+
+Neither covers motors, StallGuard or the sensor wiring; those need the board.
+
+
 Fast, board-free tests that run OpenPhantom's own logic against a simulated board
 and diff it against the stock move behaviour — the cheapest way to catch routing
 bugs (the knight weaving past pieces, captures to the outer lane, off-centre

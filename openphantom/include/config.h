@@ -46,6 +46,12 @@ static constexpr uint8_t MOTOR_ENABLE_PIN = 18;   // shared /EN, ACTIVE-LOW (LOW
 // TMC2209 UART bus. Both drivers share one UART (Serial1); they are addressed by
 // their MS1/MS2 strap pins. [VENDOR]
 #define TMC_SERIAL           Serial1
+// UNVERIFIED: no source tells us which pins carry this UART. 9/10 are what the
+// Arduino core uses for Serial1 when none are given; they are also flash pins,
+// usable only because this board runs its flash in DIO mode. A safe-mode boot
+// prints whether the drivers answered, which settles it without any motion.
+static constexpr int8_t  TMC_RX_PIN       = 9;
+static constexpr int8_t  TMC_TX_PIN       = 10;
 static constexpr float   TMC_R_SENSE      = 0.11f; // sense resistor, ohms
 static constexpr uint8_t TMC_ADDR_A       = 0b00;  // driver A address
 static constexpr uint8_t TMC_ADDR_B       = 0b11;  // driver B address
@@ -126,9 +132,11 @@ static constexpr uint16_t TMC_HOLD_mA     = 400;  // hold current between moves 
 // ----------------------------------------------------------------------------
 static constexpr uint8_t  HOMING_SGTHRS      = 80;   // TUNE: StallGuard sensitivity (0..255)
 static constexpr uint32_t HOMING_TCOOLTHRS   = 0xFFFFF; // TUNE: speed below which SG is active
-static constexpr int32_t  HOMING_BACKOFF     = 75;   // steps off the hard stop     [STOCK]
+static constexpr int32_t  HOMING_BACKOFF     = 75;   // 1/32 steps off the hard stop [STOCK]
 static constexpr int32_t  HOMING_TOLERANCE_M = 384;  // position-match tolerance    [LIVE]
-static constexpr int32_t  HOMING_SEEK_SPEED  = 210;  // drive param for seek moves  [STOCK/LIVE]
+// The stock log shows a homing drive parameter of 210 in an unknown unit; as
+// steps/s it could not cross the board in time. TUNE: 1/32 steps per second.
+static constexpr int32_t  HOMING_SEEK_SPEED  = 2400;
 // Origin is the BOTTOM-LEFT corner after homing. [LIVE]
 
 // ----------------------------------------------------------------------------

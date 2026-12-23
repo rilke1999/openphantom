@@ -179,6 +179,8 @@ Calibration outputs to persist: `sgthrs`/`tcoolthrs`, `backoff_steps`, the cable
 
 ## 5. REST API specification
 
+> This is the design. What the firmware implements today is in [REST.md](REST.md).
+
 Base: `http://<board-ip>/api/v1`. JSON request/response. All motion endpoints enqueue and return when the motion completes unless `async=true`.
 
 ### 5.1 State & health

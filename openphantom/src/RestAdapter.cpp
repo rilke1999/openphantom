@@ -1,142 +1,217 @@
 // SPDX-License-Identifier: MIT
 #include "RestAdapter.h"
-#include <ArduinoJson.h>
-#include <AsyncJson.h>   // AsyncCallbackJsonWebHandler for JSON request bodies
+#include <AsyncJson.h>
 #include <SPIFFS.h>
+#include <WiFi.h>
 
-// Small helper: reply with a JSON object.
-static void sendJson(AsyncWebServerRequest* r, int code, const JsonDocument& d) {
+static void reply(AsyncWebServerRequest* r, int code, const JsonDocument& d) {
     String out; serializeJson(d, out);
     r->send(code, "application/json", out);
 }
+static void replyOk(AsyncWebServerRequest* r) { JsonDocument d; d["ok"] = true; reply(r, 200, d); }
+static void replyError(AsyncWebServerRequest* r, int code, const char* error, const char* detail = nullptr) {
+    JsonDocument d; d["error"] = error; d["code"] = code;
+    if (detail) d["detail"] = detail;
+    reply(r, code, d);
+}
+static bool speedOf(JsonVariantConst v, SpeedClass& s) {
+    const char* n = v | "mid";
+    for (int i = 0; i < 3; i++) if (!strcmp(n, DRIVE_TIERS[i].name)) { s = (SpeedClass)i; return true; }
+    return false;
+}
+
+// Register a POST handler with a JSON object as body. Requiring the JSON content
+// type also keeps other web sites from sending commands through the browser.
+void RestAdapter::post(const char* path, BodyFn fn) {
+    auto* h = new AsyncCallbackJsonWebHandler(path, [fn](AsyncWebServerRequest* r, JsonVariant& j) {
+        if (!j.is<JsonObject>()) { replyError(r, 400, "body_must_be_an_object"); return; }
+        fn(r, j.as<JsonObjectConst>());
+    });
+    h->setMethod(HTTP_POST);
+    server_.addHandler(h);
+}
+
+void RestAdapter::submit(AsyncWebServerRequest* r, Command& c) {
+    c.id = nextId_++;
+#if OPENPHANTOM_SAFE_MODE
+    if (c.type != CmdType::SetSpeed && c.type != CmdType::Stop) { replyError(r, 409, "safe_mode", "firmware built read-only"); return; }
+#endif
+    if (!core_.enqueue(c)) { replyError(r, 503, "queue_full"); return; }
+    JsonDocument d; d["ok"] = true; d["id"] = c.id;
+    reply(r, 202, d);        // the result follows as a "motion" event with this id
+}
 
 void RestAdapter::begin() {
-    // --- WebSocket event stream (/api/v1/events) ---------------------------
-    ws_.onEvent([](AsyncWebSocket*, AsyncWebSocketClient*, AwsEventType, void*, uint8_t*, size_t){});
     server_.addHandler(&ws_);
+    core_.onEvent([this](const char* json) { ws_.textAll(json); });
 
-    // MotionCore pushes events (phase changes, board diffs) straight to clients.
-    core_.onEvent([this](const char* json){ broadcast(json); });
-
-    // --- State / health (GET) ---------------------------------------------
-    server_.on("/api/v1/status", HTTP_GET, [this](AsyncWebServerRequest* r){ handleStatus(r); });
-    server_.on("/api/v1/board",  HTTP_GET, [this](AsyncWebServerRequest* r){ handleBoard(r); });
-    server_.on("/api/v1/selftest", HTTP_GET, [this](AsyncWebServerRequest* r){ handleSelftest(r); });
-
-    // --- Motion (POST, no body needed) ------------------------------------
-    server_.on("/api/v1/home", HTTP_POST, [this](AsyncWebServerRequest* r){
-        Command c{}; c.type = CmdType::Home; c.id = nextId_++;
-        bool q = core_.enqueue(c);
-        JsonDocument d; d["ok"] = q; d["id"] = c.id; sendJson(r, q?200:503, d);
+    server_.on("/api/v1/status", HTTP_GET, [this](AsyncWebServerRequest* r) { getStatus(r); });
+    server_.on("/api/v1/board",  HTTP_GET, [this](AsyncWebServerRequest* r) { getBoard(r); });
+    server_.on("/api/v1/config", HTTP_GET, [this](AsyncWebServerRequest* r) { getConfig(r); });
+    server_.on("/api/v1/game",   HTTP_GET, [this](AsyncWebServerRequest* r) { JsonDocument d; game_.gameJson(d.to<JsonObject>()); reply(r, 200, d); });
+    server_.on("/api/v1/engine", HTTP_GET, [this](AsyncWebServerRequest* r) {
+        JsonDocument d; JsonObject o = d.to<JsonObject>(); game_.engineJson(o);
+        o["enabled"] = settings_.get(Set::EngineOn) != 0;
+        o["side"] = settings_.get(Set::EngineSide) ? "black" : "white";
+        o["max_millis"] = settings_.get(Set::EngineMillis);
+        reply(r, 200, d);
     });
-    server_.on("/api/v1/stop", HTTP_POST, [this](AsyncWebServerRequest* r){
-        Command c{}; c.type = CmdType::Stop; c.id = nextId_++;
-        core_.enqueue(c);
-        JsonDocument d; d["ok"] = true; sendJson(r, 200, d);
-    });
-    server_.on("/api/v1/setup", HTTP_POST, [this](AsyncWebServerRequest* r){
-        Command c{}; c.type = CmdType::AutoSetup; strlcpy(c.target, "startpos", sizeof c.target);
-        c.id = nextId_++; core_.enqueue(c);
-        JsonDocument d; d["ok"] = true; d["id"] = c.id; sendJson(r, 200, d);
+    server_.on("/api/v1/selftest", HTTP_GET, [this](AsyncWebServerRequest* r) {
+        // Only what can be told without moving anything.
+        int pieces; const bool ok = Sensors::looksHealthy(core_.board(), pieces);
+        JsonDocument d; d["sensors_ok"] = ok; d["pieces_detected"] = pieces; d["drivers_answered"] = core_.driversAnswered();
+        reply(r, 200, d);
     });
 
-    // --- Motion (POST with JSON body) -------------------------------------
-    // ESPAsyncWebServer delivers bodies via an onBody/onRequestBody handler; we
-    // use AsyncCallbackJsonWebHandler-style parsing inline for clarity.
-    auto bodyMove = new AsyncCallbackJsonWebHandler("/api/v1/move",
-        [this](AsyncWebServerRequest* r, JsonVariant& j){
-            Command c{}; c.type = CmdType::MoveSquare; c.id = nextId_++;
-            const char* from = j["from"] | ""; const char* to = j["to"] | "";
-            c.speed = speedFromName(j["speed"] | "mid");
-            if (!kinematics::parseAlgebraic(from, c.fromFile, c.fromRank) ||
-                !kinematics::parseAlgebraic(to,   c.toFile,   c.toRank)) {
-                JsonDocument d; d["error"]="bad square"; d["code"]=400;
-                sendJson(r, 400, d); return;
-            }
-            bool q = core_.enqueue(c);
-            JsonDocument d; d["ok"]=q; d["id"]=c.id; d["from"]=from; d["to"]=to;
-            sendJson(r, q?200:503, d);
-        });
-    server_.addHandler(bodyMove);
+    // Motion
+    post("/api/v1/home",      [this](AsyncWebServerRequest* r, JsonObjectConst) { Command c{}; c.type = CmdType::Home; submit(r, c); });
+    post("/api/v1/calibrate", [this](AsyncWebServerRequest* r, JsonObjectConst) { Command c{}; c.type = CmdType::Calibrate; submit(r, c); });
+    post("/api/v1/stop",      [this](AsyncWebServerRequest* r, JsonObjectConst) { Command c{}; c.type = CmdType::Stop; submit(r, c); });
+    post("/api/v1/setup",     [this](AsyncWebServerRequest* r, JsonObjectConst b) {
+        Command c{}; c.type = CmdType::AutoSetup;
+        const char* t = b["target"] | "startpos";
+        chess::Board check;
+        if (strlen(t) >= sizeof c.target || (strcmp(t, "startpos") && !check.setFen(t))) { replyError(r, 400, "bad_fen"); return; }
+        strlcpy(c.target, t, sizeof c.target);
+        submit(r, c);
+    });
+    post("/api/v1/move",      [this](AsyncWebServerRequest* r, JsonObjectConst b) {
+        Command c{}; c.type = CmdType::MoveSquare;
+        int ff, fr, tf, tr;
+        if (!kinematics::parseAlgebraic(b["from"] | "", ff, fr) || !kinematics::parseAlgebraic(b["to"] | "", tf, tr)) { replyError(r, 400, "bad_square"); return; }
+        if (!speedOf(b["speed"], c.speed)) { replyError(r, 400, "bad_speed"); return; }
+        c.fromFile = ff; c.fromRank = fr; c.toFile = tf; c.toRank = tr;
+        submit(r, c);
+    });
+    post("/api/v1/goto",      [this](AsyncWebServerRequest* r, JsonObjectConst b) {
+        Command c{}; c.type = CmdType::GotoXY; c.x = b["x"] | -1.0f; c.y = b["y"] | -1.0f;
+        if (!(c.x >= 0 && c.x <= BOARD_N - 1 && c.y >= 0 && c.y <= BOARD_N - 1)) { replyError(r, 400, "out_of_range"); return; }
+        if (!speedOf(b["speed"], c.speed)) { replyError(r, 400, "bad_speed"); return; }
+        submit(r, c);
+    });
+    post("/api/v1/magnet",    [this](AsyncWebServerRequest* r, JsonObjectConst b) { Command c{}; c.type = CmdType::Magnet; c.magnetOn = b["on"] | false; submit(r, c); });
+    post("/api/v1/speed",     [this](AsyncWebServerRequest* r, JsonObjectConst b) {
+        Command c{}; c.type = CmdType::SetSpeed;
+        if (!speedOf(b["class"], c.speed)) { replyError(r, 400, "bad_speed"); return; }
+        submit(r, c);
+    });
 
-    auto bodyGoto = new AsyncCallbackJsonWebHandler("/api/v1/goto",
-        [this](AsyncWebServerRequest* r, JsonVariant& j){
-            Command c{}; c.type = CmdType::GotoXY; c.id = nextId_++;
-            c.x = j["x"] | 0.0f; c.y = j["y"] | 0.0f;
-            c.speed = speedFromName(j["speed"] | "mid");
-            bool q = core_.enqueue(c);
-            JsonDocument d; d["ok"]=q; d["id"]=c.id; sendJson(r, q?200:503, d);
-        });
-    server_.addHandler(bodyGoto);
+    // Settings, network
+    post("/api/v1/config", [this](AsyncWebServerRequest* r, JsonObjectConst b) { postConfig(r, b); });
+    post("/api/v1/wifi",   [this](AsyncWebServerRequest* r, JsonObjectConst b) { postWifi(r, b); });
 
-    auto bodyMagnet = new AsyncCallbackJsonWebHandler("/api/v1/magnet",
-        [this](AsyncWebServerRequest* r, JsonVariant& j){
-            Command c{}; c.type = CmdType::Magnet; c.id = nextId_++;
-            c.magnetOn = j["on"] | false; c.magnetPower = j["power"] | 100;
-            core_.enqueue(c);
-            JsonDocument d; d["ok"]=true; sendJson(r, 200, d);
-        });
-    server_.addHandler(bodyMagnet);
+    // Game and engine
+    post("/api/v1/game/new", [this](AsyncWebServerRequest* r, JsonObjectConst b) {
+        const char* e = game_.newGame(b["fen"].as<const char*>());
+        if (e) replyError(r, 400, e); else replyOk(r);
+    });
+    post("/api/v1/game/move", [this](AsyncWebServerRequest* r, JsonObjectConst b) {
+        const char* e = game_.play(b["move"] | "", b["physical"] | true);
+        if (e) replyError(r, strcmp(e, "bad_move") ? 409 : 400, e); else replyOk(r);
+    });
+    post("/api/v1/engine", [this](AsyncWebServerRequest* r, JsonObjectConst b) { postEngine(r, b); });
 
-    auto bodySpeed = new AsyncCallbackJsonWebHandler("/api/v1/speed",
-        [this](AsyncWebServerRequest* r, JsonVariant& j){
-            Command c{}; c.type = CmdType::SetSpeed; c.id = nextId_++;
-            c.speed = speedFromName(j["class"] | "mid");
-            core_.enqueue(c);
-            JsonDocument d; d["ok"]=true; sendJson(r, 200, d);
-        });
-    server_.addHandler(bodySpeed);
-
-    // --- Static web UI (served from SPIFFS: data/index.html) --------------
     server_.serveStatic("/", SPIFFS, "/").setDefaultFile("index.html");
-
+    server_.onNotFound([](AsyncWebServerRequest* r) { replyError(r, 404, "not_found"); });
     server_.begin();
 }
 
-// Map a speed-class name to the enum; defaults to MID on anything unexpected.
-SpeedClass RestAdapter::speedFromName(const char* n) {
-    if (!n) return SPEED_MID;
-    if (!strcmp(n, "slow")) return SPEED_SLOW;
-    if (!strcmp(n, "fast")) return SPEED_FAST;
-    return SPEED_MID;
+void RestAdapter::tick() {
+    ws_.cleanupClients();
+    if (restartAt_ && (int32_t)(millis() - restartAt_) >= 0) ESP.restart();
 }
 
-void RestAdapter::handleStatus(AsyncWebServerRequest* r) {
-    MotionState s = core_.state();
+void RestAdapter::getStatus(AsyncWebServerRequest* r) {
+    const MotionState s = core_.state();
     JsonDocument d;
-    d["firmware"]  = OPENPHANTOM_VERSION;
-    d["state"]     = s.phase;
-    d["homed"]     = s.homed;
-    d["busy"]      = s.busy;
-    d["battery_pct"] = s.batteryPct;
-    d["queue_len"] = 0;   // (expose real queue depth if useful)
-    sendJson(r, 200, d);
+    d["firmware"] = OPENPHANTOM_VERSION;
+    d["safe_mode"] = OPENPHANTOM_SAFE_MODE != 0;
+    d["state"] = s.phase; d["homed"] = s.homed; d["busy"] = s.busy;
+    d["x"] = s.pos.x; d["y"] = s.pos.y;
+    if (s.error) d["last_error"] = s.error;
+    d["queue_len"] = s.queued;
+    d["drivers_answered"] = core_.driversAnswered();
+    d["pieces_detected"] = core_.board().count();
+    d["battery_pct"] = nullptr;      // the battery input is not known yet
+    d["setup_ap"] = net_.isAccessPoint();
+    d["hostname"] = net_.hostname();
+    d["ip"] = (net_.isAccessPoint() ? WiFi.softAPIP() : WiFi.localIP()).toString();
+    d["heap_free"] = ESP.getFreeHeap(); d["heap_low"] = ESP.getMinFreeHeap();
+    reply(r, 200, d);
 }
 
-void RestAdapter::handleBoard(AsyncWebServerRequest* r) {
-    Matrix m = core_.board();
+void RestAdapter::getBoard(AsyncWebServerRequest* r) {
+    const Matrix m = core_.board();
     JsonDocument d;
-    JsonArray mat = d["matrix"].to<JsonArray>();
-    for (int rr = 0; rr < BOARD_N; rr++) {
-        JsonArray row = mat.add<JsonArray>();
-        for (int ff = 0; ff < BOARD_N; ff++) row.add(m.cell[rr][ff] ? 1 : 0);
+    JsonArray rows = d["matrix"].to<JsonArray>();
+    for (int i = 0; i < BOARD_N; i++) {
+        JsonArray row = rows.add<JsonArray>();
+        for (int f = 0; f < BOARD_N; f++) row.add(m.cell[i][f] ? 1 : 0);
     }
     d["pieces_detected"] = m.count();
-    sendJson(r, 200, d);
+    reply(r, 200, d);
 }
 
-void RestAdapter::handleSelftest(AsyncWebServerRequest* r) {
-    // Lightweight, non-destructive summary. A full self-test that moves the
-    // carriage should be a POST that enqueues onto MotionCore; this GET reports
-    // what can be read without moving.
-    Matrix m = core_.board();
-    int pc; bool ok = Sensors::looksHealthy(m, pc);
-    JsonDocument d;
-    d["sensors_ok"] = ok;
-    d["pieces_detected"] = pc;
-    sendJson(r, 200, d);
+void RestAdapter::getConfig(AsyncWebServerRequest* r) {
+    JsonDocument d; JsonArray a = d["settings"].to<JsonArray>();
+    for (int i = 0; i < Settings::count(); i++) {
+        const SettingDef& s = Settings::def(i);
+        JsonObject o = a.add<JsonObject>();
+        o["name"] = s.key; o["title"] = s.title; o["group"] = s.group;
+        o["min"] = s.min; o["max"] = s.max; o["default"] = s.preset; o["value"] = settings_.get((Set)i);
+    }
+    reply(r, 200, d);
 }
 
-void RestAdapter::broadcast(const char* json) {
-    ws_.textAll(json);
+// All or nothing: check every value before storing the first.
+void RestAdapter::postConfig(AsyncWebServerRequest* r, JsonObjectConst b) {
+    for (JsonPairConst p : b) {
+        const int i = Settings::find(p.key().c_str());
+        if (i < 0) { replyError(r, 400, "unknown_setting", p.key().c_str()); return; }
+        if (!p.value().is<int32_t>()) { replyError(r, 400, "not_a_number", p.key().c_str()); return; }
+        const int32_t v = p.value().as<int32_t>();
+        if (v < Settings::def(i).min || v > Settings::def(i).max) { replyError(r, 400, "out_of_range", p.key().c_str()); return; }
+    }
+    for (JsonPairConst p : b) settings_.set((Set)Settings::find(p.key().c_str()), p.value().as<int32_t>());
+    game_.wake();
+    replyOk(r);
+}
+
+void RestAdapter::postEngine(AsyncWebServerRequest* r, JsonObjectConst b) {
+    int on = -1, side = -1; int32_t ms = -1;
+    if (!b["enabled"].isNull()) { if (!b["enabled"].is<bool>()) { replyError(r, 400, "enabled_must_be_boolean"); return; } on = b["enabled"].as<bool>(); }
+    if (!b["side"].isNull()) {
+        const char* s = b["side"] | "";
+        side = !strcmp(s, "white") ? 0 : !strcmp(s, "black") ? 1 : -1;
+        if (side < 0) { replyError(r, 400, "bad_side"); return; }
+    }
+    if (!b["max_millis"].isNull()) {
+        const SettingDef& d = Settings::def((int)Set::EngineMillis);
+        ms = b["max_millis"] | -1;
+        if (ms < d.min || ms > d.max) { replyError(r, 400, "out_of_range", "max_millis"); return; }
+    }
+    // The engine's own settings, by the names listed in GET /engine.
+    JsonObjectConst own = b["settings"];
+    for (int dry = 1; dry >= 0; dry--) for (JsonPairConst p : own) {
+        const char* e = p.value().is<int32_t>() ? game_.engineSet(p.key().c_str(), p.value().as<int32_t>(), dry) : "not_a_number";
+        if (e) { replyError(r, 400, e, p.key().c_str()); return; }
+    }
+    if (on >= 0)   settings_.set(Set::EngineOn, on);
+    if (side >= 0) settings_.set(Set::EngineSide, side);
+    if (ms >= 0)   settings_.set(Set::EngineMillis, ms);
+    game_.wake();
+    replyOk(r);
+}
+
+void RestAdapter::postWifi(AsyncWebServerRequest* r, JsonObjectConst b) {
+    const String ssid = b["ssid"] | "", pass = b["pass"] | "", host = b["hostname"] | "openphantom";
+    if (!ssid.length() || ssid.length() > 32) { replyError(r, 400, "bad_ssid"); return; }
+    if (pass.length() && (pass.length() < 8 || pass.length() > 63)) { replyError(r, 400, "bad_password", "8 to 63 characters, or empty"); return; }
+    bool ok = host.length() >= 1 && host.length() <= 32 && host[0] != '-';
+    for (char ch : host) ok &= isalnum((unsigned char)ch) || ch == '-';
+    if (!ok) { replyError(r, 400, "bad_hostname"); return; }
+    net_.saveWifi(ssid, pass, host);
+    restartAt_ = (millis() + 1500) | 1;       // let the reply get out first
+    JsonDocument d; d["ok"] = true; d["restarting"] = true;
+    reply(r, 200, d);
 }
