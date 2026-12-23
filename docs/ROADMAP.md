@@ -13,7 +13,7 @@ have been **measured on a real board**, not when the code is written.
 | WiFi, web page, REST API | Free memory once fell to 9 KB during a game |
 | Recognising moves made by hand | Stops working when a piece stands too far off the middle |
 | Homing by itself at start, then centring: tried once, all 32 pieces seen | Centring left the pieces up to 3 mm off; the correction is only tested in emulation |
-| The original app plays over Bluetooth, moves on its screen and by hand, against its Stockfish | Only one unfinished game so far; the show of famous games is missing |
+| The original app plays over Bluetooth, moves on its screen and by hand, against its Stockfish | One game of 11 moves each so far; the show of famous games is missing |
 | | Mainboard version 1: never tried |
 
 ## Rules for every stage

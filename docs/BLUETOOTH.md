@@ -7,7 +7,9 @@ and the behaviour in [BLE-BEHAVIOUR.md](BLE-BEHAVIOUR.md).
 **State (2026-12-23).** All 53 [test cases](../sim/esp32sim/README.md) give the same result with the
 original firmware and with ours, in the emulator. **The original app plays with it on the real board**: it connects by
 itself, starts a game against its Stockfish, and the board carries out moves made on the phone's screen as well as
-Stockfish's answers. First game: six answers in a row, one a capture, after moves on the screen and by hand. The app
+Stockfish's answers. First game (2026-12-23): 11 moves of each side, on the screen and by hand, with captures, "snap to center" and
+"recalibrate" in between; then the magnet put 21 pieces back on their squares, the taken ones from the
+edge too. 48 commands to the motors, none failed. The app
 uses an opcode for moves on the screen, `04`, that no description mentioned. **Not built yet:** the show
 of famous games (sculpture mode); the app then stays on "Pause".
 Open: what the app expects when a pawn is promoted.

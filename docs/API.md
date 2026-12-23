@@ -15,6 +15,7 @@ Each claim carries its source:
 | **[FW]** | Manufacturer source, [phantomchessboard/Firmware](https://github.com/phantomchessboard/Firmware), version 0.1.6 | Read directly in code; applies to 0.1.6 only |
 | **[HA]** | [luketadams/phantom-chess-ha](https://github.com/luketadams/phantom-chess-ha), which cites manufacturer protocol documents (0.3.0, 0.3.2) and a radio capture of the official app on 0.3.3 | Used on real 0.3.x hardware |
 | **[EMU]** | The original 3.x firmware in the emulator ([method](../sim/esp32sim/README.md)); all of it in [BLE-BEHAVIOUR.md](BLE-BEHAVIOUR.md) | Measured by us, not on a real board |
+| **[APP]** | The original app, version 4.1.2: messages recorded with our board, and names in its code | Real use; the names do not say which number belongs to them |
 | **[PY]** | [hopkira/phantom_chessboard](https://github.com/hopkira/phantom_chessboard), standalone Python driver | Used on real hardware; firmware version not stated |
 
 The 0.3.x protocol below is confirmed against the stock 3.x firmware — see [STOCK-FIRMWARE-FINDINGS.md](STOCK-FIRMWARE-FINDINGS.md).
@@ -102,6 +103,10 @@ Start position:
 | `0E` | Resynchronise to a position; [PY] and [HA] call it "reset detection", and the app has a menu item of that name | FEN | to board |
 
 Assistance flags: castling, en passant, snap to centre, auto-correct wrong move, advanced capture, strict play, slide detection, jump to centre. [HA] recommends `1,1,1,0,0,0,1,0`, because auto-correct fights with an external program.
+
+The app's own names for opcodes include `gameStart`, `gameEnd`, `movement`, `movementVerify`, `takeback`, `calibrate`, `errorMsg` and
+`resetDetection`. The SCULPTURE characteristic has a list of opcodes of its own, and the app brings 11 famous games (and one for tests) as PGN
+that it can send to the board in pieces. [APP]
 
 ### Playing a game
 
