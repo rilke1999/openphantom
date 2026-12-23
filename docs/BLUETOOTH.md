@@ -4,12 +4,12 @@ In Bluetooth mode the board talks to the original Phantom app, and to other prog
 for the original firmware. It is written from scratch after the interface in [API.md](API.md)
 and the behaviour in [BLE-BEHAVIOUR.md](BLE-BEHAVIOUR.md).
 
-**State (2026-12-23).** All 47 [test cases](../sim/esp32sim/README.md) give the same result with the
-original firmware and with ours, in the emulator. First try with the original app on the real board: it
-connects, starts a game and shows moves made by hand. But the answer of its Stockfish was not played;
-only "reset detection" in the app's menu (`0E` with the position) made the board move. A difference that can
-explain it is corrected: the third word of a move may be anything, we had insisted on `E`. **Not confirmed
-with the app yet.** Open: what the app expects when a pawn is promoted.
+**State (2026-12-23).** All 53 [test cases](../sim/esp32sim/README.md) give the same result with the
+original firmware and with ours, in the emulator. With the original app on the real board: it connects by
+itself, starts a game against its Stockfish and is understood, but **moves made on the phone's screen were not
+played**, and so Stockfish's answers were not either. The app uses an opcode for them, `04`, that no description
+mentioned. It is built in now and passes with the recorded messages; **the next try with the app is still to come**.
+Open: what the app expects when a pawn is promoted.
 
 ## One firmware, two modes
 

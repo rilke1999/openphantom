@@ -187,9 +187,15 @@ bool MotionCore::hitSomething(const long from[2]) {
     if (l.a >= 0 || l.b >= 0) heardMs_ = millis();
     else if (millis() - heardMs_ > BLIND_MS) { blind_ = true; return true; }
     const int reading[2] = { l.a, l.b };
+    const float moved[2] = { labs(pos_[0] - from[0]) / perMm(), labs(pos_[1] - from[1]) / perMm() };
     bool hit = false;
-    for (int i = 0; i < 2; i++)
-        if (reading[i] >= 0) hit |= stall_[i].add(reading[i], labs(pos_[i] - from[i]) / perMm(), !line_.braking(), line_.speed());
+    for (int i = 0; i < 2; i++) {
+        if (reading[i] < 0) continue;
+        // On a nearly diagonal way one motor hardly turns, and its reading says nothing: once a
+        // move on our board stopped with one motor at 8 mm/s. The other one feels a collision.
+        if (moved[i] * 4 < moved[1 - i]) { stall_[i].restart(); continue; }
+        hit |= stall_[i].add(reading[i], moved[i], !line_.braking(), line_.speed());
+    }
     return hit;
 }
 

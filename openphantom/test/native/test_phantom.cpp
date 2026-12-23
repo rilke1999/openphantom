@@ -313,6 +313,30 @@ static void signs() {
                               "rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR", "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R" }) CHECK(sign(game) == none);
 }
 
+// Moves on the phone's screen, exactly as the app sent them to the real board
+static void screenMoves() {
+    Bench l; l.open("1");
+    l.game(HUMAN, "1"); l.game(SCREEN, "M f2-f4 E"); l.game(SIDE, "2"); l.game(MOVE, "M e7-e6 E"); l.ticks(3);
+    CHECK(l.did == "play f2-f4;" && l.state() == "Board Playing");
+    l.at("f2") = false; l.at("f4") = true; l.done(); l.ticks(3);
+    CHECK(l.did == "play f2-f4;play e7-e6;" && l.state() == "BLE Playing" && !l.has("GAME 12") && l.has("GAME 8 CLEAN: Match.,,"));
+    l.at("e7") = false; l.at("e6") = true; l.done(); l.ticks(30);
+    CHECK(l.state() == "Board Playing" && l.has("GAME 12"));
+    l.heard.clear(); l.put("a2", "a3");                                        // the next move by hand asks as usual
+    CHECK(l.has("GAME 3 M 1 a2-a3") && l.state() == "Board Playing");
+    l.game(HUMAN, "1"); l.ticks(2); CHECK(l.state() == "BLE Playing");
+    l.game(SCREEN, "M b1-c3 E"); l.ticks(5); CHECK(l.state() == "BLE Playing"); // not its turn: waits
+    l.game(MOVE, "M a7-a6 E"); l.ticks(2); l.at("a7") = false; l.at("a6") = true; l.done(); l.ticks(3);
+    CHECK(l.did.find("play b1-c3") != std::string::npos);
+    // Two people, both on the screen
+    Bench t; t.open("0"); t.game(SCREEN, "M e2-e4 E"); t.ticks(2); t.at("e2") = false; t.at("e4") = true; t.done(); t.ticks(2);
+    CHECK(t.state() == "Board Playing");
+    t.game(SCREEN, "M e7-e5 E"); t.ticks(2); CHECK(t.did == "play e2-e4;play e7-e5;");
+    // "Reset detection" brings the whole position: what was waiting is in it already
+    Bench r; r.open("1"); r.game(MOVE, "M e7-e6 E"); r.game(RESYNC, std::string(START_FEN) + " w KQkq - 0 1,W"); r.ticks(5); r.finish(); r.did.clear();
+    r.put("e2", "e4"); r.game(HUMAN, "1"); r.ticks(5); CHECK(r.did.empty() && r.state() == "BLE Playing");
+}
+
 // The third word of an app's move may be anything, but it has to be there (as in the original)
 static void lastWord() {
     for (const char* t : { "\2M e2-e4 E", "\2M e2-e4 e", "\2M e2-e4 S", "\2M e2-e4 1", "\2M e2-e4 Engine more", "\2M e2-e4", "\2M e2-e4 ", "\2e2-e4 E", "\2M 1 e2-e4 E", "\2M", "\2" }) {
@@ -351,7 +375,7 @@ static void changeSides() {
 }
 
 int main() {
-    formats(); aGame(); tidying(); nonsense(); signs(); lastWord(); signPawnsGoBack(); changeSides(); handMoves(); wrongThings();
+    formats(); aGame(); tidying(); nonsense(); signs(); lastWord(); screenMoves(); signPawnsGoBack(); changeSides(); handMoves(); wrongThings();
     printf("%d checks of the Bluetooth protocol, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

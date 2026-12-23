@@ -142,6 +142,10 @@ ended with "not_verified", very likely because the queen on c5, put down by hand
 After homing and centring the board made the move again by itself, and it worked. Since then
 it centres such a piece and tries once more at once; that is tested in emulation only.
 
+Another false stop, in Bluetooth mode on the same day: on the way to h2 the readings were 340 and 22, and the move ended as
+"blocked". That way was nearly a diagonal: one motor had moved 136 mm, the other 6 mm. At 8 mm/s its reading says
+nothing. Now a motor that moves less than a quarter as far as the other is not asked.
+
 A piece too far off the middle is not seen by its sensor. The game then waits, because
 moves by hand are only recognised while board and game agree. Centring now also pulls at squares
 where the game expects a piece; in emulation it brought back pieces 19 to 22 mm off.

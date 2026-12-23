@@ -18,6 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <string>
+#include <vector>
 #include "Position.h"
 
 namespace phantom {
@@ -57,7 +58,7 @@ static const CharDef CHARS[] = {
 static_assert(sizeof CHARS / sizeof *CHARS == (size_t)Char::Count, "one line per characteristic");
 
 // The first byte of a GAME message
-enum Op : uint8_t { START = 0, END = 1, MOVE = 2, HUMAN = 3, TAKEBACK = 5, ACK = 6, CALIBRATE = 7, REPORT = 8,
+enum Op : uint8_t { START = 0, END = 1, MOVE = 2, HUMAN = 3, SCREEN = 4, TAKEBACK = 5, ACK = 6, CALIBRATE = 7, REPORT = 8,
                     SOUND = 9, SIDE = 10, ASSIST = 11, DONE = 12, CENTRE = 13, RESYNC = 14 };
 
 // Squares as everywhere in this project: file and rank 1 to 8, 0 and 9 are the lane.
@@ -285,7 +286,7 @@ private:
     static constexpr size_t   MAX_MOVES = 8;           // sent by the app ahead of its turn
     // First number in the value of GAME; some are also sent after opcode 6, as a byte
     enum Phase : uint8_t { P_HOME = 0, P_ENDING = 1, P_SIDE = 3, P_PLAYING = 4, P_MISMATCH = 6, P_CENTRING = 7, P_TAKEBACK = 8, P_STARTED = 9, P_RESYNC = 10 };
-    enum class Doing : uint8_t { Nothing, Pawns, Snap, Calibrate, Rehome, Centre, Arrange, Return, Play, Repair, Rook };
+    enum class Doing : uint8_t { Nothing, Pawns, Snap, Calibrate, Rehome, Centre, Arrange, Return, Play, Screen, Repair, Rook };
     enum class Why   : uint8_t { Start, TakeBack, Resync };        // what the pieces are arranged for
     enum class Next  : uint8_t { Nothing, Start, Return };         // waits for the running command
 
@@ -353,7 +354,7 @@ private:
     }
     // Nothing the app has sent or asked before counts any more. A command that runs is
     // finished, so that every piece stands on a square and the carriage knows where it is.
-    void leave() { asked_ = false; verdict_ = 0; moves_ = 0; fixes_ = 0; stuck_ = false; inGame_ = false; next_ = Next::Nothing; }
+    void leave() { asked_ = false; verdict_ = 0; appMoves_.clear(); screenMoves_.clear(); fixes_ = 0; stuck_ = false; inGame_ = false; next_ = Next::Nothing; }
 
     void newGame() {
         if (waiting_) { next_ = Next::Start; return; }
@@ -378,6 +379,12 @@ private:
     void handTurn() {
         if (rook_) { bringRook(); return; }
         if (asked_) return;
+        if (!screenMoves_.empty()) {                   // the player has moved on the phone's screen
+            if (!ready()) return;
+            verdict_ = 0;                              // the app's yes to its own move
+            if (!play(screenMoves_, Doing::Screen)) accepted();
+            return;
+        }
         const int r = hand_.feed(pos_, w_.seen, step_);
         if (r < 0) { misfit(); return; }
         if (!r) return;
@@ -419,21 +426,23 @@ private:
     }
 
     void appTurn() {
-        if (!moves_ || !ready()) return;
-        const std::string t = move_[0];
-        for (size_t i = 1; i < moves_; i++) move_[i - 1] = move_[i];
-        moves_--;
+        if (appMoves_.empty() || !ready()) return;
+        if (!play(appMoves_, Doing::Play)) { send(DONE); turn(true); }                 // counts as played, as in the original
+    }
+    // The first move of a queue; false if it is no move
+    bool play(std::vector<std::string>& queue, Doing d) {
+        const std::string t = queue.front();
+        queue.erase(queue.begin());
         Step s;
         // "M e7-e5 E": three words. The original takes any third word, not only E, but without
         // one it does not play the move.
         const size_t a = t.find_first_not_of(' ', 1), b = t.find(' ', a), c = t.find_first_not_of(' ', b);
         const bool complete = t.compare(0, 2, "M ") == 0 && b != std::string::npos && c != std::string::npos;
-        if (!complete || !parseStep(t.c_str(), pos_, s) || !pos_.at[s.fr][s.ff]) {     // counts as played, as in the original
-            send(DONE); turn(true); return;
-        }
+        if (!complete || !parseStep(t.c_str(), pos_, s) || !pos_.at[s.fr][s.ff]) return false;
         step_ = s;
         taken_ = s.cf ? pos_.at[s.cr][s.cf] : 0;                        // now: it will be on the lane before the move is done
-        run(Doing::Play, port_.play(s));
+        run(d, port_.play(s));
+        return true;
     }
 
     // --- board and position differ -------------------------------------------
@@ -524,6 +533,7 @@ private:
     void rearrange(const std::string& fen, Why why) {
         Position p;
         goal_ = p.fromFen(fen.c_str()) ? p : pos_;
+        appMoves_.clear(); screenMoves_.clear();       // the new position has them already
         why_ = why; asked_ = false; verdict_ = 0; fixes_ = 0; rook_ = false; stuck_ = false;
         phase(why == Why::TakeBack ? P_TAKEBACK : P_RESYNC);
         port_.notify(Char::State, "Idle");
@@ -549,7 +559,12 @@ private:
                 break;
             }
             case END:  if (inGame_) end(); break;
-            case MOVE: if (inGame_ && *t && moves_ < MAX_MOVES) move_[moves_++] = std::string(t).substr(0, 40); break;
+            case MOVE:
+            case SCREEN: {
+                std::vector<std::string>& queue = op == MOVE ? appMoves_ : screenMoves_;
+                if (inGame_ && *t && queue.size() < MAX_MOVES) queue.push_back(std::string(t).substr(0, 40));
+                break;
+            }
             case HUMAN:
                 if (*t != '1' && *t != '2') return;
                 if (asked_) judged(*t); else if (playing) verdict_ = *t;
@@ -605,7 +620,7 @@ private:
         doing_ = Doing::Nothing; homing_ = false;
         // First what it changed on the board
         if (arrange && !homed && ok) { if (fitted_) pos_ = withLane(goal_); else apply(pos_, step_); }
-        if (d == Doing::Play) done(step_);             // even if it failed: the app counts it as played, a person has to finish it
+        if (d == Doing::Play || d == Doing::Screen) done(step_);             // even if it failed: the app counts it as played, a person has to finish it
         if (toWifi_) return;                           // no further piece, tick() changes the radio
         // Then, if the app wanted something else meanwhile, that
         const Next n = next_;
@@ -634,6 +649,10 @@ private:
                 report();
                 send(DONE);
                 if (ok) turn(true); else misfit();     // a quick hand may already be moving, so matches() is not asked
+                break;
+            case Doing::Screen:                        // no DONE, as in the original
+                report();
+                if (ok) accepted(); else misfit(side_ == 0 ? State::BoardPlaying : State::AppPlaying);
                 break;
             case Doing::Repair:    if (!ok) fixes_ = 0; break;                         // mismatch() goes on
             case Doing::Rook:      if (ok) accepted(); else { rook_ = false; misfit(side_ == 0 ? State::BoardPlaying : State::AppPlaying); } break;
@@ -665,7 +684,7 @@ private:
     bool        rook_ = false;                         // castling accepted, the rook is still missing
     bool        fitted_ = false, homing_ = false, stuck_ = false;
     Carry       fix_[2] = {};  int fixes_ = 0;         // carries that take a hand's move back, last one first
-    std::string move_[MAX_MOVES]; size_t moves_ = 0;
+    std::vector<std::string> appMoves_, screenMoves_;  // still to be played: the app's, and the player's on the screen
     std::string flags_ = "1,1,1,1,0,0,1,0";            // assistance, given back as the app wrote it
 };
 

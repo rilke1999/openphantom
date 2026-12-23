@@ -49,7 +49,7 @@ take the pawns home afterwards.
 | Chess clock, beeps, king in check and mated, change of sides by the motors, games as PGN | tested in emulation only |
 | Choosing the mode with pawns on the middle squares | tested in emulation only |
 | Web page and [REST API](docs/REST.md) over WiFi | works on the real board |
-| [Bluetooth mode](docs/BLUETOOTH.md) for the original Phantom app | the app connects and shows your moves; its own moves were not played yet, a correction waits for its test |
+| [Bluetooth mode](docs/BLUETOOTH.md) for the original Phantom app | the app connects and starts games; moves made on its screen were not played yet, a correction waits for its test |
 | WiFi setup from the phone, reset without a cable | works, see [REST.md](docs/REST.md#wifi-and-reset) |
 
 > **The board moves by itself**: it homes about 7 seconds after it is switched on, then pulls

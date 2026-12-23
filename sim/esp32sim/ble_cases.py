@@ -327,6 +327,69 @@ CASES["app"] = [
     """),
 ]
 
+CASES["screen"] = [
+    ("screen_move", "the player moves on the phone's screen, the app answers: exactly what the app sends", r"""
+        connect
+        sleep 1
+        game START W 1
+        write GAME 03 "1"
+        write GAME 04 "M f2-f4 E"
+        write GAME 0a "2"
+        see GAME ~ ^\x06\x04
+        write GAME 02 "M e7-e6 E"
+        see GAME ~ ^\x08CLEAN in 12
+        then STATE ~ ^BLE Playing$
+        then GAME ~ ^\x0c in 12
+        then STATE ~ ^Board Playing$
+        sleep 0.5
+        piece f4 P
+        piece e6 p
+    """),
+    ("screen_then_hand", "after that a move by hand is reported and waits for its yes", r"""
+        hand g1f3
+        see GAME ~ ^\x03M 1 g1-f3$
+        ?not STATE ~ ^BLE Playing$ in 1
+        write GAME 03 "1"
+        see STATE ~ ^BLE Playing$
+        write GAME 02 "M d8-h4 E"
+        see STATE ~ ^Board Playing$ in 12
+    """),
+    ("screen_takes", "a capture on the screen", r"""
+        write GAME 03 "1"
+        write GAME 04 "M f3xh4 E"
+        write GAME 0a "2"
+        see STATE ~ ^BLE Playing$ in 14
+        sleep 0.5
+        piece h4 N
+    """),
+    ("screen_waits", "sent while it is the app's turn it waits for the hand's turn", r"""
+        write GAME 04 "M a2-a3 E"
+        sleep 2
+        piece a2 P
+        write GAME 02 "M a7-a6 E"
+        see STATE ~ ^Board Playing$ in 12
+        then STATE ~ ^BLE Playing$ in 12
+        sleep 0.5
+        piece a3 P
+    """),
+    ("screen_nonsense", "a move from an empty square counts as played", r"""
+        write GAME 02 "M b7-b6 E"
+        see STATE ~ ^Board Playing$ in 12
+        write GAME 04 "M e5-e6 E"
+        see STATE ~ ^BLE Playing$ in 5
+    """),
+    ("screen_castles", "castling on the screen: the rook follows", r"""
+        game CASTLE W 1
+        write GAME 03 "1"
+        write GAME 04 "M e1-g1 E"
+        write GAME 0a "2"
+        see STATE ~ ^BLE Playing$ in 20
+        sleep 0.5
+        piece g1 K
+        piece f1 R
+    """),
+]
+
 CASES["errors"] = [
     ("unknown_opcode", "no write is refused, unknown ones are ignored", r"""
         connect

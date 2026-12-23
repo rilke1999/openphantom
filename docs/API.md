@@ -89,6 +89,7 @@ Start position:
 | `02` | Move a piece | `M e7-e5 E`, capture `M f6xe4 E`. The third word may be anything, but must be there [EMU] | to board |
 | `03` | Human move | `M 1 e2-e4` or `M 1 d5xe4` | from board |
 | `03` | Verdict on that move | `1` accept, `2` reject | to board |
+| `04` | The player has moved on the phone's screen: play it. Not in [PY], [HA] or [FW]; found by recording the app, see [BLE-BEHAVIOUR.md](BLE-BEHAVIOUR.md#moves-on-the-phones-screen-opcode-04) [EMU] | `M f2-f4 E` | to board |
 | `05` | Take back | `count,FEN,side`; side `1` board next, `0` app next | to board |
 | `06` | Acknowledgement | code byte | from board |
 | `07` | Recalibrate | none | to board |
@@ -113,6 +114,7 @@ Assistance flags: castling, en passant, snap to centre, auto-correct wrong move,
 7. STATE becomes `Board Playing` (human's turn) or `BLE Playing` (program's turn).
 8. On `03 M 1 e2-e4`, check legality yourself and answer `03 1` or `03 2`. **The board does not know the rules of chess.**
 9. Send the reply with `02 M e7-e5 E`, then wait for `0C` or the next playing state.
+   If the person moves on your screen instead of on the board, send `03 1`, `04 M e2-e4 E`, `0A 2`, then your reply with `02`.
 10. Finish with `01`.
 
 A timeout means the physical position is *unknown*, not that the move failed. Do not resend blindly.

@@ -132,6 +132,32 @@ What is notified, in this order. Position already on the board, so nothing had t
 - A `02` sent while a move is running waits in the same queue: it is not played when that move ends (then it is the
   hand's turn) but after the next accepted hand move.
 
+### Moves on the phone's screen: opcode `04`
+
+The player may also move on the screen of the phone. The app then sends the player's own move for the board to carry out.
+Nobody had described this command. Recorded between the original app (version not noted) and our board
+on 2026-12-23, game against its Stockfish, hand's side `1`, all within 0.2 s:
+
+```
+GAME 03 "1"            yes to the player's move
+GAME 04 "M f2-f4 E"    the player's move, to be carried out
+GAME 0a "2"            now the app plays; answered with 06 04
+GAME 02 "M e7-e6 E"    Stockfish's answer
+```
+
+What the original does with it, in the emulator [S]:
+
+- The magnet plays the move, then GAME `08 CLEAN: Match.,,` and STATE `BLE Playing`. **No `0C`.** Then comes the
+  move of `02` with its `08`, `0C` and `Board Playing`.
+- Captures and castling work as with `02`. The form of the text is the same.
+- It counts for the hand's side and has a queue of its own: sent in `BLE Playing`, it waits until `Board Playing`.
+- `03 1` is not needed. It is used up by the move: the next move by hand is reported and waits for a new `03 1`.
+- A move from an empty square is not played but counts: STATE `BLE Playing` at once, without `08`.
+
+A board that ignores `04` looks as if it did not play the app's moves at all: it still waits for the hand, and
+the `02` stays in the queue. "Reset detection" in the app's menu then sends `0E` with the FEN of the app, followed by `,W`, and
+the pieces are carried there.
+
 ### Mismatch [S]
 
 When the sensors do not fit and the board cannot repair it (or auto-correct, the fourth flag, is off):
