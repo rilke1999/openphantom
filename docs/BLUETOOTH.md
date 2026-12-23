@@ -38,7 +38,9 @@ Everything else on ranks 3 to 6 has to be empty. The board keeps the mode from t
 homing, the motors carry the pawns back to the empty squares of ranks 2 and 7. If those do not
 fit the pieces in the middle, the mode changes all the same and nothing is carried.
 
-Only switching on counts, not a restart. Exactly one white and one black pawn that have each made
+Only switching on counts, not a restart. **The board has to be without any power for a moment**: with the USB cable
+plugged in, or with a charged battery and the switch on, it simply goes on running. Unplug USB, switch it off, wait a few
+seconds, switch it on. The USB console prints what it saw ("Start sign: ..."). Exactly one white and one black pawn that have each made
 one move, such as e4 and e5, change nothing: that is a game that has begun.
 
 **With a command:**

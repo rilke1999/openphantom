@@ -47,13 +47,34 @@ static bool keepsCrashing() {
 
 // Two pieces on the middle squares: Bluetooth, four: WiFi (StartSign.h). Only after power on:
 // a restart that changes the radio must not be undone by pieces that still stand there.
+// While the supply comes up, the board may start twice: the second start then says "voltage
+// dip". It counts too, if the first one did not get as far as this.
+RTC_NOINIT_ATTR static uint32_t signRead;
 static Matrix signSeen;
 static StartSign signOnBoard() {
-    if (esp_reset_reason() != ESP_RST_POWERON) return StartSign::None;
-    const Matrix m = core.look();
-    for (int i = 0; i < 5; i++) { delay(20); if (!(core.look() == m)) return StartSign::None; }    // a hand is still at work
-    signSeen = m;
-    return startSign(m.cell);
+    constexpr uint32_t DONE = 0x51617E57;
+    const esp_reset_reason_t why = esp_reset_reason();
+    const bool now = why == ESP_RST_POWERON || (why == ESP_RST_BROWNOUT && signRead != DONE);
+    signRead = DONE;
+    if (!now) return StartSign::None;
+    // The same picture six times in a row. Sensors may still settle, or a hand be at work: up to 2 s
+    signSeen = core.look();
+    int same = 0;
+    for (int i = 0; i < 100 && same < 5; i++) {
+        delay(20);
+        const Matrix m = core.look();
+        same = m == signSeen ? same + 1 : 0;
+        signSeen = m;
+    }
+    const StartSign s = same < 5 ? StartSign::None : startSign(signSeen.cell);
+    int pieces = 0, middle = 0, between = 0;
+    for (int r = 1; r <= 8; r++) for (int f = 1; f <= 8; f++) if (signSeen.cell[r][f]) {
+        pieces++;
+        if ((r == 4 || r == 5) && (f == 4 || f == 5)) middle++; else if (r > 2 && r < 7) between++;
+    }
+    Serial.printf("Start sign: %d pieces, %d on the middle squares, %d elsewhere on ranks 3 to 6%s\n",
+                  pieces, middle, between, same < 5 ? ", not steady" : "");
+    return s;
 }
 
 // Counts starts that were switched off again at once (config.h, RESET_STARTS).

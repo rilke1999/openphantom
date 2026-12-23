@@ -441,7 +441,7 @@ function showMode(){
 }
 async function setMode(m){
  if(m==='bluetooth'){
-  if(await sure('Bluetooth is for the original Phantom app. The board restarts, and this page and Simon are off until you go back to WiFi: switch it off, put pawns on d4, e4, d5 and e5, and switch it on.','Switch to Bluetooth')&&await post('/radio',{mode:'bluetooth'}))toast('The board restarts in Bluetooth mode. Open the Phantom app.');
+  if(await sure('Bluetooth is for the original Phantom app. The board restarts, and this page and Simon are off until you go back to WiFi: unplug USB, switch it off, put pawns on d4, e4, d5 and e5, and switch it on.','Switch to Bluetooth')&&await post('/radio',{mode:'bluetooth'}))toast('The board restarts in Bluetooth mode. Open the Phantom app.');
   return showMode();
  }
  const ok=await post('/engine',{enabled:m==='simon'});
