@@ -62,7 +62,16 @@ the lane at rank 4, and the sensor there saw it. The white pawn's diagonal stopp
 half way, with nothing in the way: the load of motor B, then at 250 mm/s, went from
 336 to 436. The readings are higher and swing more at speed, while at the real stops
 they fell to 2-4. In moves the firmware now stops only if the load falls to less than
-half. Homing keeps the stock rule. Not yet tried on the board.
+half. Homing keeps the stock rule, plus a second one for loads that fall in steps
+(see [the comparison](MOTION-COMPARISON.md)).
+
+**Third homing and the first complete capture, at speed 3.** With both changes: homing
+touched the bottom after 152.7 mm and the right after 187.6 mm, and both were confirmed
+by sensor. At the right the load of motor B fell from 154 to 0. At the bottom the
+homing rule answered to a rise instead, motor A from 132 to 214, so there the sensor
+is the better evidence. Then d2-d3, d7-e4 and d3xe4 ran without a false stop. After
+each move the sensors showed exactly the expected squares, the captured pawn in the
+lane at rank 4 included. One run each.
 
 ## Two board versions
 
@@ -94,7 +103,7 @@ Address map, auxiliary channels and a preliminary schematic: [MULTIPLEXERS.md](M
 ## Open
 
 - What GPIO 4 switches on version 2.
-- A complete capture, castling, centring and speeds 4 and 5 have not been tried on the real
+- Castling, centring and speeds 4 and 5 have not been tried on the real
   board.
 - How can homing avoid moving pieces?
 
