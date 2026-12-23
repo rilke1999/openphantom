@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "GameController.h"
 #include <esp_heap_caps.h>
+#include <simon_book_data.h>
 #include <esp_timer.h>
 
 using chess::Move;
@@ -16,6 +17,13 @@ struct Lock {
 constexpr size_t ARENA_TARGET = 64 * 1024;     // docs/ENGINE-API.md
 constexpr size_t HEAP_RESERVE = 100 * 1024;    // for WiFi, web server and JSON
 uint32_t nowUs() { return (uint32_t)esp_timer_get_time(); }
+
+// Simon's settings that have no effect here: we neither let it think on the person's
+// time nor use chess clocks, and it cannot resign or be offered a draw yet.
+bool usable(const char* name) {
+    for (const char* n : {"ponder", "reserve", "resign", "draws"}) if (!strcmp(n, name)) return false;
+    return true;
+}
 
 // NVS key of an engine setting: at most 15 characters.
 String extraKey(const char* name) { return (String("e_") + name).substring(0, 15); }
@@ -33,10 +41,13 @@ void GameController::begin() {
     simon_set_clock(nowUs);
     engineReady_ = arena_ && op_engine_init(arena_, arenaBytes_) == SIMON_OK;
     if (!engineReady_) engineError_ = arena_ ? "init_failed" : "no_memory";
-    for (int i = 0; i < simon_setting_count() && i < MAX_ENGINE_SETTINGS; i++) {
-        def_[i] = simon_setting(i);
-        val_[i] = settings_.loadExtra(extraKey(def_[i]->name).c_str(), def_[i]->preset);
-        engineSettings_ = i + 1;
+    if (engineReady_) simon_set_book(simon_book_data, simon_book_data_bytes);    // stays in flash
+    for (int i = 0; i < simon_setting_count() && engineSettings_ < MAX_ENGINE_SETTINGS; i++) {
+        const simon_setting_t* s = simon_setting(i);
+        if (!usable(s->name)) continue;
+        const int32_t v = settings_.loadExtra(extraKey(s->name).c_str(), s->preset);
+        def_[engineSettings_] = s;
+        val_[engineSettings_++] = v < s->min || v > s->max ? s->preset : v;       // stored by an older version
     }
     Serial.printf("Engine: %s, arena %u of %u free bytes (largest block %u)%s%s\n", op_engine_name(),
                   (unsigned)arenaBytes_, (unsigned)total, (unsigned)largest,
@@ -55,7 +66,8 @@ void GameController::taskTrampoline(void* p) {
         const MotionState m = g->core_.state();
         if (!m.busy && !m.queued) {
             g->watchBoard();
-            if (g->engineTurn()) g->think();
+            // Not homed, or no longer after a collision: Simon could not make its move.
+            if ((m.homed || OPENPHANTOM_SAFE_MODE) && g->engineTurn()) g->think();
         }
         vTaskDelay(pdMS_TO_TICKS(50));
     }
@@ -67,7 +79,7 @@ void GameController::taskTrampoline(void* p) {
 void GameController::resetHistory() {
     moves_ = 0; nkeys_ = 1; keys_[0] = board_.key();
     result_ = board_.result();
-    last_[0] = lastBy_[0] = 0;
+    last_[0] = lastBy_[0] = 0; opening_ = nullptr;
     detector_.reset();
 }
 
@@ -178,15 +190,18 @@ void GameController::think() {
         lim.base.max_millis = (uint32_t)settings_.get(Set::EngineMillis);
         lim.base.skill = SIMON_SKILL_FROM_SETTINGS;
         r = simon_begin(&lim);
-        if (r == 1) while ((r = op_engine_step(2000, &out)) == 0) {
+        // Anything more urgent interrupts a slice; the pause lets idle work run.
+        if (r == 1) while ((r = op_engine_step(10000, &out)) == 0) {
             if (gen_ != gen) { simon_abort(&out); break; }
             vTaskDelay(1);
         }
     }
     thinking_ = false;
+    const char* opening = r == 1 ? simon_opening() : nullptr;
 
     Lock l(lock_);
     if (gen_ != gen) return;                           // the game moved on meanwhile
+    if (opening) opening_ = opening;                   // the text lies in the book, in flash
     Move m; m.promo = out.promo;
     const int from = chess::parseSquare(out.from), to = chess::parseSquare(out.to);
     if (r == 1 && from >= 0 && to >= 0) {
@@ -227,6 +242,7 @@ void GameController::gameJson(JsonObject o) {
     o["result"] = chess::resultName(result_);
     o["moves"] = moves_;
     if (last_[0]) { o["last_move"] = String(last_); o["last_by"] = String(lastBy_); }
+    if (opening_) o["opening"] = opening_;
     o["board_matches"] = detector_.synced();
     o["engine_thinking"] = thinking_.load();
 }

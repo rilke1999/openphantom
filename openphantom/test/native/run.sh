@@ -4,6 +4,7 @@
 set -e
 cd "$(dirname "$0")/../.."
 out="$(mktemp -d)"; trap 'rm -rf "$out"' EXIT
-${CXX:-c++} -std=gnu++17 -O2 -Wall -Wextra -fsanitize=address,undefined -Iinclude \
-    test/native/test_core.cpp src/engine_dummy.cpp -o "$out/test_core"
+san="-O2 -g -Wall -Wextra -fsanitize=address,undefined"
+for f in lib/simon/src/*.c; do ${CC:-cc} -std=c11 $san -c "$f" -o "$out/$(basename "$f").o" & done; wait
+${CXX:-c++} -std=gnu++17 $san -Iinclude -Ilib/simon/src test/native/test_core.cpp "$out"/*.o -o "$out/test_core"
 "$out/test_core"

@@ -13,8 +13,13 @@
   h1{font-size:18px;margin:0}h1 span{color:var(--acc)}
   h2{font-size:15px;margin:0 0 10px}h3{font-size:13px;margin:16px 0 4px;color:var(--mut)}
   #dot{width:10px;height:10px;border-radius:50%;background:var(--bad)}#dot.on{background:var(--ok)}
-  main{max-width:1000px;margin:0 auto;padding:16px;display:grid;gap:16px;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:start}
+  main{margin:0 auto;padding:16px}
+  #play{display:grid;gap:16px;max-width:640px;margin:0 auto}
+  #settings{max-width:1000px;margin:0 auto;display:grid;gap:16px;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+  #settings>.bar{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center}.bar h2{font-size:18px;margin:0}
   .col{display:grid;gap:16px}
+  #mode{width:112px}#gear{display:grid;place-items:center;padding:7px}#gear[aria-expanded=true]{border-color:var(--acc);color:var(--acc)}
+  #homing{display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid var(--warn);border-radius:8px;padding:8px 12px;margin-top:12px;font-size:14px}
   section,details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
   summary{cursor:pointer;font-weight:600}details[open] summary{margin-bottom:10px}
   #safe,#untested,#login{display:none;background:#33290f;color:var(--warn);padding:10px 18px;font-size:14px}
@@ -31,7 +36,7 @@
   .mut{color:var(--mut);font-size:13px}p{margin:8px 0}
   dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0;font-size:14px}dt{color:var(--mut)}dd{margin:0;text-align:right}
   #board{display:grid;grid-template:repeat(8,minmax(0,1fr))/repeat(8,minmax(0,1fr));aspect-ratio:1;border-radius:6px;overflow:hidden}
-  #board button{all:unset;box-sizing:border-box;cursor:pointer;display:grid;place-items:center;position:relative;color:#11141b;font-size:min(7vw,38px);line-height:1}
+  #board button{all:unset;box-sizing:border-box;cursor:pointer;display:grid;place-items:center;position:relative;color:#11141b;font-size:min(8.5vw,54px);line-height:1}
   #board button:focus-visible{outline:3px solid var(--acc);outline-offset:-3px}
   #board .l{background:var(--l)}#board .d{background:var(--d)}#board .w{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000}
   #board .sel{box-shadow:inset 0 0 0 4px var(--acc)}#board .last{box-shadow:inset 0 0 0 3px var(--warn)}
@@ -43,23 +48,31 @@
   #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);max-width:92vw;background:#22402f;border:1px solid var(--ok);border-radius:8px;padding:10px 16px;z-index:2}
   #toast.bad{background:#472626;border-color:var(--bad)}
   #turn{font-weight:600;margin:10px 0 0}
-  @media(max-width:760px){main{grid-template-columns:minmax(0,1fr)}}
+  @media(max-width:760px){#settings{grid-template-columns:minmax(0,1fr)}header{gap:7px;padding:10px 12px}#fw{display:none}h1{font-size:16px}#mode{width:86px}header button,#mode{padding:7px 9px}}
 </style>
 </head>
 <body>
 <header>
   <div id="dot"></div><h1>Open<span>Phantom</span></h1><span id="fw" class="mut">connecting</span>
   <button class="stop" onclick="post('/stop')">Stop</button>
+  <select id="mode" aria-label="Who moves the pieces" onchange="setMode(this.value)">
+    <option value="bluetooth" disabled>Bluetooth (not built yet)</option><option value="wifi">WiFi</option><option value="simon">Simon</option>
+  </select>
+  <button id="gear" aria-label="Settings" title="Settings" aria-controls="settings" aria-expanded="false" onclick="location.hash=location.hash==='#settings'?'':'settings'">
+    <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="11" cy="11" r="8" stroke-width="3.4" stroke-dasharray="3.14 3.14"/><circle cx="11" cy="11" r="5" stroke-width="3"/></svg>
+  </button>
 </header>
 <div id="login">This board has a password. The user name is <b>phantom</b>. <button onclick="location.reload()">Log in</button></div>
 <div id="untested"></div>
 <div id="safe">Safe mode: motors and magnet are locked in this firmware build. Sensors, game and settings work; make the engine's moves by hand.</div>
 <div id="toast" role="status" hidden></div>
-<main id="main">
-  <div class="col">
+<main>
+  <div id="play">
     <section>
       <div id="board" aria-label="Chess board"></div>
       <p id="turn" aria-live="polite"></p>
+      <p id="opening" class="mut" hidden></p>
+      <div id="homing" hidden><span>The board has to find its zero point before it can move pieces or Simon can play.</span><button class="mot main" onclick="post('/home')">Home</button></div>
       <p class="mut">Click a piece, then its target. Green dot: the sensor sees a piece. Red dot: the sensor and the game disagree.</p>
       <div class="btns">
         <button class="main" onclick="post('/game/new')">New game</button>
@@ -72,9 +85,11 @@
     </section>
     <section><h2>Events</h2><pre id="log"></pre></section>
   </div>
-  <div class="col">
+  <div id="settings" hidden>
+    <div class="bar"><h2>Settings</h2><button onclick="location.hash=''">Back to the board</button></div>
+    <div class="col">
     <section>
-      <h2>Engine</h2>
+      <h2>Simon</h2>
       <p class="mut" id="ename"></p>
       <form id="engine" onsubmit="saveEngine(event)"></form>
     </section>
@@ -86,6 +101,8 @@
         <button class="mot" onclick="post('/centre')">Centre the pieces</button>
       </div>
     </section>
+    </div>
+    <div class="col">
     <details><summary>Motion settings</summary><form id="config" onsubmit="saveConfig(event)"></form></details>
     <details id="wifi" ontoggle="if(this.open)loadNets()"><summary>WiFi</summary>
       <p class="mut" id="wifinote"></p>
@@ -112,6 +129,7 @@
       <p class="mut">Without this page: unplug the cable, switch the board on, wait two seconds, switch it off, wait two seconds. Do this four times, then switch it on and leave it on.</p>
       <div class="btns"><button class="stop" style="margin:0" onclick="resetAll()">Reset all settings</button></div>
     </details>
+    </div>
   </div>
 </main>
 <script>
@@ -158,9 +176,10 @@ async function refresh(){
     document.querySelectorAll('.mot').forEach(b=>b.disabled=safe);
     $('status').replaceChildren(...[['State',s.state],['Homed',s.homed?'yes':'no'],['Motor drivers',s.drivers_answered?'answering':'no answer'],
       ['Pieces seen',s.pieces_detected],['Battery',s.battery_pct==null?'unknown':s.battery_pct+' %'+(s.charging?', charging':s.charged?', charged':s.external_power?', plugged in':'')],['Address',s.hostname+'.local, '+s.ip]].flatMap(([k,v])=>[el('dt',{textContent:k}),el('dd',{textContent:v})]));
+    $('homing').hidden=safe||s.homed||s.state!=='idle';
     if(!$('hn').value)$('hn').value=s.hostname;
     stored=s.wifi_ssid;
-    if(s.setup_ap&&!setupShown){setupShown=true;$('wifi').className='first';$('main').prepend($('wifi'));$('wifi').open=true;}
+    if(s.setup_ap&&!setupShown){setupShown=true;$('wifi').className='first';document.querySelector('.bar').after($('wifi'));$('wifi').open=true;location.hash='settings';}
     $('ownrow').hidden=s.password_set;$('pwoff').hidden=!s.password_set;
     $('wifinote').textContent=s.wifi_error?'Could not join "'+s.wifi_ssid+'": '+(ERR[s.wifi_error]||s.wifi_error):s.setup_ap?'Choose your WiFi network, so that the board can join it.':'Joined "'+s.wifi_ssid+'".';
     $('pwnote').textContent=(s.password_set?'A password is set.':'No password: everyone in your network can use the board.')+' The user name is always "phantom". Do not reuse an important password: the connection is not encrypted.';
@@ -186,6 +205,7 @@ function draw(){
     b.append(q);if(focus===s)q.focus();
   }
   const R={checkmate:'Checkmate',stalemate:'Stalemate',repetition:'Draw by repetition',fifty_moves:'Draw by the fifty-move rule',material:'Draw, not enough material'};
+  $('opening').hidden=!game.opening;$('opening').textContent='Opening: '+game.opening;
   $('turn').textContent=game.result!=='ongoing'?(R[game.result]||''):(game.turn==='white'?'White':'Black')+' to move'+(game.check?', check':'')+(game.engine_thinking?', engine is thinking':'')+(last?' (last: '+last+' by '+game.last_by+')':'');
 }
 function click(s,c){
@@ -218,13 +238,29 @@ async function loadForms(){
   eng=await get('/engine');
   $('ename').textContent=eng.name+(eng.error?': '+say(eng):'')+', '+Math.round(eng.arena_bytes/1024)+' KB of memory';
   const side=el('select',{name:'side'},el('option',{value:'white',textContent:'White'}),el('option',{value:'black',textContent:'Black'}));side.value=eng.side;
-  $('engine').replaceChildren(el('label',{},'Engine plays',el('input',{type:'checkbox',name:'enabled',checked:eng.enabled})),el('label',{},'Engine colour',side),
+  showMode();
+  $('engine').replaceChildren(el('label',{},'Simon plays',side),
     el('label',{},'Time per move (ms)',el('input',{type:'number',name:'max_millis',min:50,max:600000,value:eng.max_millis,required:true})),
     ...rows(eng.settings.filter(s=>s.name!=='move_time')),saveRow());
 }
 async function saveConfig(e){e.preventDefault();if(await post('/config',values(e.target,cfg)))done('Settings saved');}
 async function saveEngine(e){e.preventDefault();const f=e.target.elements;
-  if(await post('/engine',{enabled:f.enabled.checked,side:f.side.value,max_millis:+f.max_millis.value,settings:values(e.target,eng.settings.filter(s=>s.name!=='move_time'))}))done('Engine settings saved');}
+  if(await post('/engine',{side:f.side.value,max_millis:+f.max_millis.value,settings:values(e.target,eng.settings.filter(s=>s.name!=='move_time'))}))done('Simon\'s settings saved');}
+// Who moves the pieces: this page and the API alone, or Simon as the opponent.
+function showMode(){
+  $('mode').value=eng&&eng.enabled?'simon':'wifi';
+}
+async function setMode(m){
+  const ok=await post('/engine',{enabled:m==='simon'});
+  try{eng=await get('/engine');}catch(e){}
+  showMode();
+  if(ok)done(m==='simon'?'Simon plays '+eng.side+'.':'Moves come from this page or the API.');
+}
+function view(){
+  const on=location.hash==='#settings';
+  $('settings').hidden=!on;$('play').hidden=on;$('gear').setAttribute('aria-expanded',on);scrollTo(0,0);
+}
+addEventListener('hashchange',view);view();
 // Networks the board can see. The search takes a moment, so ask until it is done.
 async function loadNets(search){
   if(search)await post('/networks');

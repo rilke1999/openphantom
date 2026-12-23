@@ -128,22 +128,23 @@ const char *op_engine_name(void);
 
 ## Simon: the extended interface
 
-The firmware uses the additional calls in `openphantom/include/simon.h`: a
+The engine is [Simon](../openphantom/lib/simon/README.md) 0.2.1. The firmware uses the
+additional calls in `openphantom/lib/simon/src/simon.h`: a
 microsecond clock, sliced search (`simon_begin` / `op_engine_step` /
 `simon_abort`), the move history (for repetitions) and the settings table, from
 which the web page builds its form. With no legal move `op_engine_step` returns
 `SIMON_E_NO_MOVE`, because its 0 means "call again".
 
-Until the engine is ready, `openphantom/src/engine_dummy.cpp` implements both
-headers and plays random legal moves. To replace it, add the engine sources to
-`openphantom/src/` and build with `-DOPENPHANTOM_ENGINE_SIMON`.
+With its opening book it adds about 47 KB to the firmware. Not used yet: thinking on
+the person's time, chess clocks, resigning and draw offers. The settings for these are
+therefore not shown.
 
 ## Firmware side (for reference — not the engine's concern)
 
 - The firmware registers the engine, reserves the arena, and exposes a REST
   endpoint `POST /api/v1/engine` to enable it and set side, time and settings.
 - On the engine's turn: firmware sets the starting position, replays the game,
-  loops `op_engine_step` in slices of 2 ms, checks the answer, then executes the move via `MotionCore.moveSquare`, routing
+  loops `op_engine_step` in slices of 10 ms, checks the answer, then executes the move via `MotionCore.moveSquare`, routing
   captures to the outer lane.
 - An invalid or illegal engine move is rejected and surfaced over the event
   stream rather than driven to the motors.

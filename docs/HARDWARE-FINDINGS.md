@@ -119,6 +119,14 @@ tries several times and later changes to a much stronger one.
 **5 seconds to find `openphantom.local`.** Computers and phones ask for an IPv4 and an
 IPv6 address and wait for both. Since the board also has an IPv6 address, it takes 4 ms.
 
+## Simon on the real board
+
+Measured with Simon 0.2.1 in the safe-mode build, so without any motion, black against a
+player of random moves, with 64 KB of memory and 3 s per move: at level 8 (Casual 5) a
+reply typically took 0.12 s (median of 11, longest 0.23 s) and the game ended in
+checkmate; at level 20 2.4 s (median of 10, longest 3.1 s). The lowest free memory was
+52 KB. Simon's own moves with motors have only been tried in the emulator so far.
+
 ## Two board versions
 
 The stock 3.x firmware holds two pin assignments and picks one at start:

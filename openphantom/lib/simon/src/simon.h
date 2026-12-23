@@ -24,7 +24,7 @@ extern "C" {
 #endif
 
 /* Grows by one whenever this header gains something; nothing is ever removed. */
-#define SIMON_API 1
+#define SIMON_API 2
 
 enum {
     SIMON_OK         =  0,
@@ -59,8 +59,9 @@ void simon_set_clock(simon_clock_fn now_us);
 
 typedef struct {
     op_engine_limits_t base;     /* as received; skill may be ..FROM_SETTINGS */
-    uint32_t remaining_ms;       /* chess clock of the side to move, 0 = none */
-    uint32_t increment_ms;       /* added after each move                     */
+    uint32_t remaining_ms;       /* until the flag of the side to move falls,
+                                    0 = no chess clock                        */
+    uint32_t increment_ms;       /* comes back after the move (also a delay)  */
     uint32_t max_nodes;          /* positions to search, 0 = no cap;
                                     with a fixed seed this is repeatable      */
     uint16_t moves_to_go;        /* moves to the next time control, 0 = all   */
@@ -76,6 +77,22 @@ int simon_begin(const simon_limits_t *limits);
 /* Ends a sliced search now.  Returns 1 with the best move so far in *out - a
  * legal move even if not a single step was made - or 0 if there is none. */
 int simon_abort(op_move_t *out);
+
+/* ---- Thinking on the person's time --------------------------------------- */
+
+/* Call it when the engine's move has been made and the person is to move.  The
+ * engine guesses the reply (in *guess, which may be NULL) and thinks about its
+ * own answer to it in the same slices: op_engine_step works on and returns 0
+ * every time.
+ *
+ * Nothing else changes for the firmware.  It reports the person's move with
+ * simon_make_move and starts the engine with simon_begin or op_engine_bestmove
+ * as usual.  If the guess was right, that search goes on instead of beginning
+ * anew, and the time already spent counts; if not, the engine starts afresh.
+ *
+ * Returns 1 = thinking, 0 = nothing to think about (no guess, the reply leads
+ * into the opening book, the setting "ponder" is off), <0 = error. */
+int simon_ponder(const simon_limits_t *limits, op_move_t *guess);
 
 /* ---- The game ----------------------------------------------------------- */
 
@@ -100,6 +117,13 @@ int simon_state(void);           /* a simon_state_t, or <0                    */
 int simon_in_check(void);        /* 1 = the king of the side to move          */
 int simon_side_to_move(void);    /* 0 = White, 1 = Black                      */
 
+/* Can this side still give mate by any series of moves?  When the time of one
+ * side has run out and this is 0 for the other, the game is drawn. */
+int simon_can_mate(int side);
+
+/* These questions, and the ones below, may be asked while a search is under
+ * way: they are about the game, not about what the engine is looking at. */
+
 /* Legal moves of the piece on `square` ("e2"), or of all pieces if NULL.
  * Writes at most `max` of them and returns how many there are; a promotion
  * counts as four moves.  No position has more than 218. */
@@ -121,8 +145,10 @@ typedef struct {
     uint32_t  nodes;             /* positions searched                        */
     uint32_t  micros;            /* time used, 0 without a clock              */
     uint8_t   from_book;
-    uint8_t   resign;            /* 1 = the engine would give up here         */
-    uint8_t   accept_draw;       /* 1 = the engine would take a draw here     */
+    uint8_t   resign;            /* 1 = the engine gives up: hopeless for the
+                                    third move running (setting "resign")     */
+    uint8_t   accept_draw;       /* 1 = the engine takes a draw if offered now
+                                    (setting "draws")                         */
     uint8_t   pv_length;
     op_move_t pv[SIMON_PV_MAX];  /* the line expected; pv[0] is the move      */
 } simon_info_t;
@@ -150,6 +176,21 @@ int simon_setting_count(void);
 const simon_setting_t *simon_setting(int index);         /* NULL past the end */
 int simon_get(const char *name, int32_t *value);
 int simon_set(const char *name, int32_t value);
+
+/* ---- Opening book ------------------------------------------------------- */
+
+/* Hands the engine the bytes of a book (book/FORMAT.md), which must stay in
+ * place: they are read where they are, flash included.  NULL takes the book
+ * away.  Call after op_engine_init.  SIMON_E_ARGUMENT if the bytes are no book.
+ * The settings "book", "variety" and "repertoire" say whether and how it is
+ * used.  Call it before the first move of a game: names count from there. */
+int simon_set_book(const void *bytes, size_t length);
+
+/* What the opening is called, for a display: "Sicilian, Dragon".  Plain ASCII,
+ * at most 63 letters.  It becomes more exact as the game goes on and then
+ * stays.  NULL as long as it has no name, or if the book has none.  The text
+ * lies in the bytes of the book. */
+const char *simon_opening(void);
 
 /* ---- Memory ------------------------------------------------------------- */
 

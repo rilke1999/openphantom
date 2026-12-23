@@ -108,7 +108,9 @@ memory and whether the router answers.
 - `POST /game/new` `{fen?}`
 - `POST /game/move` `{move: "e2e4", physical?: true}`: `physical: false` only
   records the move. Promotions default to a queen (`e7e8n` for others).
+- `GET /game` also has `opening`, its name, once Simon has recognised it.
 - `GET /engine`: name, memory, colour, time, and the engine's own settings.
+- Simon moves only while the board is homed (a safe-mode build does not need that).
 - `POST /engine` `{enabled?, side?, max_millis?, settings?: {level: 5}}`
 
 Moves made by hand are recognised once the board has matched the game position

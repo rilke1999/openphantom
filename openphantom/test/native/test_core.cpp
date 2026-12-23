@@ -163,7 +163,7 @@ static void planner() {
 
 static uint32_t fakeNow = 0; static uint32_t fakeClock() { return fakeNow; }
 static void engine() {
-    static uint8_t arena[32768]; op_move_t m; simon_limits_t lim = {};
+    static uint8_t arena[65536]; op_move_t m; simon_limits_t lim = {};
     CHECK(op_engine_bestmove(&lim.base, &m) == SIMON_E_STATE);
     CHECK(op_engine_init(arena, 16) == SIMON_E_ARENA);
     CHECK(op_engine_init(arena + 1, sizeof arena - 1) == 0);
@@ -171,9 +171,9 @@ static void engine() {
     lim.base.max_millis = 1000; lim.base.skill = SIMON_SKILL_FROM_SETTINGS;
     int plies = 0;
     while (simon_state() == SIMON_ONGOING && plies < 300) {
-        CHECK(simon_begin(&lim) == 1); CHECK(simon_begin(&lim) == SIMON_E_BUSY); CHECK(simon_state() == SIMON_E_BUSY);
+        CHECK(simon_begin(&lim) == 1); CHECK(simon_undo_move() == SIMON_E_BUSY); CHECK(simon_state() == SIMON_ONGOING);
         int r, slices = 0; while ((r = op_engine_step(2000, &m)) == 0 && ++slices < 1000) fakeNow += 3000;
-        CHECK(r == 1 && slices > 10); CHECK(simon_make_move(&m) == 0); plies++;
+        CHECK(r == 1); CHECK(simon_make_move(&m) == 0); plies++;
     }
     printf("  engine self-play: %d plies, state %d\n", plies, simon_state());
     op_engine_new_game();

@@ -23,8 +23,8 @@ built yet, so that the original app can work again.
 
 > Status: **experimental, but it plays.** Homing, moves, a capture and castling have
 > worked on one real board, of mainboard version 2, each of them only a few times
-> ([findings](../docs/HARDWARE-FINDINGS.md)). Bluetooth is not implemented yet, and the
-> engine is a stand-in that plays random moves. The default build is **safe mode**: it
+> ([findings](../docs/HARDWARE-FINDINGS.md)). Bluetooth is not implemented yet. The
+> chess engine [Simon](lib/simon/README.md) plays on the board itself. The default build is **safe mode**: it
 > reads the sensors but moves nothing.
 
 ## Why

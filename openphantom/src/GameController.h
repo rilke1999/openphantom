@@ -48,6 +48,7 @@ private:
     int           nkeys_ = 0;
     chess::Result result_ = chess::Result::Ongoing;
     char          last_[6] = "", lastBy_[8] = "";
+    const char*   opening_ = nullptr;                  // its name, if Simon knows it
     chess::MoveDetector detector_{12};                 // 12 ticks = 0.6 s at rest
     const char*   engineError_ = nullptr;
     std::atomic<uint32_t> gen_{0};                     // changes whenever a search is out of date

@@ -1,14 +1,6 @@
 // openphantom_engine.h  — implemented by the engine, called by the firmware.
 // The contract as received.  The include guard is the only change: without it a
 // file that includes both this header and simon.h does not compile.
-//
-// This is the stable ABI seam between the firmware and a local chess engine.
-// A firmware that includes ONLY this header links and plays against any engine
-// that implements these symbols (see src/engine_null.cpp for the trivial one).
-// The optional, richer surface a particular engine may add lives in its own
-// header (e.g. simon.h) and never changes what is below.
-//
-// Full spec and rationale: docs/ENGINE-API.md.
 #ifndef OPENPHANTOM_ENGINE_H
 #define OPENPHANTOM_ENGINE_H
 
@@ -35,7 +27,7 @@ typedef struct {
 // use ONLY this memory. Returns 0 on success, <0 on error (e.g. arena too small).
 int  op_engine_init(void *arena, size_t arena_bytes);
 
-// Start a fresh game (reset any internal state, clear the TT).
+// Start a fresh game (reset any internal state, clear the TT). 
 void op_engine_new_game(void);
 
 // Set the position to think about, as Forsyth–Edwards Notation (FEN), including
