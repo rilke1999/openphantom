@@ -35,6 +35,7 @@ The gears are small, so this comes first.
 - After a stop: home and finish the interrupted move, instead of leaving game and board
   different.
 - Centre after homing, and also pieces that no sensor sees.
+- Step pulses from a timer instead of a waiting loop, so that nothing can disturb them.
 
 **Goals:** 500 moves in a row on a real board without a false stop. In emulation, every
 obstacle stops the motors within 5 mm. All 32 pieces visible after centring, 20 times out of 20.
@@ -67,8 +68,10 @@ does with the stock firmware. The protocol is described in [API.md](API.md).
 - Compare both firmwares side by side in emulation: the same Bluetooth commands have to
   give the same answers and equivalent movements ([method](../sim/esp32sim/README.md)).
 - Then the real app: connect, new game, moves of both sides, captures, castling, settings.
-- Memory for Bluetooth next to WiFi and Simon has to be found first. If everything at once
-  does not fit, the menu on the page chooses the mode.
+- Bluetooth and WiFi together do not leave enough memory next to Simon
+  ([audit](MEMORY-AND-RADIO.md)). Proposed: one firmware with two modes, WiFi or Bluetooth,
+  Simon in both; changing the mode restarts the board.
+- Larger program slots first: with Bluetooth the present one would be 98 to 99 % full.
 - The app's own firmware update must not damage the board or our settings.
 
 **Goals:** every command in API.md compared, no unexplained difference. 5 complete games with

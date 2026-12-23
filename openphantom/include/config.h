@@ -133,6 +133,7 @@ static constexpr SpeedClass SPEED_HOMING = 0, SPEED_MIN = 1, SPEED_DEFAULT = 3, 
 
 // Placing a piece as the stock firmware does. [LIVE, in emulation]
 static constexpr float OVERSHOOT_MM = 3;       // the piece trails its magnet, so go this far beyond
+static constexpr uint32_t BLIND_MS  = 150;     // so long without a load reading: stop
 static constexpr int   MAX_LOST     = 12;      // centring: so many unseen pieces are looked for, else none
 static constexpr float RETREAT_MM   = 10;      // then away from it, towards the board centre: iron still attracts
 

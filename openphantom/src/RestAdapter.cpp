@@ -8,6 +8,7 @@
 
 // Below this, no more pages and queries: running out of memory restarts the board.
 static constexpr size_t LOW_MEMORY = 28 * 1024;
+static constexpr size_t LOW_BLOCK  = 8 * 1024;  // the largest piece: a reply needs up to 4 KB in one
 static constexpr int    MAX_PAGES  = 3;         // sent at the same time, each needs up to 15 KB
 
 static void reply(AsyncWebServerRequest* r, int code, const JsonDocument& d) {
@@ -57,6 +58,7 @@ void RestAdapter::post(const char* path, BodyFn fn) {
         fn(r, j.as<JsonObjectConst>());
     });
     h->setMethod(HTTP_POST);
+    h->setMaxContentLength(2048);
     server_.addHandler(h);
 }
 
@@ -75,7 +77,7 @@ void RestAdapter::begin() {
     login_.begin();
     server_.addMiddleware([this](AsyncWebServerRequest* r, ArMiddlewareNext next) {
         // Commands always pass, so that "stop" works.
-        if (r->method() == HTTP_GET && freeMemory() < LOW_MEMORY) replyBusy(r);
+        if (r->method() == HTTP_GET && (freeMemory() < LOW_MEMORY || largestMemory() < LOW_BLOCK)) replyBusy(r);
         else if (net_.isAccessPoint() && foreignName(r->host())) r->redirect(String("http://") + WiFi.softAPIP().toString() + "/");
         else if (login_.allowed(r)) next();
         else login_.refuse(r);
@@ -177,7 +179,7 @@ void RestAdapter::begin() {
 }
 
 void RestAdapter::tick() {
-    ws_.cleanupClients();
+    ws_.cleanupClients(4);
     if (restartAt_ && (int32_t)(millis() - restartAt_) >= 0) {
         if (eraseFirst_) { settings_.forget(); net_.forget(); }      // this drops the WiFi connection
         net_.leave();
@@ -295,6 +297,7 @@ void RestAdapter::postPassword(AsyncWebServerRequest* r, JsonObjectConst b) {
     if (!b["password"].is<const char*>()) { replyError(r, 400, "bad_page_password"); return; }
     const String p = b["password"].as<const char*>();
     if (p.length() && !Login::acceptable(p)) { replyError(r, 400, "bad_page_password", "8 to 63 plain characters"); return; }
+    if (core_.state().busy) { replyError(r, 409, "busy"); return; }     // writes to flash
     login_.setPassword(p);
     replyOk(r);
     ws_.closeAll();                                       // everyone has to log in again

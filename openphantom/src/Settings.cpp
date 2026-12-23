@@ -16,6 +16,8 @@ static const SettingDef DEFS[] = {
     { "engine_side",   "Engine colour (0 white, 1 black)",    "engine", 0,   1,     1 },
     { "engine_ms",     "Engine time per move (ms)",           "engine", 50,  600000, 3000 },
 };
+static constexpr uint32_t EXTRAS = 1u << 31;
+static_assert((int)Set::Count < 31, "one bit each in changed_");
 static_assert(sizeof DEFS / sizeof DEFS[0] == (size_t)Set::Count, "one line per setting");
 
 const SettingDef& Settings::def(int i) { return DEFS[i]; }
@@ -34,6 +36,30 @@ void Settings::begin() {
 bool Settings::set(Set id, int32_t v) {
     const SettingDef& d = DEFS[(int)id];
     if (v < d.min || v > d.max) return false;
-    if (values_[(int)id] != v) { values_[(int)id] = v; prefs_.putInt(d.key, v); }
+    if (values_[(int)id] != v) { values_[(int)id] = v; changed_ |= 1u << (int)id; }
     return true;
+}
+void Settings::saveExtra(const char* key, int32_t v) {
+    xSemaphoreTake(lock_, portMAX_DELAY);
+    bool known = false;
+    for (Extra& e : extras_) if (e.key == key) { e.value = v; known = true; }
+    if (!known) extras_.push_back({ key, v });
+    xSemaphoreGive(lock_);
+    changed_ |= EXTRAS;
+}
+void Settings::flush() {
+    if (!changed_) return;
+    const uint32_t c = changed_.exchange(0);
+    for (int i = 0; i < count(); i++) if (c >> i & 1) prefs_.putInt(DEFS[i].key, values_[i]);
+    if (!(c & EXTRAS)) return;
+    xSemaphoreTake(lock_, portMAX_DELAY);
+    const std::vector<Extra> list = std::move(extras_);
+    extras_.clear();
+    xSemaphoreGive(lock_);
+    for (const Extra& e : list) prefs_.putInt(e.key.c_str(), e.value);
+}
+void Settings::forget() {
+    xSemaphoreTake(lock_, portMAX_DELAY); extras_.clear(); xSemaphoreGive(lock_);
+    changed_ = 0;
+    prefs_.clear();
 }

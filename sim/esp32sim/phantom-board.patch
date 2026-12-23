@@ -38,10 +38,10 @@ index 11c12b0..27c867b 100644
          return Some(Box::new(ros_driver::RosDriver::with_sim(addr)));
 diff --git a/esp32/src/board/phantom.rs b/esp32/src/board/phantom.rs
 new file mode 100644
-index 0000000..07c6c9f
+index 0000000..b1e6cf3
 --- /dev/null
 +++ b/esp32/src/board/phantom.rs
-@@ -0,0 +1,577 @@
+@@ -0,0 +1,583 @@
 +//! The Phantom chessboard's mainboard (ESP32-D0WDQ6): a magnet carriage under the board on a
 +//! CoreXY belt drive, which moves the pieces, and a magnetic sensor under every square.
 +//!
@@ -67,7 +67,7 @@ index 0000000..07c6c9f
 +//! `--board phantom[,rev=1|2][,fen=PLACEMENT][,wall=MM@SECONDS][,log=FILE]`: `fen` sets the pieces,
 +//! `wall` puts an obstacle at x = MM from that time on, met when moving right, `at=X/Y` is where the
 +//! carriage starts, `see=MM` how far a sensor sees its magnets, `off=e2/DX/DY` moves a piece off the
-+//! middle of its square (may be repeated), `log` writes a timeline: `seconds kind key=value ...`.
++//! middle of its square (may be repeated), from `mute=SECONDS` on the drivers do not answer, `log` writes a timeline: `seconds kind key=value ...`.
 +use esp_soc::board::{BoardEdge, BoardModel};
 +use esp_soc::uart::{UartInput, UartRoute};
 +use std::collections::VecDeque;
@@ -222,6 +222,8 @@ index 0000000..07c6c9f
 +
 +pub struct Phantom {
 +    /// An obstacle for the carriage: millimetres and the cycle from which it is there.
++    /// From this time on the drivers do not answer over UART.
++    mute: Option<u64>,
 +    wall: Option<(f64, u64)>,
 +    /// How far from its middle a sensor sees one of the carriage's magnets.
 +    see: f64,
@@ -254,6 +256,7 @@ index 0000000..07c6c9f
 +    pub fn with_options(options: &str) -> Result<Self, String> {
 +        let (mut pins, mut log, mut fen) = (REV2, None, START_FEN);
 +        let mut wall = None;
++        let mut mute = None;
 +        let (mut at, mut see) = (None, MAGNET_SENSOR_MM);
 +        let mut off = Vec::new();
 +        for o in options.split(',').skip(1) {
@@ -268,6 +271,7 @@ index 0000000..07c6c9f
 +                    at = Some((x, y));
 +                }
 +                Some(("see", r)) => see = r.parse::<f64>().map_err(|_| format!("see={r}: expected millimetres"))?,
++                Some(("mute", t)) => mute = Some((t.parse::<f64>().map_err(|_| format!("mute={t}: expected seconds"))? * CPU_HZ as f64) as u64),
 +                Some(("off", o)) => {
 +                    let mut part = o.split('/');
 +                    let square = part.next().map(str::as_bytes).filter(|s| s.len() == 2 && (b'a'..=b'h').contains(&s[0]) && (b'1'..=b'8').contains(&s[1]));
@@ -280,7 +284,7 @@ index 0000000..07c6c9f
 +                    let number = |t: &str| t.parse::<f64>().map_err(|_| format!("wall={w}: expected MM@SECONDS"));
 +                    wall = Some((number(at)?, (number(from)? * CPU_HZ as f64) as u64));
 +                }
-+                _ => return Err(format!("unknown option '{o}'; phantom takes rev=1, rev=2, fen=PLACEMENT, wall=MM@SECONDS, at=X/Y, see=MM, off=SQUARE/DX/DY and log=FILE")),
++                _ => return Err(format!("unknown option '{o}'; phantom takes rev=1, rev=2, fen=PLACEMENT, wall=MM@SECONDS, at=X/Y, see=MM, mute=SECONDS, off=SQUARE/DX/DY and log=FILE")),
 +            }
 +        }
 +        let mut board = Self::new(pins, log).map_err(|e| format!("cannot write the log: {e}"))?;
@@ -291,6 +295,7 @@ index 0000000..07c6c9f
 +            p.y += dy;
 +        }
 +        board.wall = wall;
++        board.mute = mute;
 +        board.see = see;
 +        if let Some((x, y)) = at {
 +            board.drivers[0].units = ((y - x) * UNITS_PER_MM) as i64;
@@ -303,7 +308,7 @@ index 0000000..07c6c9f
 +        drivers[0].units = ((START_MM[1] - START_MM[0]) * UNITS_PER_MM) as i64;
 +        drivers[1].units = ((START_MM[1] + START_MM[0]) * UNITS_PER_MM) as i64;
 +        Ok(Phantom {
-+            pins, wall: None, see: MAGNET_SENSOR_MM, shorted: 0, drivers, output: 0, packet: Vec::new(), last_byte: 0, line_free: 0, reply: VecDeque::new(), magnet: None, strength: [0; 4], enabled: 0, next_look: 0, pieces: place(START_FEN).unwrap_or_default(), held: None,
++            pins, mute: None, wall: None, see: MAGNET_SENSOR_MM, shorted: 0, drivers, output: 0, packet: Vec::new(), last_byte: 0, line_free: 0, reply: VecDeque::new(), magnet: None, strength: [0; 4], enabled: 0, next_look: 0, pieces: place(START_FEN).unwrap_or_default(), held: None,
 +            levels: [true; 5], edges: Vec::new(), moving: None, next_sample: 0, reads: 0,
 +            log: log.map(std::fs::File::create).transpose()?.map(std::io::BufWriter::new),
 +        })
@@ -471,6 +476,7 @@ index 0000000..07c6c9f
 +            if reg == 0x41 { self.note(end, format_args!("sg m={} value={}", i + 1, u32::from_be_bytes(v))); }
 +            let mut out = vec![5, 0xff, reg, v[0], v[1], v[2], v[3]];
 +            out.push(crc(&out));
++            if self.mute.is_some_and(|m| end >= m) { return; }
 +            for (n, b) in out.into_iter().enumerate() { self.reply.push_back((end + (8 + 10 * (n as u64 + 1)) * bit, baud, b)); }
 +        }
 +    }

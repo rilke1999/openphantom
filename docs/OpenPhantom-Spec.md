@@ -16,7 +16,6 @@ Version 0.1 (draft), 2026-12-23. Derived by interoperability reverse-engineering
 - Be flashable without opening the case (USB-C, or BLE OTA while stock firmware is still present).
 
 **Non-goals**
-- Shipping a chess engine on-device (clients bring their own engine; the board is an actuator + sensor).
 - Reproducing the vendor cloud, accounts, or firmware-update server.
 - Bit-for-bit emulation of every vendor app screen — compatibility mode targets core play, not vendor analytics.
 
@@ -302,7 +301,7 @@ openphantom/
    └─ index.html         # web UI (§9), built into the firmware
 ```
 
-Partitions: default dual-OTA (two ~1.3 MB app slots) + LittleFS for the UI and logs — fits comfortably in 4 MB.
+Partitions: default dual-OTA (two ~1.3 MB app slots) and a file system, unused so far (the UI is built in). With Bluetooth the slots get too small: see [memory and radio](MEMORY-AND-RADIO.md).
 
 ---
 

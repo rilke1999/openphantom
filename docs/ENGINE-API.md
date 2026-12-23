@@ -14,7 +14,7 @@ it through `MotionCore`.
 | MCU | ESP32-D0WDQ6, dual-core Xtensa **LX6 @ 240 MHz** |
 | FPU | **single-precision only** — no hardware `double`; avoid doubles |
 | PSRAM | **none** (ESP32-WROOM-32 module) — internal SRAM only |
-| Flash | 4 MB, dual-OTA; **~365 KB free in the active app slot** today |
+| Flash | 4 MB, dual-OTA; **about 245 KB free in the app slot**, engine included; Bluetooth will need nearly all of it |
 | SPIFFS | ~1.40 MB data partition (available for an opening book, if wanted) |
 | Toolchain | xtensa-esp32 GCC (ESP-IDF 4.4 / Arduino), C or C++ |
 
@@ -22,8 +22,8 @@ it through `MotionCore`.
 
 Measured from the current firmware build (app 71% full, RAM 14% static):
 
-- **Code (flash):** target **≤ 128 KB**, hard ceiling **256 KB**. ~365 KB is free
-  in the live app slot; staying ≤128 KB leaves margin for firmware growth.
+- **Code (flash):** target **≤ 64 KB** with the opening book (Simon 0.2.1: about 47 KB), because
+  Bluetooth fills the rest of the slot ([memory and radio](MEMORY-AND-RADIO.md)).
 - **Working RAM:** the firmware hands the engine **one fixed arena** at startup:
   **64 KB** (65,536 bytes), contiguous internal SRAM. Earlier versions of this
   document named 128 and then 108 KB. That was too much: WiFi ran out of memory and the

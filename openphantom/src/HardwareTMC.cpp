@@ -26,6 +26,13 @@ bool HardwareTMC::begin() {
     }
     applyTier(SPEEDS[SPEED_HOMING].setup);
     release();                          // no current until the first move
+    // Here and not at the first move: without this task nothing would feel a
+    // collision, so if there is no memory for it, nothing may move.
+    bus_ = xSemaphoreCreateMutex();
+    if (!bus_ || xTaskCreatePinnedToCore(&HardwareTMC::watchTask, "tmcload", 3072, this, 2, nullptr, 0) != pdPASS) {
+        Serial.println("ERROR: no memory for watching the motor load, motors stay off");
+        ok = false;
+    }
     answered_ = ok;
     return ok;
 }
@@ -80,10 +87,6 @@ void HardwareTMC::watchTask(void* p) {
     }
 }
 void HardwareTMC::startWatch() {
-    if (!bus_) {
-        bus_ = xSemaphoreCreateMutex();
-        xTaskCreatePinnedToCore(&HardwareTMC::watchTask, "tmcload", 3072, this, 2, nullptr, 0);
-    }
     fault_ = 0;
     watch_ = true;
 }

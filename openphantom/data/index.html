@@ -146,7 +146,7 @@ const done=m=>{log(m);toast(m);};
 const log=m=>{const l=$('log');l.textContent=(new Date().toLocaleTimeString()+'  '+m+'\n'+l.textContent).slice(0,8000);};
 
 const ERR={safe_mode:'motion is locked in safe mode',not_homed:'home the board first',driver_silent:'a motor driver does not answer',
-  no_end_stop:'the end stop was not found; see the motion settings',magnet_not_seen:'something is in the way of the carriage, or a sensor is covered; clear the way and home again',no_piece:'the sensor sees no piece there',occupied:'the target square is occupied',
+  no_end_stop:'the end stop was not found; see the motion settings',magnet_not_seen:'something is in the way of the carriage, or a sensor is covered; clear the way and home again',no_load_reading:'the motor drivers stopped reporting their load; home the board again',no_piece:'the sensor sees no piece there',occupied:'the target square is occupied',
   no_path:'no way through between the pieces',not_verified:'the piece did not arrive',blocked:'the carriage hit something; clear the way and home the board again',driver_fault:'a motor driver reports a short circuit or overheating; switch the board off',stopped:'stopped; home the board again',illegal_move:'not a legal move',
   login_required:'log in first',bad_page_password:'the password needs 8 to 63 plain characters',bad_password:'a WiFi password has 8 to 63 characters',busy:'wait until the board has finished moving',
   network_not_found:'network not found',wifi_password_refused:'the WiFi password was probably wrong',not_joined:'could not join',

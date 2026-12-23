@@ -134,7 +134,8 @@ private:
     DriveTier    tier_ = SPEEDS[SPEED_HOMING].setup;   // as set in the drivers
     bool         resting_ = true;
     StallDetector stall_[2] = { StallDetector(STALL_JUMP), StallDetector(STALL_JUMP) };
-    uint32_t     loadSeq_ = 0;
+    uint32_t     loadSeq_ = 0, heardMs_ = 0;   // the last load reading, and when it came
+    bool         blind_ = false;               // the readings have stopped
     uint32_t     lastActivityMs_ = 0, lastScanMs_ = 0, lastPowerMs_ = 0;
     BatteryMeter battery_;
     std::atomic<bool> abort_{false};

@@ -37,7 +37,7 @@ bool MotionCore::begin() {
 // ---------------------------------------------------------------------------
 void MotionCore::startTask() {
     // Core 1, away from the WiFi stack, so step timing stays even.
-    xTaskCreatePinnedToCore(&MotionCore::taskTrampoline, "motion", 8192, this, 3, nullptr, 1);
+    if (xTaskCreatePinnedToCore(&MotionCore::taskTrampoline, "motion", 8192, this, 3, nullptr, 1) != pdPASS) Serial.println("ERROR: no memory for the motion task");
 }
 void MotionCore::taskTrampoline(void* self) { static_cast<MotionCore*>(self)->taskLoop(); }
 
@@ -105,6 +105,7 @@ void MotionCore::execute(const Command& c) {
 }
 
 void MotionCore::idle() {
+    settings_.flush();                 // here, because writing to flash stops both cores for a while
     if (millis() - lastScanMs_ >= SCAN_EVERY_MS) refreshBoard();
     if (!lastPowerMs_ || millis() - lastPowerMs_ >= BATTERY_EVERY_MS) readPower();
     // A magnet forgotten under a piece gets warm. The motors keep their low
@@ -150,8 +151,11 @@ linemover::Leg MotionCore::leg(float dx, float dy) const {
 bool MotionCore::hitSomething(const long from[2]) {
     if (tmc_.fault()) return true;
     const HardwareTMC::Load l = tmc_.load();
-    if (l.seq == loadSeq_ || tier_.spreadcycle) return false;
+    if (tier_.spreadcycle) return false;
+    if (l.seq == loadSeq_) { blind_ = millis() - heardMs_ > BLIND_MS; return blind_; }
     loadSeq_ = l.seq;
+    if (l.a >= 0 || l.b >= 0) heardMs_ = millis();
+    else if (millis() - heardMs_ > BLIND_MS) { blind_ = true; return true; }
     const int reading[2] = { l.a, l.b };
     bool hit = false;
     for (int i = 0; i < 2; i++)
@@ -171,6 +175,7 @@ MotionCore::End MotionCore::run(StallDetector::Rule rule) {
     for (StallDetector& d : stall_) d = StallDetector(settings_.get(Set::StallJump), rule);
     loadSeq_ = tmc_.load().seq;
     power();
+    blind_ = false; heardMs_ = millis();
     tmc_.startWatch();
     while (line_.busy()) {
         if (line_.leg() != leg) {
@@ -193,6 +198,7 @@ MotionCore::End MotionCore::run(StallDetector::Rule rule) {
     tmc_.stopWatch();
     lastActivityMs_ = millis();
     if (tmc_.fault()) { tmc_.release(); resting_ = true; fail("driver_fault"); return End::Failed; }
+    if (blind_) { rest(); fail("no_load_reading"); return End::Failed; }     // could not feel a collision
     if (abort_ || late) { rest(); fail(late ? "timeout" : "stopped"); return End::Failed; }
     if (hit) {
         rest();
