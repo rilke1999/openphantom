@@ -10,7 +10,7 @@ Each claim carries its source:
 | **[HA]** | [luketadams/phantom-chess-ha](https://github.com/luketadams/phantom-chess-ha), which cites manufacturer protocol documents (0.3.0, 0.3.2) and a radio capture of the official app on 0.3.3 | Used on real 0.3.x hardware |
 | **[PY]** | [hopkira/phantom_chessboard](https://github.com/hopkira/phantom_chessboard), standalone Python driver | Used on real hardware; firmware version not stated |
 
-The 0.3.x protocol below is confirmed by disassembling the official images — see [DISASSEMBLY.md](DISASSEMBLY.md).
+The 0.3.x protocol below is confirmed against the stock 3.x firmware — see [STOCK-FIRMWARE-FINDINGS.md](STOCK-FIRMWARE-FINDINGS.md).
 
 ## Which part applies
 

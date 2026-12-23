@@ -1,10 +1,10 @@
 # Custom firmware: WiFi REST API — feasibility
 
-**Verdict: very feasible, and the hard part is already done for you.** The board's whole motion/sensor layer exists as readable, open-source C++ for the *same hardware*. You don't need to reverse-engineer motion from the 0.3.x disassembly — you fork the open firmware, strip the Bluetooth layer, and bolt on WiFi + REST.
+**Verdict: very feasible, and the hard part is already done for you.** The board's whole motion/sensor layer exists as readable, open-source C++ for the *same hardware*. You don't need to reverse-engineer motion from the stock 3.x firmware — you fork the open firmware, strip the Bluetooth layer, and bolt on WiFi + REST.
 
 ## Can the stock firmware be driven over USB-C? No.
 
-The shipped firmware has **no serial command parser** — `Serial.read()` / `Serial.available()` appear nowhere in the source, and nothing in the 0.3.x strings/disassembly suggests one was added. USB-C (via the CH340 → UART0) is **debug-log output only** at 115200. The second UART (`Serial1`) is wired to the TMC2209 drivers, not the port. So to control motion over USB-C — or WiFi — you must flash your own firmware. The USB-C is still valuable: it's your **flashing + console** path (esptool over the CH340).
+The shipped firmware has **no serial command parser** — `Serial.read()` / `Serial.available()` appear nowhere in the source, and nothing in the stock 3.x firmware findings suggests one was added. USB-C (via the CH340 → UART0) is **debug-log output only** at 115200. The second UART (`Serial1`) is wired to the TMC2209 drivers, not the port. So to control motion over USB-C — or WiFi — you must flash your own firmware. The USB-C is still valuable: it's your **flashing + console** path (esptool over the CH340).
 
 ## The hardware, from the open-source `config.h` (matches the FCC board)
 
@@ -54,7 +54,7 @@ So:
 **Consequence for your firmware:** take the **algorithms/logic** (coordinate mapping, trajectory generation, magnet, sensor-matrix scan) from the readable 0.1.6 source, but take the **motor drive profile** — run/hold current (~1200 mA peak tier), microstep tiers, StallGuard homing thresholds (`SGTHRS`/`TCOOLTHRS`) — from your actual board rather than from 0.1.6. You have three ways to get the right numbers:
 1. **Empirical tuning** on your unit (safest, most reliable): start conservative, raise current until moves are reliable without skipping, set StallGuard threshold so corner-homing triggers cleanly.
 2. **Read the TMC2209 registers** the stock firmware programs (dump IHOLD_IRUN, CHOPCONF, SGTHRS over the driver UART while stock firmware runs its calibration).
-3. **Disassemble the 0.3.x TMC setup** for the exact register writes (more work; the empirical route usually wins).
+3. **Dig into the stock 3.x firmware's TMC setup** for the exact register writes (more work; the empirical route usually wins).
 
 You do **not** need the vendor's motor-type "identity/refuse" logic — that's self-protection, irrelevant to your own firmware. Just drive the fitted motor correctly.
 
@@ -78,7 +78,7 @@ You do **not** need the vendor's motor-type "identity/refuse" logic — that's s
    This deliberately mirrors the Bluetooth opcode surface in [API.md](API.md), so clients port over easily.
 5. **Flash** via USB-C (`esptool` over the CH340 — confirm the serial device first) or via the unsigned BLE OTA path while you still run stock firmware. Keep a copy of the stock image ([firmware/0.3.4.bin](../firmware/0.3.4.bin)) so you can always revert over OTA.
 
-## Recovered motor drive + safety profile (from 0.3.4 disassembly)
+## Recovered motor drive + safety profile (from the stock 3.x firmware)
 
 Enough is legible to reproduce the behaviour; the rest is the kind of thing that is tuned per unit anyway.
 
@@ -127,7 +127,7 @@ Both adapters marshal into **one command queue** feeding a single `MotionCore`, 
 **Feasible? Yes.** The ESP32 runs BLE + WiFi coexistence fine at this (tiny) data rate — the radio is time-sliced, costing only a little latency. The work splits cleanly:
 
 - **Phase 1 — WiFi REST only.** Fork 0.1.6 for structure, drop in the drive profile above, expose the REST endpoints. Fastest route to a working, fully-controlled board. Flash over USB-C (esptool) or BLE OTA.
-- **Phase 2 — add the BLE compatibility adapter.** Reimplement the 0.3.x GATT so the stock app still works. We already have the service/characteristic UUIDs and the GAME opcode map ([API.md](API.md), [DISASSEMBLY.md](DISASSEMBLY.md)); the effort is matching the app's expected status notifications and matrix framing closely enough.
+- **Phase 2 — add the BLE compatibility adapter.** Reimplement the 0.3.x GATT so the stock app still works. We already have the service/characteristic UUIDs and the GAME opcode map ([API.md](API.md), [STOCK-FIRMWARE-FINDINGS.md](STOCK-FIRMWARE-FINDINGS.md)); the effort is matching the app's expected status notifications and matrix framing closely enough.
 
 **Two risks to design around in Phase 2:**
 

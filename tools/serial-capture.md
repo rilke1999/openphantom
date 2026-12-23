@@ -18,7 +18,7 @@ A reset (to see the boot + calibration banner) is a CH340 RTS→EN pulse with DT
 
 ## What the live log confirmed
 - **Boot:** classic ESP32, `POWERON_RESET`, `mode:DIO`. `LogManager: logging disabled` (the debug-log subsystem is present, off by default).
-- **Battery:** `RAW VBAT` read against `Max Battery: 3200` (12-bit ADC; `maxBattery≈3200` = full) — matches the disassembly exactly. `wallConnected: 1` on USB.
+- **Battery:** `RAW VBAT` read against `Max Battery: 3200` (12-bit ADC; `maxBattery≈3200` = full) — matches the stock 3.x firmware findings exactly. `wallConnected: 1` on USB.
 - **Kinematics = CoreXY**: motors commanded `+1000 / −1000` (one axis) vs `+1000 / +1000` (other axis).
 - **Live TMC2209 drive config** (printed per phase): homing `Micro 8 / 428 mA / StealthChop / Intpol`; tolerance phase `Micro 32 / 673 mA / SpreadCycle`; init `Micro 64 / 520 mA`; `TOFF 5`. Real run currents ~430–670 mA.
 - **Homing** is multi-stage: coarse StallGuard (`Stall counter`), `HOMING WITH TOLERANCE` (`toleranciaM: 384`), `HOMING WITH SENSOR`, `HOMING FINISHED`.

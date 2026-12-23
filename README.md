@@ -12,7 +12,7 @@
 > that still hasn't arrived in any usable form. So we built it ourselves.
 > **Free your Phantom.** 🔓♟️
 
-Status 2026-12-23. Protocol reference: [docs/API.md](docs/API.md). Firmware disassembly: [docs/DISASSEMBLY.md](docs/DISASSEMBLY.md). **Custom-firmware plan (WiFi REST): [docs/CUSTOM-FIRMWARE.md](docs/CUSTOM-FIRMWARE.md).** Read-only probe: [tools/phantom_probe.py](tools/phantom_probe.py). Firmware images: [firmware/](firmware/).
+Status 2026-12-23. Protocol reference: [docs/API.md](docs/API.md). Findings from the stock 3.x firmware: [docs/STOCK-FIRMWARE-FINDINGS.md](docs/STOCK-FIRMWARE-FINDINGS.md). **Custom-firmware plan (WiFi REST): [docs/CUSTOM-FIRMWARE.md](docs/CUSTOM-FIRMWARE.md).** Read-only probe: [tools/phantom_probe.py](tools/phantom_probe.py). Firmware images: [firmware/](firmware/).
 
 **You very likely do not need the app, new firmware or a screwdriver.** The board is controlled over unprotected Bluetooth LE, the protocol is largely known, and two open-source projects already drive it. None of this has been tried on your board yet.
 
@@ -22,7 +22,7 @@ Status 2026-12-23. Protocol reference: [docs/API.md](docs/API.md). Firmware disa
 |---|---|
 | Official firmware source | [phantomchessboard/Firmware](https://github.com/phantomchessboard/Firmware): one upload on 2025-07-24, version **0.1.6**, **no licence file** |
 | Current firmware | **0.3.x**. No source, but the vendor's update server openly lists every build; images 0.0.6 → 0.3.4 are downloadable and checksum-verified. Saved in [firmware/](firmware/) |
-| Official API document | None public. The Home Assistant project cites manufacturer protocol documents but does not redistribute them. The 0.3.x interface is now recovered by disassembly — see [docs/DISASSEMBLY.md](docs/DISASSEMBLY.md) |
+| Official API document | None public. The Home Assistant project cites manufacturer protocol documents but does not redistribute them. The 0.3.x interface is now recovered from the stock 3.x firmware — see [docs/STOCK-FIRMWARE-FINDINGS.md](docs/STOCK-FIRMWARE-FINDINGS.md) |
 | Older official code | [2023 snapshot](https://github.com/PhantomChess/PhantomChess) and [2021 prototypes](https://github.com/phantomchessboard); superseded |
 | Python driver | [hopkira/phantom_chessboard](https://github.com/hopkira/phantom_chessboard) |
 | Home Assistant | [luketadams/phantom-chess-ha](https://github.com/luketadams/phantom-chess-ha): Stockfish, Lichess, two-player recording |
@@ -47,9 +47,9 @@ So the "open firmware" promise is partly met: real source was published, but it 
 
 The source is usable, though. It does not compile as published on a Mac because of one misspelled include (`preferences.h` should be `Preferences.h`); with that corrected it builds to an 895 KB image, 68 % of its slot. Nothing was flashed.
 
-## Firmware (from disassembly)
+## Firmware (findings from the stock 3.x firmware)
 
-Full detail in [docs/DISASSEMBLY.md](docs/DISASSEMBLY.md). The headlines:
+Full detail in [docs/STOCK-FIRMWARE-FINDINGS.md](docs/STOCK-FIRMWARE-FINDINGS.md). The headlines:
 
 - **The chip is a classic ESP32** (Wi-Fi + Bluetooth in silicon), but the firmware **does not use Wi-Fi** — the Wi-Fi driver isn't even linked in. The board is BLE-only. Wi-Fi would need your own firmware.
 - **Updates are not signature-checked.** The board accepts any valid ESP32 image over Bluetooth. Good for you (flash your own firmware, no case-opening), but it means anyone in Bluetooth range could reflash it — the link is unauthenticated.

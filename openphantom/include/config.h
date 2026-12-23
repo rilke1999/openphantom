@@ -8,7 +8,7 @@
 //   [VENDOR]  the open-source Phantom 0.1.6 firmware `config.h` (pin map).
 //   [LIVE]    values printed by the stock 0.3.x firmware on this very board,
 //             captured over the USB-C serial console (see tools/serial-capture.md).
-//   [DISASM]  recovered by disassembling the 0.3.4 image (docs/DISASSEMBLY.md).
+//   [STOCK]   recovered from the stock 3.x firmware (docs/STOCK-FIRMWARE-FINDINGS.md).
 //
 //  The pin map is hardware and must match the board exactly — do not change it.
 //  The motion/calibration constants are *starting points*; a few are inherently
@@ -101,10 +101,10 @@ static constexpr DriveTier DRIVE_TIERS[] = {
 enum SpeedClass : uint8_t { SPEED_SLOW = 0, SPEED_MID = 1, SPEED_FAST = 2 };
 
 static constexpr uint8_t  TMC_TOFF        = 5;    // chopper off-time            [LIVE]
-static constexpr uint16_t TMC_HOLD_mA     = 400;  // hold current between moves  [VENDOR/DISASM]
+static constexpr uint16_t TMC_HOLD_mA     = 400;  // hold current between moves  [VENDOR/STOCK]
 
 // ----------------------------------------------------------------------------
-// 6. HOMING (sensorless StallGuard + sensor cross-check)  [LIVE/DISASM]
+// 6. HOMING (sensorless StallGuard + sensor cross-check)  [LIVE/STOCK]
 //    Routine: drive into the bottom stop, then the left stop, detect TMC stall,
 //    back off, then refine against the sensor grid, then zero.
 //    SGTHRS/TCOOLTHRS are load- and voltage-dependent — the stock firmware
@@ -112,9 +112,9 @@ static constexpr uint16_t TMC_HOLD_mA     = 400;  // hold current between moves 
 // ----------------------------------------------------------------------------
 static constexpr uint8_t  HOMING_SGTHRS      = 80;   // TUNE: StallGuard sensitivity (0..255)
 static constexpr uint32_t HOMING_TCOOLTHRS   = 0xFFFFF; // TUNE: speed below which SG is active
-static constexpr int32_t  HOMING_BACKOFF     = 75;   // steps off the hard stop     [DISASM]
+static constexpr int32_t  HOMING_BACKOFF     = 75;   // steps off the hard stop     [STOCK]
 static constexpr int32_t  HOMING_TOLERANCE_M = 384;  // position-match tolerance    [LIVE]
-static constexpr int32_t  HOMING_SEEK_SPEED  = 210;  // drive param for seek moves  [DISASM/LIVE]
+static constexpr int32_t  HOMING_SEEK_SPEED  = 210;  // drive param for seek moves  [STOCK/LIVE]
 // Origin is the BOTTOM-LEFT corner after homing. [LIVE]
 
 // ----------------------------------------------------------------------------
@@ -130,5 +130,5 @@ static constexpr uint16_t BATTERY_MIN_MOVE_PCT = 10;  // refuse motion below thi
 // 8. MISC
 // ----------------------------------------------------------------------------
 static constexpr uint8_t  BUZZER_PIN         = 25;    // LEDC                        [VENDOR]
-static constexpr uint32_t SAFETY_IDLE_MS     = 30000; // disable magnet+motors idle  [DISASM]
-static constexpr float    TRAJ_POINT_SPACING = 0.5f;  // squares between path points [DISASM]
+static constexpr uint32_t SAFETY_IDLE_MS     = 30000; // disable magnet+motors idle  [STOCK]
+static constexpr float    TRAJ_POINT_SPACING = 0.5f;  // squares between path points [STOCK]

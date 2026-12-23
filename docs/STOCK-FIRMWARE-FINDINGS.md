@@ -1,6 +1,6 @@
-# Firmware disassembly findings
+# Findings from the stock 3.x firmware
 
-Static analysis of the official 0.3.4 image (`firmware/0.3.4.bin`), with 0.1.6 (full source available) as a reference. ESP32 (Xtensa LX6), ESP-IDF 4.4.7 + Arduino, built with PlatformIO. Disassembled with radare2 6.2.6. Addresses are from 0.3.4.
+Static analysis of the official 0.3.4 image (`firmware/0.3.4.bin`), with 0.1.6 (full source available) as a reference. ESP32 (Xtensa LX6), ESP-IDF 4.4.7 + Arduino, built with PlatformIO. Analyzed statically with radare2 6.2.6. Addresses are from 0.3.4.
 
 This covers Phantom's own code. The images also bundle Espressif's ESP-IDF and Arduino libraries, which are third-party.
 
@@ -23,7 +23,7 @@ The GAME characteristic's write handler is a single function at `0x400d6344`. It
 | 11 | `Game assistance command received: %s` | Assistance flags |
 | 14 | `Reset detection command received` | Resync to a position |
 
-This matches the opcode table in [API.md](API.md) part A — the disassembly confirms the dispatch exists and the numbers are small integer cases, rather than adding a new mapping. There is **no chess engine** in these paths: the handler parses coordinates and drives the magnet; legality is the client's job, exactly as the 0.1.6 source shows.
+This matches the opcode table in [API.md](API.md) part A — the findings confirm the dispatch exists and the numbers are small integer cases, rather than adding a new mapping. There is **no chess engine** in these paths: the handler parses coordinates and drives the magnet; legality is the client's job, exactly as the 0.1.6 source shows.
 
 ## 2. The two undocumented 0.3.2+ characteristics are a debug log
 
@@ -47,12 +47,12 @@ The OTA write handler (`0x400d5a6b`) calls only `esp_ota_begin` / `esp_ota_write
 
 ## 4. Why Linux/BlueZ writes fail with ATT 0x0D
 
-Not a firmware restriction. GAME is created with **max length 512**, READ|WRITE|NOTIFY — a 103-byte game-start write fits and is permitted. The `INVALID_ATTRIBUTE_VALUE_LENGTH` (0x0D) that the Home-Assistant project saw on BlueZ is the MTU-23 adapter race it documents: when BlueZ negotiates the default 23-byte MTU, any write above ~20 bytes can't fit in one packet and the stack reports 0x0D. Apple's stack negotiates a larger MTU and the same bytes succeed. The disassembly rules out a firmware-side length cap or a bonding gate as the cause.
+Not a firmware restriction. GAME is created with **max length 512**, READ|WRITE|NOTIFY — a 103-byte game-start write fits and is permitted. The `INVALID_ATTRIBUTE_VALUE_LENGTH` (0x0D) that the Home-Assistant project saw on BlueZ is the MTU-23 adapter race it documents: when BlueZ negotiates the default 23-byte MTU, any write above ~20 bytes can't fit in one packet and the stack reports 0x0D. Apple's stack negotiates a larger MTU and the same bytes succeed. These findings rule out a firmware-side length cap or a bonding gate as the cause.
 
 ## Reproducing
 
 ```bash
-# wrap the raw image into an ELF the disassembler can load at real addresses
+# wrap the raw image into an ELF radare2 can load at real addresses
 uv run work/bin2elf.py firmware/0.3.4.bin /tmp/fw034.elf
 r2 -e asm.arch=xtensa -e asm.bits=32 /tmp/fw034.elf
 #  pd 40 @ 0x400d6344    # GAME opcode dispatch
