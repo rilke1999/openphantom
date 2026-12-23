@@ -49,7 +49,7 @@ immediately, but honouring a small delay matches real timing.
 | SG_RESULT | 0x41 | R | StallGuard load 0–510 (bits 9 and 0 always read 0): high when free-running, **drops toward 0 under load** (see homing below) |
 | MSCNT | 0x6A | R | microstep position counter |
 | CHOPCONF | 0x6C | RW | store/return (TOFF, microsteps, etc.) |
-| DRV_STATUS | 0x6F | R | standstill (`stst`) when no steps; SG bit when SG_RESULT < SGTHRS·2; no OT/short |
+| DRV_STATUS | 0x6F | R | `stst` (bit 31) when no steps for 2^20 clocks, `stealth` (bit 30), `CS_ACTUAL` (20:16); no OT/short flags. There is **no** StallGuard bit here: a stall shows on the DIAG pin and in `SG_RESULT` |
 | PWMCONF | 0x70 | RW | store/return |
 
 Unlisted registers: a plain 128-entry register file (store on write, return last

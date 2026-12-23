@@ -5,7 +5,7 @@ First attempt booting the **actual stock firmware** in esp32sim, classic ESP32
 
 ```sh
 esp32sim --chip esp32 --flash-image <stock 4MB backup> --boot rom \
-    --rom roms/esp32_rev0_rom.elf --console both --buslog stock-bus.txt \
+    --rom roms/esp32_rev300_rom.elf --console both --buslog stock-bus.txt \
     --max-seconds 6
 ```
 
@@ -29,62 +29,45 @@ Backtrace: 0x40118594:... 0x401186ac:... 0x40118cec:...
 Rebooting...
 ```
 
-Then it repeats (~8 boots in 6 emulated seconds). `[emu] last bus fault: write
-0x0000019c`, and the crash dump shows `exccause=4` (StoreProhibited) with
-`excvaddr=0x0000019c` on core 0 — a write through a near-null pointer. The
-backtrace is identical every cycle, so it's deterministic.
+Then it repeats (~8 boots in 6 emulated seconds). The panic dump reads
+`EXCCAUSE 0x1d` (29, StoreProhibited), `EXCVADDR 0x0000019c`, `PC 0x40118597`: a
+store to a near-null address. The backtrace PCs are the same every cycle.
 
-### What this tells us
+### What this shows
 
-- **esp32sim runs our chip + binary and produces real console + GPIO traces.** The
-  approach works: we get stock's actual output, not a model of it.
-- **Two findings already corroborate the reverse-engineering:** `Max Battery:
-  3200` (our `BATTERY_FULL_RAW`) and the NVS key `lastBatterySim`. The GPIO buslog
-  captured 304 edges of the **sensor-matrix mux scan** (pins g2/g15/g16 — our
-  `MUX16_SEL`), so the firmware is scanning the hall grid before it dies.
-- **The first blocker is NOT the missing TMC2209.** The panic happens right after
-  battery init, before any driver/homing log. It is almost certainly an
-  **unmodeled peripheral** on esp32sim's "early" classic-ESP32 path: the firmware
-  reads something the emulator returns 0 for, then writes through the resulting
-  bad pointer (offset ~0x19c of a null object).
+- **esp32sim runs this chip and binary** through ROM, bootloader and into the app,
+  with real console output and GPIO traces.
+- `Max Battery: 3200` and the NVS key `lastBatterySim` match what we recovered from
+  the stock firmware.
+- **The panic comes before any driver or homing log line**, so a missing TMC2209
+  is not the first thing to solve.
 
-## Pinpointed: an unmodeled peripheral at `0x3FF7120C`
+### What this does not show
 
-Re-running with `--log-periph` isolated the exact trigger. The last thing before
-the panic is a read + write of a peripheral register esp32sim does not model:
+- **No hall-matrix scan was captured.** Most edges are on g2/g15/g16, which are
+  shared between `MUX16_SEL`/`MUX8_SEL` and `BATTERY_SEL`. The pins used only by
+  the matrix (g12/g13/g14) changed once per boot, i.e. pin setup. The activity is
+  consistent with the battery read.
+
+## Lead: an unmodeled register at `0x3FF7120C`
+
+With `--log-periph`, the last logged access before the panic is:
 
 ```
-RAW VBAT: 0
-cambios: 0 vsAnalog: 0 wallConnected: 0          <- analog / charger detection
-...
-Max Battery: 3200
-Initial Battery: 0
-[periph] R ?+0x20c (0x3ff7120c)  pc=0x401184db   <- esp32sim returns 0 (unmodeled)
+[periph] R ?+0x20c (0x3ff7120c)  pc=0x401184db
 [periph] W ?+0x20c (0x3ff7120c) = 0x0 pc=0x401184e3
-PC : 0x40118597  ... A10: 0x00000000 ...         <- StoreProhibited, excvaddr 0x19c
+PC : 0x40118597   EXCVADDR: 0x0000019c
 ```
 
-`0x3FF7120C` sits in the ESP32 peripheral window (0x3FF40000–0x3FF7FFFF) but is
-**not in esp32sim's classic-ESP32 register map** (confirmed by grepping the
-`esp32`/`esp-soc` crates — no match for `0x3ff71`). esp32sim returns `0` for the
-read; a few instructions later the firmware stores through a null base
-(`A10 = 0`) at offset `0x19c` → `StoreProhibited`. The preceding `vsAnalog` /
-`wallConnected` log lines suggest this is part of the **charger / analog
-front-end** init.
-
-So the Level-2 blocker is a single missing peripheral page, ahead of the TMC
-drivers. Two ways forward, cheapest first:
-
-- **Stub it:** add `0x3FF71000` to esp32sim's peripheral map returning a benign
-  value (a tiny upstreamable patch). Re-boot and see how much further init runs.
-- **Identify it first:** map `0x3FF71000` via the ESP32 TRM and the stock app
-  (radare2 on `firmware/0.3.4.bin`, around `pc=0x401184db`) so the stub returns a
-  *plausible* value rather than one that just moves the crash.
+esp32sim has no name for this page. The access is close to the faulting PC, which
+makes it a good lead, but **cause is not established**: the null pointer may come
+from somewhere else, such as a failed allocation or an earlier init step.
 
 ## Next steps (in order)
 
-1. **Stub / model the `0x3FF71000` peripheral** in esp32sim so early init gets
-   past the StoreProhibited, then re-boot and capture how far it reaches.
+1. **Find where the null pointer comes from.** Disassemble the stock app around
+   `0x401184db`-`0x40118597` and its callers `0x401186ac` / `0x40118cec`, and
+   identify the `0x3FF71000` page. Only then decide what to model.
 2. **Then** the TMC2209 UART model ([TMC2209-MODEL.md](TMC2209-MODEL.md)) to get
    past driver probing and into homing/calibration — the point of this exercise.
 3. Capture stock's motor bus (`--buslog`/`--vcd`), run OpenPhantom the same way,
