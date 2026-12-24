@@ -96,8 +96,17 @@ call("/engine", {"enabled": False}); check("new", call("/game/new", {})[0], 200)
 error("illegal", "/game/move", {"move": "e2e5"}, 409, "illegal_move")
 error("garbage", "/game/move", {"move": "hello"}, 400, "bad_move")
 error("fen", "/game/new", {"fen": "x"}, 400, "bad_fen")
-for m in ("f2f3", "e7e5", "g2g4", "d8h4"): check(m, call("/game/move", {"move": m})[0], 200)
+for m in ("f2f3", "e7e5", "g2g4"): call("/game/move", {"move": m})
+error("review of a running game", "/game/review", {}, 409, "not_over")
+check("d8h4", call("/game/move", {"move": "d8h4"})[0], 200)
 check("mate", call("/game")[1]["result"], "checkmate")
+check("review", call("/game/review", {})[0], 200)
+for _ in range(100):
+    v = call("/game/review")[1]
+    if not v["running"]: break
+    time.sleep(0.2)
+check("review done", (v["done"], v["moves"], len(v["better"].split()), len(v["scores"].split())), (4, 4, 4, 4))
+check("g4 is a blunder, the mate is best", (v["verdicts"][2:], v["scores"].split()[3]), ("xb", "-9999"))
 error("after mate", "/game/move", {"move": "a2a3"}, 409, "game_over")
 call("/game/new", {})
 for m in ("g1f3", "g8f6", "f3g1", "f6g8") * 2: call("/game/move", {"move": m})

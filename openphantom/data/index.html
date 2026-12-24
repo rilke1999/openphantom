@@ -41,9 +41,9 @@ dialog{max-width:min(420px,90vw);border:1px solid var(--edge);border-radius:12px
 .menu>div{position:absolute;left:0;top:calc(100% + 6px);z-index:3;display:grid;min-width:250px;padding:6px;background:var(--panel);border:1px solid var(--edge);border-radius:10px;box-shadow:0 8px 28px #0004}
 .menu>div button{border:0;background:none;text-align:left}.menu>div button:hover:enabled{background:var(--bg)}
 #say{flex:1;display:flex;gap:8px;min-width:0}#say input{min-width:0;flex:1}
-#clocks{display:grid;grid-template-columns:1fr 1fr;gap:10px}#clocks div{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-radius:10px;border:2px solid var(--edge);background:#fff;color:#11141b}#clocks #boxb{background:#11141b;color:#fff}#clocks b{font-size:26px;font-variant-numeric:tabular-nums}#clocks .runs{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}#clocks .low b{color:#e5484d}
-.who i{flex:none;width:14px;height:14px;border-radius:50%;border:2px solid var(--edge);background:#fff}.bl i{background:#11141b}
-.now b{color:var(--acc)}
+#clocks{display:grid;grid-template-columns:1fr 1fr;gap:10px}#clocks div{text-align:center;padding:8px;border-radius:10px;border:2px solid var(--edge);background:#fff;color:#11141b}#clocks #boxb{background:#11141b;color:#fff}#clocks b{font-size:32px;line-height:1.3;font-variant-numeric:tabular-nums}#clocks .runs{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}#clocks .low b{color:#e5484d}
+.who i,#sum i{flex:none;width:14px;height:14px;border-radius:50%;border:2px solid var(--edge);background:#fff}.bl i,#sum .b{background:#11141b}
+.now b{color:var(--acc)}.now i{outline:2px solid var(--acc);outline-offset:2px}
 #wrap{position:relative}.off #board{opacity:.45}
 #board{display:grid;grid-template:repeat(8,1fr)/repeat(8,1fr);aspect-ratio:1;container-type:inline-size}
 #board button{all:unset;cursor:pointer;display:grid;place-items:center;position:relative;color:#11141b;background:var(--c);min-width:0}
@@ -59,7 +59,9 @@ dialog{max-width:min(420px,90vw);border:1px solid var(--edge);border-radius:12px
 #facts{margin:4px 0 0}
 #sens{display:grid;grid-template-columns:repeat(10,1fr);gap:3px;max-width:380px;margin:10px 0}#sens span{aspect-ratio:1;display:grid;place-items:center;border:1px solid var(--edge);border-radius:4px;font-size:11px;color:var(--mut)}#sens .in{background:#7a879f33}#sens .was{background:#2a9d5f55;color:var(--txt)}#sens .on{background:#2a9d5f;color:#fff}#sens .no{visibility:hidden}
 #promo{position:absolute;inset:auto 3% 45%}
-#moves{margin:0;max-height:300px;overflow:auto;padding:0;list-style:none;counter-reset:n;font-variant-numeric:tabular-nums}#moves li{display:grid;grid-template-columns:34px 1fr 1fr;padding:1px 0;border-bottom:1px solid var(--bg)}#moves button{all:unset;cursor:pointer;padding:5px 6px;border-radius:6px;min-height:22px}#moves button:hover{background:var(--bg)}#moves button:focus-visible{outline:3px solid var(--acc)}#moves .at{background:var(--acc)!important;color:var(--bg)}
+#moves{margin:0;max-height:300px;overflow:auto;padding:0;list-style:none;counter-reset:n;font-variant-numeric:tabular-nums}#moves li{display:grid;grid-template-columns:34px 1fr 1fr;padding:1px 0;border-bottom:1px solid var(--bg)}#moves button{all:unset;cursor:pointer;padding:5px 6px;border-radius:6px;min-height:22px}#moves button:hover{background:var(--bg)}#moves button:focus-visible{outline:3px solid var(--acc)}#moves u{text-decoration:none;font-weight:700;margin-left:4px;color:#b26a00}#moves .x u{color:#d9342b}#moves .at u{color:inherit}@media(prefers-color-scheme:dark){#moves u{color:#f0b35a}#moves .x u{color:#ff7b70}}
+#graph{display:block;width:100%;height:72px;margin-top:10px;border-radius:6px;background:#3b4250;cursor:pointer}#sum{display:grid;align-items:center;grid-template-columns:1fr repeat(3,auto);gap:2px 14px;margin-top:8px;font-size:14px}#sum b{text-align:right}
+#moves .at{background:var(--acc)!important;color:var(--bg)}
 #moves li::before{align-self:center;counter-increment:n;content:counter(n)".";color:var(--mut)}#moves i{font:18px/1 sans-serif;margin-right:6px}.pw{color:#fff;text-shadow:0 0 1px #000,0 0 1px #000,0 0 2px #000}.pb{color:#11141b;text-shadow:0 0 1px #fff,0 0 2px #fff}#moves .new{font-weight:700;color:var(--acc)}
 .steps{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px}.was{color:var(--mut);font-size:13px}
 #load{width:min(460px,92vw)}#load.over{outline:3px dashed var(--acc)}#player .btns button{min-width:52px}
@@ -108,6 +110,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0 0 12px}dd{m
      <button onclick="openPlayer()">Replay a game (PGN)</button>
      <button onclick="turned=!turned;draw()">Turn the view</button>
      <button onclick="copyFen()">Copy the position (FEN)</button>
+     <button id="reviewbtn" onclick="review()" hidden>Review the game</button>
      <button id="lichess" onclick="analyse()" hidden>Analyse on lichess.org</button>
      <button id="gamesbtn" onclick="$('games').showModal()" hidden>Download games (PGN)</button>
     </div></details>
@@ -131,8 +134,10 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0 0 12px}dd{m
     <div class="btns"><button aria-label="One move back" onclick="showDo('back')">&#9664;</button><button class="main" id="pplay"></button><button aria-label="One move on" onclick="showDo('forward')">&#9654;</button><button onclick="showDo('stop')">End</button></div>
     <label>Seconds between moves<input type="number" id="psec" min="0" max="3600" onchange="post('/show',{seconds:+this.value})"></label>
    </section>
-   <div id="clocks" hidden><div id="boxb"><span>Black</span><b id="cb"></b></div><div id="boxw"><span>White</span><b id="cw"></b></div></div>
+   <div id="clocks" hidden><div id="boxb" role="timer" aria-label="Black"><b id="cb"></b></div><div id="boxw" role="timer" aria-label="White"><b id="cw"></b></div></div>
    <section id="movebox" hidden><h2>Moves</h2><ol id="moves" tabindex="0" aria-label="Moves"></ol>
+    <p id="revnote" class="mut" role="status" hidden></p><div id="sum" hidden></div>
+    <svg id="graph" viewBox="0 0 100 40" preserveAspectRatio="none" role="img" aria-label="Who stood better during the game" onclick="lookAt(Math.round((event.offsetX/this.clientWidth)*rec.m.length))" hidden></svg>
     <div class="steps" role="group" aria-label="Look through the game"><button aria-label="Beginning" onclick="lookAt(0)">&#9198;&#xFE0E;</button><button aria-label="Move before" onclick="lookAt(shown()-1)">&#9664;&#xFE0E;</button><button aria-label="Next move" onclick="lookAt(shown()+1)">&#9654;&#xFE0E;</button><button aria-label="Now" onclick="lookAt(1e6)">&#9197;&#xFE0E;</button></div></section>
    <section id="sides" hidden>
     <h2 tabindex="-1">Change sides</h2>
@@ -239,7 +244,7 @@ let st={},game={},matrix=null,eng=null,sel=null,turned=false,toastTimer;
 const log=m=>{const l=$('log');l.textContent=(new Date().toLocaleTimeString()+'  '+m+'\n'+l.textContent).slice(0,8000);};
 const toast=(m,bad)=>{const t=$('toast');log(m);t.className=bad?'bad':'';t.textContent=m;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.textContent='',bad?8000:2500);};
 // What to do about an error; the others are readable as they are
-const ERR={draw_declined:'Simon plays on: he thinks he stands better',no_hint:'Simon found no hint',no_engine:'Simon is not available',show_runs:'A game is being replayed. End it first',bad_pgn:'This game cannot be read',not_paused:'Pause it first',bad_clock:'This time does not work: 0.1 to 600 minutes',no_moves:'There is no move to take back',bad_move:'No piece can make this move',ambiguous_move:'Two pieces can go there. Say which one, like Nbd7',sensor_test:'The sensor test is running. Close it in the settings',board_differs:'The pieces do not stand as shown here. Put them right first',occupied:'Another piece stands there',not_homed:'Home the board first',driver_silent:'The motors do not answer. Is the board switched on? USB is not enough',
+const ERR={draw_declined:'Simon plays on: he thinks he stands better',not_over:'The game is not over yet',no_hint:'Simon found no hint',no_engine:'Simon is not available',show_runs:'A game is being replayed. End it first',bad_pgn:'This game cannot be read',not_paused:'Pause it first',bad_clock:'This time does not work: 0.1 to 600 minutes',no_moves:'There is no move to take back',bad_move:'No piece can make this move',ambiguous_move:'Two pieces can go there. Say which one, like Nbd7',sensor_test:'The sensor test is running. Close it in the settings',board_differs:'The pieces do not stand as shown here. Put them right first',occupied:'Another piece stands there',not_homed:'Home the board first',driver_silent:'The motors do not answer. Is the board switched on? USB is not enough',
  no_end_stop:'The end stop was not found. Home the board again',magnet_not_seen:'The carriage ran into something. Clear it, then home the board',no_piece:'The board does not see the piece. Put it in the middle of its square',lane_full:'No room for captured pieces. Take some away',
  no_path:'No way through between the pieces. Make the move by hand',not_verified:'The piece did not arrive. Put it on its square, then home the board',blocked:'The carriage ran into something. Clear it, then home the board',driver_fault:'A motor is too hot or short-circuited. Switch the board off',
  engine_turn:"It is Simon's turn",game_over:'The game is over. Start a new one',bad_fen:'That is not a complete FEN',bad_page_password:'The password needs 8 to 63 plain characters',bad_password:'A WiFi password has 8 to 63 characters',busy:'The board is busy. Try again in a moment',queue_full:'The board is busy. Try again in a moment',
@@ -331,7 +336,7 @@ function record(){
  if(!n){how={};keepHow();}
  else if(before===n-1){how[other(game.turn)]=game.last_by==='hand'?'board':'page';keepHow();}
  if(before!==n)look=null;
- before=n;loadMoves();
+ before=n;loadMoves();loadReview();
 }
 // The board has checked the move; only the pieces have to follow
 function after(p,m){
@@ -357,6 +362,29 @@ async function loadMoves(){
   const t=(await r.text()).replace(/\[[^\]]*\]|\{[^}]*\}/g,' ').split(/\s+/).filter(x=>x&&!/^\d+\.|^(1-0|0-1|1\/2-1\/2|\*)$/.test(x));
   if(rec.m===m){san=t;draw();}
  }catch(e){if(recFor===now)recFor='';}
+}
+// The review of a finished game: Simon's verdict on every move
+const MARK={i:['?!','Inaccuracy'],m:['?','Mistake'],x:['??','Blunder']};
+let rev={v:'',better:[],score:[],key:''};
+async function loadReview(){
+ const r=game.review,key=r?game.fen+game.moves+r.done+r.running:'';
+ if(key===rev.key)return;
+ if(!r){rev={v:'',better:[],score:[],key};draw();return;}
+ rev.key=key;
+ try{const g=await get('/game/review'),w=t=>t?t.split(' '):[];rev={v:g.verdicts,better:w(g.better),score:w(g.scores).map(Number),running:g.running,key};draw();}catch(e){rev.key='?';}
+}
+async function review(){if(await post('/game/review'))toast('Simon looks at every move. That takes about half a second a move.');}
+function drawReview(){
+ const n=rev.v.length,all=rec.m.length,g=$('graph');
+ $('revnote').hidden=!game.review||!rev.running&&n===all;text('revnote',rev.running?'Simon has judged '+n+' of '+all+' moves.':'The review was stopped after '+n+' of '+all+' moves.');
+ $('sum').hidden=!n;g.toggleAttribute('hidden',!n);if(!n)return;
+ const count=(w,c)=>[...rev.v].filter((x,i)=>x===c&&((i+odd())%2===0)===w).length;
+ $('sum').replaceChildren(...[true,false].flatMap(w=>[el('i',{className:w?'':'b',role:'img',ariaLabel:side(w)}),...'imx'.split('').map(c=>{const k=count(w,c);return el('span',{},el('b',{},''+k),' '+MARK[c][1].toLowerCase().replace(/y$/,k===1?'y':'ie')+(k===1?'':'s'));})]));
+ // One pawn matters more than the sixth: the same curve as in Simon's verdicts
+ const y=cp=>20-20*Math.max(-1,Math.min(1,1.4*cp/(Math.abs(cp)+400))),x=i=>(100*(i+1)/all).toFixed(2);
+ const at=shown();
+ g.innerHTML='<path fill="#e9ecf2" d="M0 40V20'+rev.score.map((c,i)=>'L'+x(i)+' '+y(c).toFixed(1)).join('')+'L'+x(n-1)+' 40Z"/><path d="M0 20H100" stroke="#8892a6" stroke-width=".4"/>'
+  +[...rev.v].map((v,i)=>v==='m'||v==='x'?'<rect x="'+(x(i)-.6)+'" y="0" width="1.2" height="3" fill="'+(v==='x'?'#ff5a4e':'#f0a33a')+'"/>':'').join('')+'<path d="M'+(100*at/all)+' 0V40" stroke="#4f8cff" stroke-width=".9"/>';
 }
 // Looking back changes nothing on the board
 const odd=()=>/ b /.test(rec.fen||'')?1:0;        // Black began
@@ -495,10 +523,10 @@ function draw(){
  text('sub',l?(byS?'Simon':S||mine()===(W?'black':'white')?'You':side(!W))+' played '+(san.length===game.moves?san.at(-1):pretty(l))+(game.opening?', '+game.opening:''):his?'':mine()?mine()===game.turn?'Move a piece, on the board or here':'Waiting for a move at the board':'Move a piece, on the board or here');
  $('swap').hidden=over||game.sorting==='running'||(!S&&st.safe_mode);if($('swap').hidden&&!$('sides').hidden)openSides(false);
  const m=san.length===rec.m.length?san:rec.m.map(pretty),k=$('moves');
- $('resign').hidden=$('undo').hidden=over||!game.moves||!!game.show;$('drawbtn').hidden=$('resign').hidden||his;$('lichess').hidden=!san.length;
+ $('resign').hidden=$('undo').hidden=over||!game.moves||!!game.show;$('drawbtn').hidden=$('resign').hidden||his;$('lichess').hidden=!san.length;$('reviewbtn').hidden=!over||!game.moves||!!game.show||!!game.review&&(game.review.running||game.review.done===game.moves)||!eng||!eng.ready;
  // The piece in front of its move; a letter tells which, none is a pawn. Black may have begun
- const one=i=>{const x=m[i];return x?el('button',{type:'button',className:i===shown()-1?'at':'',onclick:()=>lookAt(i+1)},...(m===san?[el('i',{className:(i+odd())%2?'pb':'pw',ariaHidden:'true'},glyph(/^[KQRBN]/.test(x)?x[0]:x[0]==='O'?'k':'p'))]:[]),x):el('span',{},i<0?'\u2026':'');};
- const id=m+'|'+shown();
+ const one=i=>{const x=m[i];return x?el('button',{type:'button',className:(i===shown()-1?'at ':'')+(rev.v[i]||''),onclick:()=>lookAt(i+1)},...(m===san?[el('i',{className:(i+odd())%2?'pb':'pw',ariaHidden:'true'},glyph(/^[KQRBN]/.test(x)?x[0]:x[0]==='O'?'k':'p'))]:[]),x,...(MARK[rev.v[i]]?[el('u',{title:MARK[rev.v[i]][1]},MARK[rev.v[i]][0])]:[])):el('span',{},i<0?'\u2026':'');};
+ const id=m+'|'+shown()+'|'+rev.v;
  if(k.title!==id){
   const full=k.title.split('|')[0]!==''+m;k.title=id;$('movebox').hidden=!m.length;
   const rows=[];for(let i=-odd();i<m.length;i+=2)rows.push(el('li',{},one(i),one(i+1)));
@@ -508,14 +536,15 @@ function draw(){
   $('movebox').querySelectorAll('.steps button').forEach((b,i)=>b.disabled=i<2?!shown():look===null);
  }
  text('facts',st.pieces_detected===undefined?'':[st.pieces_detected+' pieces seen',game.lane&&Object.keys(game.lane).length?Object.keys(game.lane).length+' taken, places known':''].filter(x=>x).join(' \u00b7 '));
- drawBoard();notes();drawSensors();drawPlayer();
+ drawBoard();drawReview();notes();drawSensors();drawPlayer();
 }
 function players(p){
  const n=(o,c)=>Object.values(o).filter(x=>x===c).length,all=rec.at[0],worth={q:9,r:5,b:3,n:3,p:1},sum=w=>Object.values(p).reduce((t,c)=>t+((c<'a')===w&&worth[c.toLowerCase()]||0),0),more=sum(true)-sum(false);
  for(const w of [true,false]){
   const name=side(w).toLowerCase(),e=$(w!==flip()?'bottom':'top'),lv=level();
   e.className=(w?'who':'who bl')+(game.result==='ongoing'&&game.turn===name?' now':'');
-  e.replaceChildren(el('i'),el('b',{},side(w)+(simon()?simon()===name?', Simon ('+lv.choices[lv.value]+')':', you':mine()===name?', you':how[name]?', '+(how[name]==='board'?'at the board':'on the page'):'')),
+  // The dot shows the colour; its name is for those who cannot see it
+  e.replaceChildren(el('i',{role:'img',ariaLabel:side(w)}),el('b',{},simon()?simon()===name?'Simon ('+lv.choices[lv.value]+')':'You':mine()===name?'You':how[name]?how[name]==='board'?'At the board':'On the page':''),
    el('span',{className:'mut'},[...(w?'qrbnp':'QRBNP')].map(c=>glyph(c).repeat(Math.max(0,n(all,c)-n(p,c)))).join('')+((w?more:-more)>0?' +'+Math.abs(more):'')));
  }
 }
@@ -541,7 +570,7 @@ const cells=Array.from({length:64},(_,i)=>{
   if(d){e.preventDefault();if(t>=0&&t<64&&(d%8===0||t>>3===i>>3))cells[t].focus();}};
  $('board').append(b);return b;});
 function drawBoard(){
- const back=look!==null,p=back?rec.at[look]:squares(),l=back?rec.m[look-1]||'':game.last_move||'',turn=flip(),tip=!back&&game.hint&&game.hint.move||'';
+ const back=look!==null,p=back?rec.at[look]:squares(),l=back?rec.m[look-1]||'':game.last_move||'',turn=flip(),tip=back?MARK[rev.v[look-1]]?rev.better[look-1]:'':game.hint&&game.hint.move||'';
  const to=sel&&!back?rec.legal.filter(x=>x.slice(0,2)===sel).map(x=>x.slice(2,4)):[];
  const live=!back&&matrix&&!PHASE[st.state]&&matrix.some(x=>x.some(y=>y));
  // The king in check, or mated
@@ -577,6 +606,8 @@ function promote(m){
  box.onkeydown=e=>{if(e.key==='Escape')end();};
  box.hidden=false;box.querySelector('button').focus();
 }
+// A move with its piece, as a person would say it
+const named=(p,m)=>{const c=p[m.slice(0,2)]||'P';return ('Kk'.includes(c)&&m[0]==='e'&&'cg'.includes(m[2]))?'castling':NAME[c.toLowerCase()]+' '+m.slice(0,2)+(p[m.slice(2,4)]?' takes ':' to ')+m.slice(2,4);};
 // What Simon thinks of the position, for the side to move, in words a player uses
 function worthText(cp){
  const a=Math.abs(cp),who=side((game.turn==='white')===(cp>0));
@@ -592,7 +623,7 @@ function notes(){
   else if(!st.homed)add('The board has to find its zero point before it can move pieces.',0,...home);
  }
  if(game.paused&&idle&&can&&simon()===game.turn&&game.result==='ongoing')add('Simon waits because of Stop.',0,'Go on',()=>post('/engine').then(()=>refresh(GAME)));
- if(look!==null)add(look?'This is the position after '+(1+((look-1+odd())>>1))+((look-1+odd())%2?'... ':'. ')+(san[look-1]||pretty(rec.m[look-1]))+'. The real pieces stay where they are.':'This is where the game began. The real pieces stay where they are.',0,'Back to the game',()=>lookAt(1e6));
+ if(look!==null)add(look?'This is the position after '+(1+((look-1+odd())>>1))+((look-1+odd())%2?'... ':'. ')+(san[look-1]||pretty(rec.m[look-1]))+(MARK[rev.v[look-1]]?': '+MARK[rev.v[look-1]][1].toLowerCase()+'. Better was '+named(rec.at[look-1],rev.better[look-1])+'.':'.')+' The real pieces stay where they are.':'This is where the game began. The real pieces stay where they are.',0,'Back to the game',()=>lookAt(1e6));
  const h=game.hint;
  if(h&&h.san&&look===null)add('Simon would play '+h.san+(h.why?': '+h.why.join(', '):'')+'. '+(h.mate_in>0?'Mate in '+h.mate_in+'.':h.mate_in<0?'It only delays the mate.':worthText(h.score_cp)),0,'Play it',()=>playMove(h.move));
  if(swapNote)add(swapNote);
@@ -610,6 +641,7 @@ function notes(){
   else add((game.board_matches?'Not a legal move. ':'')+'There should be '+(miss.length?'a piece'+on+' and none':'no piece')+' on '+extra.join(', ')+'.');
  }
  if(game.fen&&game.result!=='ongoing'&&idle&&canTidy()&&game.moves&&!game.show)add('The game is over.',0,'Tidy up, new game',tidyUp);
+ if(game.fen&&game.result!=='ongoing'&&!$('reviewbtn').hidden&&look===null)add('Simon can go through the game and mark the mistakes.',0,'Review the game',review);
  if(st.safe_mode)add("Safe mode: the board never moves pieces. Make Simon's moves by hand.");
  const key=n.map(x=>x[0]+x[2]).join();
  if($('notes').key===key)return;
@@ -813,6 +845,7 @@ function onEvent(m){
   refresh();if(!m.move||m.result)loadGames();
  }
  else if(m.type==='clock'||m.type==='show')refresh(GAME);
+ else if(m.type==='engine'&&m.event==='review')refresh(GAME);
  else if(m.type==='engine'){log('Simon: '+(m.error||m.event));refresh(GAME|ENGINE);}
  else if(m.type==='error')toast(say(m.error),true);
 }

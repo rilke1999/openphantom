@@ -4,7 +4,6 @@
 #include <esp_heap_caps.h>
 #include <simon_book_data.h>
 #include <simon_coach.h>
-#include <memory>
 #include <esp_timer.h>
 
 using chess::Move;
@@ -19,7 +18,8 @@ struct Lock {
 // the board could not be reached for minutes (docs/HARDWARE-FINDINGS.md).
 constexpr size_t ARENA_TARGET = 64 * 1024;     // docs/ENGINE-API.md
 constexpr size_t HEAP_RESERVE = 100 * 1024;    // for WiFi, web server and JSON
-constexpr uint32_t HINT_MS = 2000;
+constexpr uint32_t HINT_MS = 2000, JUDGE_MS = 300;       // for a hint; for each of the two searches that judge a move
+uint16_t hist[pgn::MAX_MOVES];                 // the game as the engine gets it; game task only
 uint32_t nowUs() { return (uint32_t)esp_timer_get_time(); }
 
 // Simon's settings that have no effect here: we do not let it think on the person's
@@ -112,6 +112,7 @@ void GameController::taskTrampoline(void* p) {
         else if (g->signLeft_ && m.homed) g->sortSign();
         else if (m.homed && g->showKing()) {}
         else if (g->gameOver_ != 2) g->tellSimon();
+        else if (g->reviewStep()) {}
         else if (g->show_.on) g->showStep();
         // Not homed, or no longer after a collision: Simon could not make its move.
         else if (m.homed || OPENPHANTOM_SAFE_MODE) {
@@ -830,6 +831,7 @@ void GameController::pause() {
     if (sort_ == Sort::Runs) sort_ = Sort::Stopped;
     Lock l(lock_);
     if (show_.on && !show_.paused) { show_.paused = true; showEvent("paused"); }
+    review_.running = false;
     gen_++;                                            // ends a search
 }
 
@@ -842,8 +844,85 @@ bool GameController::engineTurn() const {
            board_.whiteToMove() == (settings_.get(Set::EngineSide) == 0);
 }
 
+// Set up everything afresh. With the whole game replayed the engine also sees repetitions,
+// which a FEN cannot express.
+int GameController::tellGame(const char* fen, int n) {
+    for (int i = 0; i < engineSettings_; i++) simon_set(def_[i]->name, val_[i]);
+    int r = op_engine_set_position_fen(fen);
+    for (int i = 0; i < n && r >= 0; i++) {
+        const Move m = pgn::unpack(hist[i]);
+        op_move_t h; chess::squareName(m.from, h.from); chess::squareName(m.to, h.to); h.promo = m.promo;
+        r = simon_make_move(&h);
+    }
+    return r;
+}
+
+const char* GameController::review() {
+    Lock l(lock_);
+    if (show_.on) return "show_runs";
+    if (result_ == chess::Result::Ongoing) return "not_over";
+    if (!game_.count) return "no_moves";
+    if (!engineReady_) return "no_engine";
+    if (!review_.moves) review_.moves.reset(new (std::nothrow) Judged[game_.count]);
+    if (!review_.moves) return "busy";
+    review_.running = review_.done < game_.count;
+    return nullptr;
+}
+
+// One move at a time, so that the board notices in between when somebody sets up the pieces. False = nothing to do.
+bool GameController::reviewStep() {
+    char fen[sizeof game_.fen]; int n; uint32_t gen;
+    {
+        Lock l(lock_);
+        if (!review_.running) return false;
+        n = review_.done; gen = gen_;
+        strlcpy(fen, game_.fen, sizeof fen); memcpy(hist, game_.moves, sizeof hist[0] * (n + 1));
+    }
+    simon_judge_t j;
+    simon_limits_t lim = {};
+    lim.base.max_millis = JUDGE_MS;
+    int r = tellGame(fen, n + 1);
+    if (r >= 0) r = simon_judge_start(&j, &lim);
+    if (r >= 0) for (int i = 1; (r = simon_judge_step(&j, 10000)) == 0; i++) {
+        if (i % 5 == 0) watchBoard();
+        if (gen_ != gen) { simon_judge_cancel(&j); return true; }
+        vTaskDelay(1);
+    }
+    Lock l(lock_);
+    if (gen_ != gen || !review_.running) return true;
+    Judged& out = review_.moves[n];
+    if (r == 1) {
+        Move m; m.promo = j.better.promo;
+        m.from = (uint8_t)chess::parseSquare(j.better.from); m.to = (uint8_t)chess::parseSquare(j.better.to);
+        out.better = pgn::pack(m, false);
+        out.verdict = "bgimx"[j.verdict];
+        const bool white = (strstr(fen, " w ") != nullptr) == (n % 2 == 0);
+        out.score = (int16_t)constrain(white ? j.played_cp : -j.played_cp, -9999, 9999);
+    }
+    review_.running = ++review_.done < game_.count;
+    if (review_.done % 5 == 0 || !review_.running) {
+        char buf[72]; snprintf(buf, sizeof buf, "{\"type\":\"engine\",\"event\":\"review\",\"done\":%d}", review_.done);
+        core_.publish(buf);
+    }
+    return true;
+}
+
+void GameController::reviewJson(JsonObject o) {
+    Lock l(lock_);
+    o["running"] = review_.running; o["done"] = review_.done; o["moves"] = game_.count;
+    String verdicts, better, scores; char t[8];
+    verdicts.reserve(review_.done + 1); better.reserve(review_.done * 5 + 1); scores.reserve(review_.done * 5 + 1);
+    for (int i = 0; i < review_.done; i++) {
+        const Judged& j = review_.moves[i];
+        verdicts += j.verdict;
+        if (i) { better += ' '; scores += ' '; }
+        if (strchr("imx", j.verdict)) { chess::moveText(pgn::unpack(j.better), t); better += t; } else better += '-';
+        scores += (int)j.score;
+    }
+    o["verdicts"] = verdicts; o["better"] = better; o["scores"] = scores;
+}
+
 void GameController::think(bool hint) {
-    static uint16_t hist[pgn::MAX_MOVES];
     char fen[sizeof game_.fen]; int n; uint32_t gen;
     {
         Lock l(lock_);
@@ -853,16 +932,8 @@ void GameController::think(bool hint) {
     }
     thinking_ = true;
     core_.publish("{\"type\":\"engine\",\"event\":\"thinking\"}");
-    // Set up everything afresh. With the whole game replayed the engine also
-    // sees repetitions, which a FEN cannot express.
-    for (int i = 0; i < engineSettings_; i++) simon_set(def_[i]->name, val_[i]);
-    int r = op_engine_set_position_fen(fen);
+    int r = tellGame(fen, n);
     op_move_t out = {};
-    for (int i = 0; i < n && r >= 0; i++) {
-        const Move m = pgn::unpack(hist[i]);
-        op_move_t h; chess::squareName(m.from, h.from); chess::squareName(m.to, h.to); h.promo = m.promo;
-        r = simon_make_move(&h);
-    }
     if (r >= 0) {
         simon_limits_t lim = {};
         lim.base.max_millis = (uint32_t)settings_.get(Set::EngineMillis);
@@ -961,6 +1032,7 @@ void GameController::gameJson(JsonObject o) {
     if (last_[0]) { o["last_move"] = String(last_); o["last_by"] = String(lastBy_); }
     if (opening_) o["opening"] = opening_;
     if (hint_.wanted) o["hint"]["thinking"] = true;
+    if (review_.moves) { o["review"]["running"] = review_.running; o["review"]["done"] = review_.done; }
     if (hint_.there) {
         JsonObject h = o["hint"].to<JsonObject>();
         char text[6]; chess::moveText(hint_.move, text);

@@ -87,6 +87,7 @@ LOCKED = {p for p, m in spec["paths"].items() if "Motion" in m.get("post", {}).g
 def prepare(path):                                     # so that the example has something to do
     for p, b in ("/sensor_test", {"on": False}), ("/show", {"action": "stop"}), ("/engine", {"enabled": False}), ("/game/new", {}): call("post", p, b)
     if path in ("/game/takeback", "/game/resign", "/game/draw"): [call("post", "/game/move", {"move": m}) for m in ("d4", "d5", "c4", "e6")]
+    if path == "/game/review": [call("post", "/game/move", {"move": m}) for m in ("f3", "e5", "g4", "Qh4")]
     if path == "/show": call("post", "/show/pgn", {"pgn": "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6"}); call("post", "/show", {"action": "start", "list": [1]})
 for path, methods in spec["paths"].items():
     if "post" not in methods or path in LEAVE: continue

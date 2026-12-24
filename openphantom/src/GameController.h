@@ -21,6 +21,7 @@
 #include "Settings.h"
 #include "simon.h"
 #include <ArduinoJson.h>
+#include <memory>
 #include <vector>
 
 class GameController {
@@ -49,6 +50,7 @@ public:
     const char* load(const char* pgnText, String& where);
     const char* resign(int side);                      // 0 = white, 1 = black, -1 = the person
     const char* draw();                                // two people agree on it; Simon says yes or "draw_declined"
+    const char* review();                              // the game is over: Simon judges every move, a little at a time
     const char* hint();                                // Simon looks for the best move at full strength; the answer is in gameJson()
     const char* engineSet(const char* name, int32_t v, bool dryRun);
     // The motors carry every piece to the other end, and Simon takes the other colour: one
@@ -69,6 +71,7 @@ public:
     uint64_t pieces();                                 // squares with a piece, bit 0 = a1
     void gameJson(JsonObject o);
     void movesJson(JsonObject o);
+    void reviewJson(JsonObject o);
     void engineJson(JsonObject o);
 
 private:
@@ -106,6 +109,11 @@ private:
     bool        drawOk_ = false;                       // Simon would take a draw now, by its last move
     // A hint for the person: asked for, and the answer as long as nobody has moved
     struct Hint { bool wanted = false, there = false; chess::Move move; char san[8] = ""; char why[3][48]; int reasons = 0, score = 0, mate = 0; } hint_;
+    // The review of a finished game: what Simon says about each move so far
+    struct Judged { uint16_t better = 0; int16_t score = 0; char verdict = '-'; };     // score: after the move, for White
+    struct Review { bool running = false; int done = 0; std::unique_ptr<Judged[]> moves; } review_;
+    bool reviewStep();
+    int  tellGame(const char* fen, int halfMoves);      // to Simon, from hist; game task only
     std::atomic<int> gameOver_{2};                     // how the game against Simon ended for the person, 2 = nothing to tell
     void tellSimon();
 
@@ -190,7 +198,7 @@ private:
     int level() const { return levelSetting_ < 0 ? 0 : val_[levelSetting_].load(); }
     void watchBoard();
     void think(bool hint = false);
-    void changed() { gen_++; hint_ = Hint(); }           // whatever was thought about is out of date; holds lock_
+    void changed() { gen_++; hint_ = Hint(); review_ = Review(); }           // whatever was thought about is out of date; holds lock_
     void end(chess::Result why, char winner, const char* event);        // by word of mouth; holds lock_
     bool engineTurn() const;
     static void taskTrampoline(void* self);

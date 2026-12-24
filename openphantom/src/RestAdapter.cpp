@@ -161,6 +161,7 @@ void RestAdapter::begin() {
         JsonDocument d; game_.movesJson(d.to<JsonObject>());
         if (d["error"].is<const char*>()) replyError(r, 503, "busy"); else reply(r, 200, d);
     });
+    server_.on("/api/v1/game/review", HTTP_GET, [this](AsyncWebServerRequest* r) { JsonDocument d; game_.reviewJson(d.to<JsonObject>()); reply(r, 200, d); });
     server_.on("/api/v1/game",   HTTP_GET, [this](AsyncWebServerRequest* r) { JsonDocument d; game_.gameJson(d.to<JsonObject>()); reply(r, 200, d); });
     server_.on("/api/v1/games",  HTTP_GET, [this](AsyncWebServerRequest* r) { getGames(r); });      // and all below it
     server_.on("/api/v1/engine", HTTP_GET, [this](AsyncWebServerRequest* r) {
@@ -242,6 +243,7 @@ void RestAdapter::begin() {
         if (e) replyError(r, 409, e); else replyOk(r);
     });
     post("/api/v1/game/draw", [this](AsyncWebServerRequest* r, JsonObjectConst) { const char* e = game_.draw(); if (e) replyError(r, 409, e); else replyOk(r); });
+    post("/api/v1/game/review", [this](AsyncWebServerRequest* r, JsonObjectConst) { const char* e = game_.review(); if (e) replyError(r, 409, e); else replyOk(r); });
     post("/api/v1/game/hint", [this](AsyncWebServerRequest* r, JsonObjectConst) { const char* e = game_.hint(); if (e) replyError(r, 409, e); else replyOk(r); });
     post("/api/v1/game/takeback", [this](AsyncWebServerRequest* r, JsonObjectConst b) {
         const int n = b["moves"] | 0;

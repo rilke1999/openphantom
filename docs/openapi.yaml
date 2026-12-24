@@ -377,6 +377,43 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
+  /game/review:
+    get:
+      tags: [Game]
+      operationId: getReview
+      summary: What Simon says about each move of the finished game
+      responses:
+        '200':
+          description: The review as far as it has come. Gone as soon as a new game begins
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [running, done, moves, verdicts, better, scores]
+                properties:
+                  running: {type: boolean}
+                  done: {type: integer, description: Half-moves judged so far}
+                  moves: {type: integer, description: Half-moves of the game}
+                  verdicts: {type: string, description: 'One letter for each move: `b` best, `g` good, `i` inaccuracy, `m` mistake, `x` blunder, `-` unknown'}
+                  better: {type: string, description: 'For each move, with a blank between: what Simon would have played instead of an inaccuracy, mistake or blunder, else `-`'}
+                  scores: {type: string, description: 'For each move, with a blank between: the position after it in hundredths of a pawn, plus is good for White, 9999 at most'}
+              example: {running: false, done: 4, moves: 4, verdicts: ibxb, better: g1f3 - b1c3 -, scores: -39 -28 -9999 -9999}
+        '503': {$ref: '#/components/responses/Busy'}
+    post:
+      tags: [Game]
+      operationId: review
+      summary: Let Simon judge every move of the finished game
+      description: |
+        About half a second for each half-move. The event `engine`, `review` tells how many are `done`. `/stop` interrupts it, the same
+        command goes on. Moves nothing.
+      requestBody: {$ref: '#/components/requestBodies/Empty'}
+      responses:
+        '200': {$ref: '#/components/responses/Ok'}
+        '409':
+          description: '`not_over`, `no_moves`, `no_engine`, `busy` or `show_runs`'
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
   /game/draw:
     post:
       tags: [Game]
@@ -967,6 +1004,7 @@ components:
         - not_confirmed
         - not_found
         - not_homed
+        - not_over
         - not_paused
         - occupied
         - out_of_range
@@ -1119,6 +1157,12 @@ components:
             half_moves: {type: integer, description: Of the whole game}
             seconds: {type: integer}
         engine_thinking: {type: boolean}
+        review:
+          type: object
+          description: Once a review has been asked for; the verdicts are in `/game/review`
+          properties:
+            running: {type: boolean}
+            done: {type: integer}
         hint:
           type: object
           description: After `/game/hint`, until somebody moves. `thinking` alone while Simon looks for it
@@ -1304,7 +1348,8 @@ components:
           required: [type, event]
           properties:
             type: {type: string, const: engine}
-            event: {type: string, enum: [thinking, hint], description: '`hint`: it is in `/game` now'}
+            event: {type: string, enum: [thinking, hint, review], description: '`hint`: it is in `/game` now; `review`: so many half-moves are `done`'}
+            done: {type: integer}
         - title: engine error
           required: [type, event, error]
           properties:

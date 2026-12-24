@@ -680,7 +680,7 @@ def clock(a):
     b.check("time is up")
 
 def hint(a):
-    """Simon advises the person: the move and why; a hand may move while he still thinks, also taking a piece. Then a draw"""
+    """Simon advises the person: the move and why; a hand may move while he still thinks, also taking a piece. Then a draw, and the review of the game"""
     b = Board(a, "hint"); yield b
     def told(): h = b.get("/game").get("hint", {}); return h if h.get("san") else None
     def advise(): b.post("/game/hint"); return b.until(told, 10, "the hint")
@@ -699,6 +699,14 @@ def hint(a):
     if "1/2-1/2" not in (b.text("/games/current.pgn") or ""): b.wrong("the PGN does not say 1/2-1/2")
     try: b.post("/game/hint"); b.wrong("a hint after the end")
     except Failed: pass
+    b.post("/game/review"); r = b.until(lambda: (r := b.get("/game/review"))["done"] == r["moves"] and r, 60, "the review")
+    if len(r["verdicts"]) != b.moves or "-" in r["verdicts"]: b.wrong(f"the review says {r}")
+    b.note(str(r)); b.rest()
+    b.engine(None); b.post("/game/new"); b.anew(); b.tray = []; tidied(b, "a new game after the review")
+    for m in "f2f3", "e7e5", "g2g4", "d8h4": b.play(m)
+    b.post("/game/review"); b.post("/game/new"); b.anew(); tidied(b, "a new game during the review")
+    if b.get("/game").get("review"): b.wrong("the review of the old game is still there")
+    b.play("e2e4", "hand")
 
 def sign(a):
     """switched on with four pawns on the middle squares: WiFi, and the pawns go home"""
