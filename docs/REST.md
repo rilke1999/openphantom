@@ -145,6 +145,8 @@ memory and whether the router answers.
   `hint: {move, san, score_cp or mate_in, why}`, for example `{"san": "exd5", "why": ["wins the queen on d5"]}`, until somebody moves.
 - `POST /game/review`: once the game is over, Simon judges every move, about half a second each. `GET /game/review` has the
   verdicts, what would have been better, and who stood better after each move. It is gone when a new game begins.
+  `{"game": 5}` reviews a kept game instead, also while another one is being played.
+- `GET /games/5/moves`: the moves of a kept game, for a page or program that shows it.
 - `GET /game/moves`: every move so far and the legal ones, for a page or program that shows the game.
 - `POST /game/move` `{move: "e2e4", physical?: true}`: also in notation, `"Nf3"`, `"exd5"`, `"0-0"`, `"e8=Q"`, with English or German
   letters (`"Sf3"`). `ambiguous_move` if two pieces can go there: `"Nbd7"`.

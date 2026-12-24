@@ -65,7 +65,7 @@ dialog{max-width:min(420px,90vw);border:1px solid var(--edge);border-radius:12px
 #moves li::before{align-self:center;counter-increment:n;content:counter(n)".";color:var(--mut)}#moves i{font:18px/1 sans-serif;margin-right:6px}.pw{color:#fff;text-shadow:0 0 1px #000,0 0 1px #000,0 0 2px #000}.pb{color:#11141b;text-shadow:0 0 1px #fff,0 0 2px #fff}#moves .new{font-weight:700;color:var(--acc)}
 .steps{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px}.was{color:var(--mut);font-size:13px}
 #load{width:min(460px,92vw)}#load.over{outline:3px dashed var(--acc)}#player .btns button{min-width:52px}
-#games{width:min(560px,92vw)}#games div{max-height:55vh;overflow:auto;margin:0 0 14px}#games a{display:block;padding:11px 0;border-bottom:1px solid var(--bg)}
+#games{width:min(560px,92vw)}#games div{max-height:55vh;overflow:auto;margin:0 0 14px}#games a{display:block;padding:11px 8px}#games p{display:flex;gap:4px;align-items:center;margin:0;border-bottom:1px solid var(--bg)}#games p button{all:unset;cursor:pointer;flex:1;display:grid;padding:8px 6px;border-radius:6px}#games p button:hover{background:var(--bg)}#games p button:focus-visible{outline:3px solid var(--acc);outline-offset:-3px}
 #log{white-space:pre-wrap;font-size:12px;height:180px;overflow:auto;margin:0}
 #settings{grid-template-columns:repeat(2,minmax(0,1fr))}
 .bar,.first{grid-column:1/-1}.first{outline:2px solid var(--acc)}.bar{display:flex;justify-content:space-between;align-items:center}
@@ -112,7 +112,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0 0 12px}dd{m
      <button onclick="copyFen()">Copy the position (FEN)</button>
      <button id="reviewbtn" onclick="review()" hidden>Review the game</button>
      <button id="lichess" onclick="analyse()" hidden>Analyse on lichess.org</button>
-     <button id="gamesbtn" onclick="$('games').showModal()" hidden>Download games (PGN)</button>
+     <button id="gamesbtn" onclick="loadGames();$('games').showModal()" hidden>Kept games</button>
     </div></details>
     <details class="menu"><summary aria-label="Board menu"><svg width="20" height="20" viewBox="0 0 20 20" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M2 4h16M2 10h16M2 16h16"/></svg></summary><div>
      <button class="mot" onclick="post('/home')">Calibrate: find the zero point</button>
@@ -226,7 +226,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0 0 12px}dd{m
  <label>Seconds between moves<input type="number" id="pspeed" min="0" max="3600" value="2"></label>
  <p id="perr" class="mut" role="status"></p>
  <div class="btns"><button class="main" id="pstart" onclick="startPlayer()">Start</button><button onclick="this.closest('dialog').close()">Cancel</button></div></dialog>
-<dialog id="games" aria-labelledby="gamesh"><h2 id="gamesh">Download games (PGN)</h2><div></div><button onclick="this.parentNode.close()">Close</button></dialog>
+<dialog id="games" aria-labelledby="gamesh"><h2 id="gamesh">Kept games</h2><div></div><button onclick="this.parentNode.close()">Close</button></dialog>
 <div id="toast" role="alert"></div>
 <script>
 // Served by the board. For development: open the file with ?host=<address>
@@ -330,12 +330,15 @@ function squares(fen=game.fen||''){       // FEN -> {e2:'P', ...}
  const o={};fen.split(' ')[0].split('/').forEach((row,i)=>{let f=0;for(const c of row){if(c>'0'&&c<'9')f+=+c;else o['abcdefgh'[f++]+(8-i)]=c;}});return o;
 }
 // Every move so far and the legal ones; at[n] = the position after n half-moves
-let rec={m:[],at:[squares(START)],legal:[]},before=-1,look=null;
+let rec={m:[],at:[squares(START)],legal:[]},before=-1,look=null,kept=null;
+// What the page shows is rec, san and rev: those of the running game (live), or of a kept one that was opened
+const live={rec,san:[],rev:{v:'',better:[],score:[],key:''}};
+const use=g=>{rec=g.rec;san=g.san;rev=g.rev;};
 function record(){
  const n=game.moves;
- if(!n){how={};keepHow();}
+ if(!n){how={};keepHow();live.rev={v:'',better:[],score:[],key:''};if(!kept)rev=live.rev;}
  else if(before===n-1){how[other(game.turn)]=game.last_by==='hand'?'board':'page';keepHow();}
- if(before!==n)look=null;
+ if(before!==n&&!kept)look=null;
  before=n;loadMoves();loadReview();
 }
 // The board has checked the move; only the pieces have to follow
@@ -346,6 +349,18 @@ function after(p,m){
  if('Kk'.includes(c)&&a[0]==='e'&&'cg'.includes(b[0])){const [x,y]=b[0]==='g'?'hf':'ad';o[y+a[1]]=o[x+a[1]];delete o[x+a[1]];}
  delete o[a];o[b]=m[4]?c==='P'?m[4].toUpperCase():m[4]:c;return o;
 }
+const words=t=>t?t.split(' '):[],sans=t=>t.replace(/\[[^\]]*\]|\{[^}]*\}/g,' ').split(/\s+/).filter(x=>x&&!/^\d+\.|^(1-0|0-1|1\/2-1\/2|\*)$/.test(x));
+function positions(g){const m=words(g.moves),at=[squares(g.fen)];for(const x of m)at.push(after(at.at(-1),x));return {m,at};}
+// A kept game, to look through and to review. The board and its game go on meanwhile
+async function openKept(x){
+ $('games').close();
+ try{
+  const g=await get('/games/'+x.id+'/moves'),r=await ask('/games/'+x.id+'.pgn');if(!r.ok)throw 0;
+  kept={...g,rec:{...positions(g),legal:[],fen:g.fen},san:sans(await r.text()),rev:{v:'',better:[],score:[],key:''}};
+  sel=null;use(kept);look=0;draw();loadReview();$('top').scrollIntoView({block:'nearest'});
+ }catch(e){toast('The board did not send this game. Try again.',true);}
+}
+function closeKept(){kept=null;use(live);look=null;draw();}
 // The moves in chess notation, as the board writes them
 let san=[],recFor='';
 async function loadMoves(){
@@ -353,30 +368,33 @@ async function loadMoves(){
  if(now===recFor)return;
  recFor=now;
  try{
-  const g=await get('/game/moves'),w=t=>t?t.split(' '):[],m=w(g.moves),at=[squares(g.fen)];
-  for(const x of m)at.push(after(at.at(-1),x));
+  const g=await get('/game/moves'),{m,at}=positions(g);
   if(m.length!==game.moves)throw 0;
-  rec={m,at,legal:w(g.legal),fen:g.fen};san=[];draw();
+  live.rec={m,at,legal:words(g.legal),fen:g.fen};live.san=[];if(!kept)use(live);draw();
   if(!m.length)return;
   const r=await ask('/games/current.pgn');if(!r.ok)throw 0;
-  const t=(await r.text()).replace(/\[[^\]]*\]|\{[^}]*\}/g,' ').split(/\s+/).filter(x=>x&&!/^\d+\.|^(1-0|0-1|1\/2-1\/2|\*)$/.test(x));
-  if(rec.m===m){san=t;draw();}
+  const t=sans(await r.text());
+  if(live.rec.m===m){live.san=t;if(!kept)use(live);draw();}
  }catch(e){if(recFor===now)recFor='';}
 }
 // The review of a finished game: Simon's verdict on every move
 const MARK={i:['?!','Inaccuracy'],m:['?','Mistake'],x:['??','Blunder']};
-let rev={v:'',better:[],score:[],key:''};
+let rev=live.rev;
 async function loadReview(){
- const r=game.review,key=r?game.fen+game.moves+r.done+r.running:'';
- if(key===rev.key)return;
- if(!r){rev={v:'',better:[],score:[],key};draw();return;}
- rev.key=key;
- try{const g=await get('/game/review'),w=t=>t?t.split(' '):[];rev={v:g.verdicts,better:w(g.better),score:w(g.scores).map(Number),running:g.running,key};draw();}catch(e){rev.key='?';}
+ const r=game.review,to=r&&r.game?kept&&kept.id===r.game?kept:null:live,key=r?r.game+'/'+r.done+r.running+game.fen:'';
+ if(!r&&live.rev.v){live.rev={v:'',better:[],score:[],key};if(!kept)use(live);return draw();}
+ if(!r||!to||key===to.rev.key)return;
+ to.rev.key=key;
+ try{
+  const g=await get('/game/review');if(g.game!==r.game)throw 0;
+  to.rev={v:g.verdicts,better:words(g.better),score:words(g.scores).map(Number),running:g.running,asked:true,key};
+  if(to===(kept||live))use(to);draw();
+ }catch(e){to.rev.key='?';}
 }
-async function review(){if(await post('/game/review'))toast('Simon looks at every move. That takes about half a second a move.');}
+async function review(){if(await post('/game/review',kept?{game:kept.id}:{}))toast('Simon looks at every move. That takes about half a second a move.');}
 function drawReview(){
  const n=rev.v.length,all=rec.m.length,g=$('graph');
- $('revnote').hidden=!game.review||!rev.running&&n===all;text('revnote',rev.running?'Simon has judged '+n+' of '+all+' moves.':'The review was stopped after '+n+' of '+all+' moves.');
+ $('revnote').hidden=!rev.asked||n===all;text('revnote',rev.running?'Simon has judged '+n+' of '+all+' moves.':'The review was stopped after '+n+' of '+all+' moves.');
  $('sum').hidden=!n;g.toggleAttribute('hidden',!n);if(!n)return;
  const count=(w,c)=>[...rev.v].filter((x,i)=>x===c&&((i+odd())%2===0)===w).length;
  $('sum').replaceChildren(...[true,false].flatMap(w=>[el('i',{className:w?'':'b',role:'img',ariaLabel:side(w)}),...'imx'.split('').map(c=>{const k=count(w,c);return el('span',{},el('b',{},''+k),' '+MARK[c][1].toLowerCase().replace(/y$/,k===1?'y':'ie')+(k===1?'':'s'));})]));
@@ -389,12 +407,12 @@ function drawReview(){
 // Looking back changes nothing on the board
 const odd=()=>/ b /.test(rec.fen||'')?1:0;        // Black began
 const shown=()=>look===null?rec.m.length:look;
-function lookAt(n){n=Math.max(0,n);look=n<rec.m.length?n:null;sel=null;$('promo').hidden=true;draw();const y=$('top').getBoundingClientRect().top;if(look!==null&&(y<50||y>innerHeight/2))scrollBy(0,y-66);}
+function lookAt(n){n=Math.max(0,n);look=kept?Math.min(n,rec.m.length):n<rec.m.length?n:null;sel=null;$('promo').hidden=true;draw();const y=$('top').getBoundingClientRect().top;if(look!==null&&(y<50||y>innerHeight/2))scrollBy(0,y-66);}
 addEventListener('keydown',e=>{
  const d={ArrowLeft:-1,ArrowRight:1}[e.key];
  if(d&&!location.hash&&!e.target.closest('#board,input,select,textarea,dialog,.menu')&&rec.m.length){e.preventDefault();lookAt(shown()+d);}
 });
-async function askHint(){sel=null;look=null;if(await post('/game/hint'))$('hint').disabled=true;}
+async function askHint(){sel=null;look=null;if(kept)closeKept();if(await post('/game/hint'))$('hint').disabled=true;}
 async function offerDraw(){
  if(!simon()){if(await sure('Do both players agree on a draw?','Agree on a draw'))post('/game/draw');return;}
  if(await sure('Offer Simon a draw? He decides by how his last move looked to him.','Offer a draw'))post('/game/draw');
@@ -508,6 +526,7 @@ addEventListener('keydown',e=>{
  if(e.key!=='Escape'||document.querySelector('dialog[open]'))return;
  const open=document.querySelectorAll('.menu[open]');
  if(open.length)open.forEach(m=>{m.open=false;m.firstElementChild.focus();});
+ else if(kept)closeKept();
  else if(look!==null)lookAt(1e6);
  else if(location.hash==='#settings')location.hash='';                // back to the board
 });
@@ -521,9 +540,14 @@ function draw(){
   his?(st.homed||st.safe_mode?'Simon is thinking':'Simon waits for the board'):(S||mine()===game.turn?'Your move':mine()?'The other player is to move':side(W)+' to move')+(game.check?': check!':''));
  $('head').className=on&&game.check?'chk':'';
  text('sub',l?(byS?'Simon':S||mine()===(W?'black':'white')?'You':side(!W))+' played '+(san.length===game.moves?san.at(-1):pretty(l))+(game.opening?', '+game.opening:''):his?'':mine()?mine()===game.turn?'Move a piece, on the board or here':'Waiting for a move at the board':'Move a piece, on the board or here');
+ if(kept){
+  $('hint').hidden=true;$('head').className='';
+  text('head',kept.white+' \u2013 '+kept.black);
+  text('sub',({'1-0':'White won','0-1':'Black won','1/2-1/2':'Draw'}[kept.result]||'Not finished')+(kept.date[0]==='?'?'':', '+kept.date.replace(/\./g,'-')));
+ }
  $('swap').hidden=over||game.sorting==='running'||(!S&&st.safe_mode);if($('swap').hidden&&!$('sides').hidden)openSides(false);
  const m=san.length===rec.m.length?san:rec.m.map(pretty),k=$('moves');
- $('resign').hidden=$('undo').hidden=over||!game.moves||!!game.show;$('drawbtn').hidden=$('resign').hidden||his;$('lichess').hidden=!san.length;$('reviewbtn').hidden=!over||!game.moves||!!game.show||!!game.review&&(game.review.running||game.review.done===game.moves)||!eng||!eng.ready;
+ $('resign').hidden=$('undo').hidden=over||!game.moves||!!game.show;$('drawbtn').hidden=$('resign').hidden||his;$('lichess').hidden=!san.length;$('reviewbtn').hidden=!!game.show||!eng||!eng.ready||!rec.m.length||rev.running||rev.v.length===rec.m.length||!kept&&!over;
  // The piece in front of its move; a letter tells which, none is a pawn. Black may have begun
  const one=i=>{const x=m[i];return x?el('button',{type:'button',className:(i===shown()-1?'at ':'')+(rev.v[i]||''),onclick:()=>lookAt(i+1)},...(m===san?[el('i',{className:(i+odd())%2?'pb':'pw',ariaHidden:'true'},glyph(/^[KQRBN]/.test(x)?x[0]:x[0]==='O'?'k':'p'))]:[]),x,...(MARK[rev.v[i]]?[el('u',{title:MARK[rev.v[i]][1]},MARK[rev.v[i]][0])]:[])):el('span',{},i<0?'\u2026':'');};
  const id=m+'|'+shown()+'|'+rev.v;
@@ -533,7 +557,7 @@ function draw(){
   const focus=k.contains(document.activeElement);k.replaceChildren(...rows);
   const now=k.querySelector('.at');if(focus&&now)now.focus();
   if(look===null)k.scrollTop=1e6;else if(now)now.scrollIntoView({block:'nearest'});
-  $('movebox').querySelectorAll('.steps button').forEach((b,i)=>b.disabled=i<2?!shown():look===null);
+  $('movebox').querySelectorAll('.steps button').forEach((b,i)=>b.disabled=i<2?!shown():shown()===rec.m.length);
  }
  text('facts',st.pieces_detected===undefined?'':[st.pieces_detected+' pieces seen',game.lane&&Object.keys(game.lane).length?Object.keys(game.lane).length+' taken, places known':''].filter(x=>x).join(' \u00b7 '));
  drawBoard();drawReview();notes();drawSensors();drawPlayer();
@@ -542,9 +566,9 @@ function players(p){
  const n=(o,c)=>Object.values(o).filter(x=>x===c).length,all=rec.at[0],worth={q:9,r:5,b:3,n:3,p:1},sum=w=>Object.values(p).reduce((t,c)=>t+((c<'a')===w&&worth[c.toLowerCase()]||0),0),more=sum(true)-sum(false);
  for(const w of [true,false]){
   const name=side(w).toLowerCase(),e=$(w!==flip()?'bottom':'top'),lv=level();
-  e.className=(w?'who':'who bl')+(game.result==='ongoing'&&game.turn===name?' now':'');
+  e.className=(w?'who':'who bl')+(!kept&&game.result==='ongoing'&&game.turn===name?' now':'');
   // The dot shows the colour; its name is for those who cannot see it
-  e.replaceChildren(el('i',{role:'img',ariaLabel:side(w)}),el('b',{},simon()?simon()===name?'Simon ('+lv.choices[lv.value]+')':'You':mine()===name?'You':how[name]?how[name]==='board'?'At the board':'On the page':''),
+  e.replaceChildren(el('i',{role:'img',ariaLabel:side(w)}),el('b',{},kept?kept[name]:simon()?simon()===name?'Simon ('+lv.choices[lv.value]+')':'You':mine()===name?'You':how[name]?how[name]==='board'?'At the board':'On the page':''),
    el('span',{className:'mut'},[...(w?'qrbnp':'QRBNP')].map(c=>glyph(c).repeat(Math.max(0,n(all,c)-n(p,c)))).join('')+((w?more:-more)>0?' +'+Math.abs(more):'')));
  }
 }
@@ -589,6 +613,7 @@ function drawBoard(){
  if(eng)players(p);drawClocks();
 }
 function click(s){
+ if(kept)return lookAt(look+1);
  if(look!==null)return lookAt(1e6);
  const p=squares(),c=p[s],W=game.turn==='white',own=c&&(c<'a')===W,from=sel;
  $('promo').hidden=true;sel=null;
@@ -623,7 +648,8 @@ function notes(){
   else if(!st.homed)add('The board has to find its zero point before it can move pieces.',0,...home);
  }
  if(game.paused&&idle&&can&&simon()===game.turn&&game.result==='ongoing')add('Simon waits because of Stop.',0,'Go on',()=>post('/engine').then(()=>refresh(GAME)));
- if(look!==null)add(look?'This is the position after '+(1+((look-1+odd())>>1))+((look-1+odd())%2?'... ':'. ')+(san[look-1]||pretty(rec.m[look-1]))+(MARK[rev.v[look-1]]?': '+MARK[rev.v[look-1]][1].toLowerCase()+'. Better was '+named(rec.at[look-1],rev.better[look-1])+'.':'.')+' The real pieces stay where they are.':'This is where the game began. The real pieces stay where they are.',0,'Back to the game',()=>lookAt(1e6));
+ if(kept)add('A kept game'+(look&&MARK[rev.v[look-1]]?'. '+(san[look-1]||'')+': '+MARK[rev.v[look-1]][1].toLowerCase()+', better was '+named(rec.at[look-1],rev.better[look-1]):'')+'. The real pieces stay where they are.',0,'Close it',closeKept);
+ else if(look!==null)add(look?'This is the position after '+(1+((look-1+odd())>>1))+((look-1+odd())%2?'... ':'. ')+(san[look-1]||pretty(rec.m[look-1]))+(MARK[rev.v[look-1]]?': '+MARK[rev.v[look-1]][1].toLowerCase()+'. Better was '+named(rec.at[look-1],rev.better[look-1])+'.':'.')+' The real pieces stay where they are.':'This is where the game began. The real pieces stay where they are.',0,'Back to the game',()=>lookAt(1e6));
  const h=game.hint;
  if(h&&h.san&&look===null)add('Simon would play '+h.san+(h.why?': '+h.why.join(', '):'')+'. '+(h.mate_in>0?'Mate in '+h.mate_in+'.':h.mate_in<0?'It only delays the mate.':worthText(h.score_cp)),0,'Play it',()=>playMove(h.move));
  if(swapNote)add(swapNote);
@@ -641,7 +667,7 @@ function notes(){
   else add((game.board_matches?'Not a legal move. ':'')+'There should be '+(miss.length?'a piece'+on+' and none':'no piece')+' on '+extra.join(', ')+'.');
  }
  if(game.fen&&game.result!=='ongoing'&&idle&&canTidy()&&game.moves&&!game.show)add('The game is over.',0,'Tidy up, new game',tidyUp);
- if(game.fen&&game.result!=='ongoing'&&!$('reviewbtn').hidden&&look===null)add('Simon can go through the game and mark the mistakes.',0,'Review the game',review);
+ if(game.fen&&game.result!=='ongoing'&&!$('reviewbtn').hidden&&look===null&&!kept)add('Simon can go through the game and mark the mistakes.',0,'Review the game',review);
  if(st.safe_mode)add("Safe mode: the board never moves pieces. Make Simon's moves by hand.");
  const key=n.map(x=>x[0]+x[2]).join();
  if($('notes').key===key)return;
@@ -718,8 +744,8 @@ async function swapSides(){
 async function loadGames(){
  try{
   const g=(await get('/games')).games;
-  const link=(id,t)=>el('a',{href:BASE+'/games/'+id+'.pgn',download:id+'.pgn'},t);
-  $('games').querySelector('div').replaceChildren(...(g.length>1?[link('all','All games in one file')]:[]),...g.map(x=>link(x.id,x.date+'  '+x.white+' \u2013 '+x.black+'  '+x.result+', '+x.moves+' moves')));
+  const link=(id,t,l)=>el('a',{href:BASE+'/games/'+id+'.pgn',download:id+'.pgn',ariaLabel:l||t},t);
+  $('games').querySelector('div').replaceChildren(...g.map(x=>el('p',{},el('button',{onclick:()=>openKept(x)},el('b',{},x.white+' \u2013 '+x.black+'  '+x.result),el('span',{className:'mut'},(x.date[0]==='?'?'':x.date.replace(/\./g,'-')+', ')+Math.ceil(x.moves/2)+' moves')),link(x.id,'PGN','Download as PGN'))),...(g.length>1?[link('all','Download all games in one file')]:[]));
   $('gamesbtn').hidden=!g.length;
  }catch(e){}
 }

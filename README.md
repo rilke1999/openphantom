@@ -43,7 +43,7 @@ No app, no account, no cloud. MIT licence.
 - **Change sides** without turning the board: the motors carry every piece to the other end.
 - **The king** trembles in check, and his square on the page turns red. Mated, he shakes and leaves the board.
 - **Beeps** for a move that is not legal, and when the time is up.
-- **Games are kept** on the board, about 120 of them. Download them from the page as PGN.
+- **Games are kept** on the board, about 120 of them. Open one on the page to look through it and review it, or download it as PGN.
 - **With the original Phantom app** instead: [Bluetooth mode](docs/BLUETOOTH.md), without web page and Simon. The app's show of famous games
   runs there too.
 

@@ -31,7 +31,7 @@ validate(spec)
 src = ROOT / "openphantom/src"
 rest = (src / "RestAdapter.cpp").read_text()
 code = {("post", p) for p in re.findall(r'\bpost\("/api/v1(/[^"]+)"', rest)} | {("get", p) for p in re.findall(r'server_\.on\("/api/v1(/[^"]+)"', rest)}
-code |= {("get", "/games/{name}.pgn"), ("get", "/events")}
+code |= {("get", "/games/{name}.pgn"), ("get", "/games/{id}/moves"), ("get", "/events")}
 file = {(m, p) for p, ms in spec["paths"].items() for m in ms if m in ("get", "post")}
 check(code == file, f"endpoints: only in the code {sorted(code - file)}, only in the file {sorted(file - code)}")
 schemas = spec["components"]["schemas"]

@@ -18,7 +18,10 @@ struct Lock {
 // the board could not be reached for minutes (docs/HARDWARE-FINDINGS.md).
 constexpr size_t ARENA_TARGET = 64 * 1024;     // docs/ENGINE-API.md
 constexpr size_t HEAP_RESERVE = 100 * 1024;    // for WiFi, web server and JSON
-constexpr uint32_t HINT_MS = 2000, JUDGE_MS = 300;       // for a hint; for each of the two searches that judge a move
+constexpr uint32_t HINT_MS = 2000;
+// For each of the two searches that judge a move: a number of positions, so that the same game always
+// gets the same review. About 0.3 s on the chip; the time is only a limit for the unforeseen
+constexpr uint32_t JUDGE_NODES = 20000, JUDGE_MS = 2000;
 uint16_t hist[pgn::MAX_MOVES];                 // the game as the engine gets it; game task only
 uint32_t nowUs() { return (uint32_t)esp_timer_get_time(); }
 
@@ -112,12 +115,12 @@ void GameController::taskTrampoline(void* p) {
         else if (g->signLeft_ && m.homed) g->sortSign();
         else if (m.homed && g->showKing()) {}
         else if (g->gameOver_ != 2) g->tellSimon();
-        else if (g->reviewStep()) {}
+        else if (g->reviewStep(m)) {}
         else if (g->show_.on) g->showStep();
         // Not homed, or no longer after a collision: Simon could not make its move.
         else if (m.homed || OPENPHANTOM_SAFE_MODE) {
             bool go;
-            { Lock l(g->lock_); go = g->engineTurn() && !g->paused_ && (OPENPHANTOM_SAFE_MODE || g->boardFits()); }
+            { Lock l(g->lock_); go = g->mayThink(m); }
             if (go) g->think();
         }
         vTaskDelay(pdMS_TO_TICKS(50));
@@ -857,30 +860,46 @@ int GameController::tellGame(const char* fen, int n) {
     return r;
 }
 
-const char* GameController::review() {
+const char* GameController::review(uint32_t id) {
+    RecordPtr kept;
+    if (id) {
+        kept = archive_.before(id + 1);
+        if (!kept || kept->id != id) return "not_found";
+    }
     Lock l(lock_);
     if (show_.on) return "show_runs";
-    if (result_ == chess::Result::Ongoing) return "not_over";
-    if (!game_.count) return "no_moves";
+    if (!id && result_ == chess::Result::Ongoing) return "not_over";
     if (!engineReady_) return "no_engine";
-    if (!review_.moves) review_.moves.reset(new (std::nothrow) Judged[game_.count]);
-    if (!review_.moves) return "busy";
-    review_.running = review_.done < game_.count;
+    if (!review_.game || review_.id != id) {
+        review_ = Review();
+        review_.game = id ? std::move(kept) : copyRecord(game_);       // no snapshot: that tells Simon the result once more
+        const int n = review_.game ? review_.game->count : 0;
+        if (review_.game && !n) { review_ = Review(); return "no_moves"; }
+        if (n) review_.moves.reset(new (std::nothrow) Judged[n]);
+        if (!review_.moves) { review_ = Review(); return "busy"; }
+        review_.id = id;
+    }
+    review_.running = review_.done < review_.game->count;
     return nullptr;
 }
 
+bool GameController::mayThink(const MotionState& m) const {
+    return engineTurn() && !paused_ && (OPENPHANTOM_SAFE_MODE || (m.homed && boardFits()));
+}
+
 // One move at a time, so that the board notices in between when somebody sets up the pieces. False = nothing to do.
-bool GameController::reviewStep() {
-    char fen[sizeof game_.fen]; int n; uint32_t gen;
+bool GameController::reviewStep(const MotionState& state) {
+    char fen[sizeof game_.fen]; int n; uint32_t gen, id;
     {
         Lock l(lock_);
-        if (!review_.running) return false;
-        n = review_.done; gen = gen_;
-        strlcpy(fen, game_.fen, sizeof fen); memcpy(hist, game_.moves, sizeof hist[0] * (n + 1));
+        if (!review_.running || mayThink(state)) return false;       // the running game comes first
+        n = review_.done; gen = gen_; id = review_.id;
+        strlcpy(fen, review_.game->fen, sizeof fen); memcpy(hist, review_.game->moves, sizeof hist[0] * (n + 1));
     }
     simon_judge_t j;
     simon_limits_t lim = {};
-    lim.base.max_millis = JUDGE_MS;
+    lim.base.max_millis = JUDGE_MS; lim.max_nodes = JUDGE_NODES;
+    op_engine_new_game();                              // forgets what it knew from other searches
     int r = tellGame(fen, n + 1);
     if (r >= 0) r = simon_judge_start(&j, &lim);
     if (r >= 0) for (int i = 1; (r = simon_judge_step(&j, 10000)) == 0; i++) {
@@ -889,7 +908,7 @@ bool GameController::reviewStep() {
         vTaskDelay(1);
     }
     Lock l(lock_);
-    if (gen_ != gen || !review_.running) return true;
+    if (gen_ != gen || !review_.running || review_.id != id || review_.done != n) return true;
     Judged& out = review_.moves[n];
     if (r == 1) {
         Move m; m.promo = j.better.promo;
@@ -899,7 +918,7 @@ bool GameController::reviewStep() {
         const bool white = (strstr(fen, " w ") != nullptr) == (n % 2 == 0);
         out.score = (int16_t)constrain(white ? j.played_cp : -j.played_cp, -9999, 9999);
     }
-    review_.running = ++review_.done < game_.count;
+    review_.running = ++review_.done < review_.game->count;
     if (review_.done % 5 == 0 || !review_.running) {
         char buf[72]; snprintf(buf, sizeof buf, "{\"type\":\"engine\",\"event\":\"review\",\"done\":%d}", review_.done);
         core_.publish(buf);
@@ -909,7 +928,7 @@ bool GameController::reviewStep() {
 
 void GameController::reviewJson(JsonObject o) {
     Lock l(lock_);
-    o["running"] = review_.running; o["done"] = review_.done; o["moves"] = game_.count;
+    o["game"] = review_.id; o["running"] = review_.running; o["done"] = review_.done; o["moves"] = review_.game ? review_.game->count : 0;
     String verdicts, better, scores; char t[8];
     verdicts.reserve(review_.done + 1); better.reserve(review_.done * 5 + 1); scores.reserve(review_.done * 5 + 1);
     for (int i = 0; i < review_.done; i++) {
@@ -1032,7 +1051,7 @@ void GameController::gameJson(JsonObject o) {
     if (last_[0]) { o["last_move"] = String(last_); o["last_by"] = String(lastBy_); }
     if (opening_) o["opening"] = opening_;
     if (hint_.wanted) o["hint"]["thinking"] = true;
-    if (review_.moves) { o["review"]["running"] = review_.running; o["review"]["done"] = review_.done; }
+    if (review_.moves) { o["review"]["running"] = review_.running; o["review"]["done"] = review_.done; o["review"]["game"] = review_.id; }
     if (hint_.there) {
         JsonObject h = o["hint"].to<JsonObject>();
         char text[6]; chess::moveText(hint_.move, text);
@@ -1064,6 +1083,13 @@ void GameController::gameJson(JsonObject o) {
     }
     o["engine_thinking"] = thinking_.load();
 }
+String GameController::moveList(const pgn::Record& g) {
+    String s; s.reserve(g.count * 5 + 8);
+    char t[6];
+    for (int i = 0; i < g.count; i++) { chess::moveText(pgn::unpack(g.moves[i]), t); if (i) s += ' '; s += t; }
+    return s;
+}
+
 // For a page that shows the game: every move so far, and what is allowed now. As text, because a
 // list of 400 would take 12 KB while it is sent.
 void GameController::movesJson(JsonObject o) {
@@ -1072,11 +1098,8 @@ void GameController::movesJson(JsonObject o) {
     { Lock l(lock_); b = board_; over = result_ != chess::Result::Ongoing; }
     if (!g) { o["error"] = "no_memory"; return; }
     o["fen"] = g->fen;
-    String s; s.reserve(g->count * 5 + 8);
-    char t[6];
-    for (int i = 0; i < g->count; i++) { chess::moveText(pgn::unpack(g->moves[i]), t); if (i) s += ' '; s += t; }
-    o["moves"] = s;
-    s = "";
+    o["moves"] = moveList(*g);
+    String s; char t[6];
     static constexpr int MOST = 218;
     std::unique_ptr<Move[]> all(new (std::nothrow) Move[MOST]);
     const int n = over || !all ? 0 : b.moves(all.get(), MOST);

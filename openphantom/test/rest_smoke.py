@@ -107,6 +107,18 @@ for _ in range(100):
     time.sleep(0.2)
 check("review done", (v["done"], v["moves"], len(v["better"].split()), len(v["scores"].split())), (4, 4, 4, 4))
 check("g4 is a blunder, the mate is best", (v["verdicts"][2:], v["scores"].split()[3]), ("xb", "-9999"))
+top = call("/games")[1]["games"][0]; k = call(f"/games/{top['id']}/moves")[1]
+check("kept game", (k["moves"], k["result"], k["fen"].split()[1]), ("f2f3 e7e5 g2g4 d8h4", "0-1", "w"))
+check("no such kept game", call("/games/99999/moves")[0], 404); error("review of no game", "/game/review", {"game": 99999}, 404, "not_found")
+call("/game/new", {}); call("/game/move", {"move": "e2e4"}); check("review of a kept game", call("/game/review", {"game": top["id"]})[0], 200)
+call("/game/move", {"move": "e7e5"})                       # the running game goes on
+for _ in range(100):
+    v = call("/game/review")[1]
+    if not v["running"]: break
+    time.sleep(0.2)
+check("kept game reviewed", (v["game"], v["done"], v["verdicts"][2:], call("/game")[1]["moves"]), (top["id"], 4, "xb", 2))
+call("/game/new", {})
+for m in ("f2f3", "e7e5", "g2g4", "d8h4"): call("/game/move", {"move": m})
 error("after mate", "/game/move", {"move": "a2a3"}, 409, "game_over")
 call("/game/new", {})
 for m in ("g1f3", "g8f6", "f3g1", "f6g8") * 2: call("/game/move", {"move": m})

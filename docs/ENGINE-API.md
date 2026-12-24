@@ -162,7 +162,7 @@ which the web page builds its form. With no legal move `op_engine_step` returns
 
 With its opening book it adds about 47 KB to the firmware. The hint uses the
 coach (`simon_coach.h`): `simon_why` says what speaks for the move. The review of a finished game calls
-`simon_judge_*` for each move, with 0.3 s for each of its two searches. Not used yet: thinking on the
+`simon_judge_*` for each move, with 20,000 positions for each of its two searches, so that a game always gets the same review. Not used yet: thinking on the
 person's time and resigning. The settings for these are therefore not shown.
 
 ## Firmware side (for reference — not the engine's concern)

@@ -243,7 +243,11 @@ void RestAdapter::begin() {
         if (e) replyError(r, 409, e); else replyOk(r);
     });
     post("/api/v1/game/draw", [this](AsyncWebServerRequest* r, JsonObjectConst) { const char* e = game_.draw(); if (e) replyError(r, 409, e); else replyOk(r); });
-    post("/api/v1/game/review", [this](AsyncWebServerRequest* r, JsonObjectConst) { const char* e = game_.review(); if (e) replyError(r, 409, e); else replyOk(r); });
+    post("/api/v1/game/review", [this](AsyncWebServerRequest* r, JsonObjectConst b) {
+        if (!b["game"].isNull() && !b["game"].is<uint32_t>()) { replyError(r, 400, "bad_id"); return; }
+        const char* e = game_.review(b["game"] | 0u);
+        if (e) replyError(r, !strcmp(e, "not_found") ? 404 : 409, e); else replyOk(r);
+    });
     post("/api/v1/game/hint", [this](AsyncWebServerRequest* r, JsonObjectConst) { const char* e = game_.hint(); if (e) replyError(r, 409, e); else replyOk(r); });
     post("/api/v1/game/takeback", [this](AsyncWebServerRequest* r, JsonObjectConst b) {
         const int n = b["moves"] | 0;
@@ -361,7 +365,16 @@ void RestAdapter::getConfig(AsyncWebServerRequest* r) {
     reply(r, 200, d);
 }
 
-// /games?before=ID, /games/ID.pgn, /games/current.pgn, /games/all.pgn
+static void describe(const pgn::Record& g, JsonObject o) {
+    char t[28];
+    o["id"] = g.id;
+    pgn::dateText(g.date, t);          o["date"] = t;
+    pgn::playerText(g, true, t);       o["white"] = t;
+    pgn::playerText(g, false, t);      o["black"] = t;
+    o["result"] = pgn::scoreText(g.score); o["moves"] = g.count;
+}
+
+// /games?before=ID, /games/ID/moves, /games/ID.pgn, /games/current.pgn, /games/all.pgn
 void RestAdapter::getGames(AsyncWebServerRequest* r) {
     static constexpr int PER_REPLY = 20;
     GameArchive& kept = game_.archive();
@@ -378,13 +391,18 @@ void RestAdapter::getGames(AsyncWebServerRequest* r) {
             const RecordPtr g = kept.before(id);
             if (!g) break;
             id = g->id;
-            JsonObject o = a.add<JsonObject>(); char t[28];
-            o["id"] = id;
-            pgn::dateText(g->date, t);          o["date"] = t;
-            pgn::playerText(*g, true, t);       o["white"] = t;
-            pgn::playerText(*g, false, t);      o["black"] = t;
-            o["result"] = pgn::scoreText(g->score); o["moves"] = g->count;
+            describe(*g, a.add<JsonObject>());
         }
+        reply(r, 200, d);
+        return;
+    }
+    if (what.endsWith("/moves")) {                         // for a page that shows the game
+        char* end; const uint32_t id = strtoul(what.c_str() + 1, &end, 10);
+        const RecordPtr k = isdigit((unsigned char)what[1]) && !strcmp(end, "/moves") && id && id < GameArchive::NEWEST ? kept.before(id + 1) : RecordPtr();
+        if (!k || k->id != id) { replyError(r, 404, "not_found"); return; }
+        JsonDocument d; JsonObject o = d.to<JsonObject>();
+        describe(*k, o);
+        o["fen"] = k->fen; o["moves"] = GameController::moveList(*k);
         reply(r, 200, d);
         return;
     }

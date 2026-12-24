@@ -381,32 +381,41 @@ paths:
     get:
       tags: [Game]
       operationId: getReview
-      summary: What Simon says about each move of the finished game
+      summary: What Simon says about each move of a game
       responses:
         '200':
-          description: The review as far as it has come. Gone as soon as a new game begins
+          description: The review as far as it has come. That of the game just finished is gone as soon as a new one begins
           content:
             application/json:
               schema:
                 type: object
-                required: [running, done, moves, verdicts, better, scores]
+                required: [game, running, done, moves, verdicts, better, scores]
                 properties:
+                  game: {type: integer, description: Its id in `/games`; 0 = the one just finished}
                   running: {type: boolean}
                   done: {type: integer, description: Half-moves judged so far}
                   moves: {type: integer, description: Half-moves of the game}
                   verdicts: {type: string, description: 'One letter for each move: `b` best, `g` good, `i` inaccuracy, `m` mistake, `x` blunder, `-` unknown'}
                   better: {type: string, description: 'For each move, with a blank between: what Simon would have played instead of an inaccuracy, mistake or blunder, else `-`'}
                   scores: {type: string, description: 'For each move, with a blank between: the position after it in hundredths of a pawn, plus is good for White, 9999 at most'}
-              example: {running: false, done: 4, moves: 4, verdicts: ibxb, better: g1f3 - b1c3 -, scores: -39 -28 -9999 -9999}
+              example: {game: 0, running: false, done: 4, moves: 4, verdicts: ibxb, better: g1f3 - b1c3 -, scores: -39 -28 -9999 -9999}
         '503': {$ref: '#/components/responses/Busy'}
     post:
       tags: [Game]
       operationId: review
-      summary: Let Simon judge every move of the finished game
+      summary: Let Simon judge every move of the finished game, or of a kept one
       description: |
         About half a second for each half-move. The event `engine`, `review` tells how many are `done`. `/stop` interrupts it, the same
-        command goes on. Moves nothing.
-      requestBody: {$ref: '#/components/requestBodies/Empty'}
+        command goes on. Moves nothing. A kept game can be reviewed while another one is played; Simon's own moves come first.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                game: {type: integer, minimum: 0, description: 'An `id` from `/games`. Without it the game just finished'}
+            example: {}
       responses:
         '200': {$ref: '#/components/responses/Ok'}
         '409':
@@ -414,6 +423,8 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
   /game/draw:
     post:
       tags: [Game]
@@ -625,6 +636,30 @@ paths:
                     items: {$ref: '#/components/schemas/FinishedGame'}
         '400': {$ref: '#/components/responses/BadRequest'}
         '503': {$ref: '#/components/responses/Busy'}
+  /games/{id}/moves:
+    get:
+      tags: [Finished games]
+      operationId: getKeptMoves
+      summary: The moves of a kept game
+      parameters:
+        - {name: id, in: path, required: true, description: From `/games`, schema: {type: integer, minimum: 1}, example: 1}
+      responses:
+        '200':
+          description: The game
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, date, white, black, result, fen, moves]
+                properties:
+                  id: {type: integer}
+                  date: {type: string}
+                  white: {type: string}
+                  black: {type: string}
+                  result: {type: string}
+                  fen: {type: string, description: Where the game began}
+                  moves: {type: string, description: 'With a blank between, each like `e2e4` or `e7e8q`'}
+        '404': {$ref: '#/components/responses/NotFound'}
   /games/{name}.pgn:
     get:
       tags: [Finished games]
@@ -1163,6 +1198,7 @@ components:
           properties:
             running: {type: boolean}
             done: {type: integer}
+            game: {type: integer, description: 0 = the one just finished}
         hint:
           type: object
           description: After `/game/hint`, until somebody moves. `thinking` alone while Simon looks for it
