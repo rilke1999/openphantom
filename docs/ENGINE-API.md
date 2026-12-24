@@ -141,8 +141,17 @@ same positions, once with each colour:
 | 0.4 against 0.2.1 | 60,000 against 60,000 | full strength | 300 | +211 [+175, +253] |
 | 0.4 against 0.2.1 | 40,000 against 80,000 | full strength | 300 | +114 [+77, +154] |
 
-**Speed:** on the real board 0.4 searched 60,400 positions in 1.07 s, one move on 2026-12-23, about 56,000 a second. On the
-emulated chip 0.5 is 4 % slower than 0.4. `last_search` in `GET /engine` tells positions and time of the last move.
+**Speed at level 19**, one search each. The emulated chip is about 1.8 times as fast as the real one, so only its comparison
+between versions counts:
+
+| Position | Version | Positions | Real board | Emulated chip |
+|---|---|---|---|---|
+| Start, without the book | 0.5 | 58,800 | 0.89 s, 66,000 a second | 121,000 a second |
+| Start, without the book | 0.4 | 60,400 | not measured | 129,000 a second |
+| After 9 moves of a game | 0.5 | 58,800 | not measured | 100,000 a second |
+| After 9 moves of a game | 0.4 | 60,400 | 1.07 s, 56,000 a second | 103,000 a second |
+
+So 0.5 is about 4 to 6 % slower than 0.4. `last_search` in `GET /engine` tells positions and time of the last move.
 
 The firmware uses the
 additional calls in `openphantom/lib/simon/src/simon.h`: a
