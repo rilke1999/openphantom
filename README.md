@@ -33,6 +33,9 @@ No app, no account, no cloud. MIT licence.
 - **Your own program** over WiFi: choose "2 players", so that Simon keeps out of it, and make the moves with the
   [REST API](docs/REST.md). The API also works while you play against Simon.
 - **Chess clock** with your own time: minutes for each side and seconds for every move.
+- **Ask for a hint:** Simon shows the move he would play, says why, and who stands better.
+- **Look through the game** move by move on the page; the real pieces stay where they are. One tap opens it on lichess.org.
+- **Offer a draw.** Simon decides by his position.
 - **Take back** a move: the motors put the pieces back, the taken ones too.
 - **Replay a game:** drop a PGN file on the page, or choose one of eleven famous games or one of your own. The motors play it, as
   fast as you like, with pause and single steps.
@@ -58,6 +61,7 @@ take the pawns home afterwards.
 | Chess clock | runs on the real board, one game with 15 minutes and 10 seconds a move. Time running out: tested in emulation only |
 | Replaying a game | works on the real board, tried once: Morphy's game of 1858, 33 half-moves with 12 captures and castling in under three minutes, no error. A PGN of your own: tested in emulation only |
 | Putting all pieces back after a game, the taken ones too | works on the real board since a correction, tried once: 12 taken pieces, 92 seconds, all 32 squares right |
+| Hint, draw by agreement, looking through the game | tested in emulation only |
 | Beeps, king in check and mated, change of sides by the motors, games as PGN | tested in emulation only |
 | Take back, fetching the piece for a promoted pawn | tested in emulation only |
 | Choosing the mode with pawns on the middle squares | tested in emulation only |

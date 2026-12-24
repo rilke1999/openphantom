@@ -307,9 +307,9 @@ private:
                 return true;
             }
             case 13: {
-                static const char* const why[] = { "", "", "{Stalemate} ", "{Draw by repetition} ", "{Draw by the fifty-move rule} ", "{Not enough material} ", "{Time is up} ", "" };
+                static const char* const why[] = { "", "", "{Stalemate} ", "{Draw by repetition} ", "{Draw by the fifty-move rule} ", "{Not enough material} ", "{Time is up} ", "", "{Draw agreed} " };
                 char line[64];
-                snprintf(line, sizeof line, "%s%s", r_->flags & Record::GOES_ON ? "{The game goes on in the next one} " : why[(int)r_->reason % 8], scoreText(r_->score));
+                snprintf(line, sizeof line, "%s%s", r_->flags & Record::GOES_ON ? "{The game goes on in the next one} " : why[(int)r_->reason % 9], scoreText(r_->score));
                 words(line);
                 return true;
             }

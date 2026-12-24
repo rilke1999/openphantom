@@ -157,6 +157,10 @@ void RestAdapter::begin() {
     server_.on("/api/v1/status", HTTP_GET, [this](AsyncWebServerRequest* r) { getStatus(r); });
     server_.on("/api/v1/board",  HTTP_GET, [this](AsyncWebServerRequest* r) { getBoard(r); });
     server_.on("/api/v1/config", HTTP_GET, [this](AsyncWebServerRequest* r) { getConfig(r); });
+    server_.on("/api/v1/game/moves", HTTP_GET, [this](AsyncWebServerRequest* r) {      // before "/game", which would take it
+        JsonDocument d; game_.movesJson(d.to<JsonObject>());
+        if (d["error"].is<const char*>()) replyError(r, 503, "busy"); else reply(r, 200, d);
+    });
     server_.on("/api/v1/game",   HTTP_GET, [this](AsyncWebServerRequest* r) { JsonDocument d; game_.gameJson(d.to<JsonObject>()); reply(r, 200, d); });
     server_.on("/api/v1/games",  HTTP_GET, [this](AsyncWebServerRequest* r) { getGames(r); });      // and all below it
     server_.on("/api/v1/engine", HTTP_GET, [this](AsyncWebServerRequest* r) {
@@ -237,6 +241,8 @@ void RestAdapter::begin() {
         const char* e = game_.resign(!strcmp(s, "white") ? 0 : !strcmp(s, "black") ? 1 : -1);
         if (e) replyError(r, 409, e); else replyOk(r);
     });
+    post("/api/v1/game/draw", [this](AsyncWebServerRequest* r, JsonObjectConst) { const char* e = game_.draw(); if (e) replyError(r, 409, e); else replyOk(r); });
+    post("/api/v1/game/hint", [this](AsyncWebServerRequest* r, JsonObjectConst) { const char* e = game_.hint(); if (e) replyError(r, 409, e); else replyOk(r); });
     post("/api/v1/game/takeback", [this](AsyncWebServerRequest* r, JsonObjectConst b) {
         const int n = b["moves"] | 0;
         if (n < 0 || (!b["moves"].isNull() && n < 1)) { replyError(r, 400, "out_of_range", "moves"); return; }

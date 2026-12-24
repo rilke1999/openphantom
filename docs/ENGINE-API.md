@@ -160,9 +160,10 @@ microsecond clock, sliced search (`simon_begin` / `op_engine_step` /
 which the web page builds its form. With no legal move `op_engine_step` returns
 `SIMON_E_NO_MOVE`, because its 0 means "call again".
 
-With its opening book it adds about 47 KB to the firmware. Not used yet: thinking on
-the person's time, chess clocks, resigning and draw offers. The settings for these are
-therefore not shown.
+With its opening book it adds about 47 KB to the firmware. The hint uses the
+coach (`simon_coach.h`): `simon_why` says what speaks for the move. Not used yet: thinking on the
+person's time, resigning, and the judgement of a move already made (`simon_judge_*`). The settings for the
+first two are therefore not shown.
 
 ## Firmware side (for reference — not the engine's concern)
 

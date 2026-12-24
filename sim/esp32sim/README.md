@@ -72,7 +72,7 @@ itself and compares game, rules and the real pieces after every move: position, 
 from the middle, clearance, collisions, driver warnings. `--list` names the scenarios:
 a complete game, castling, en passant, promotion, a full tray, changing sides, a new game,
 carrying all pieces to the other end, pawns that choose the mode, the king in check and mated, the chess
-clock with its beeps, Stop, badly placed pieces, a piece the magnet leaves behind, an obstacle. All of them take about 15 minutes.
+clock with its beeps, hints and a draw, Stop, badly placed pieces, a piece the magnet leaves behind, an obstacle. All of them take about 15 minutes.
 
 ```sh
 cd openphantom && PLATFORMIO_BUILD_DIR=/tmp/motion PLATFORMIO_BUILD_FLAGS="-DOPENPHANTOM_SAFE_MODE=0" pio run && cd ..

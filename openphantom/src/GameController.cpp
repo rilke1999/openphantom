@@ -3,6 +3,8 @@
 #include "BoardPins.h"
 #include <esp_heap_caps.h>
 #include <simon_book_data.h>
+#include <simon_coach.h>
+#include <memory>
 #include <esp_timer.h>
 
 using chess::Move;
@@ -17,13 +19,14 @@ struct Lock {
 // the board could not be reached for minutes (docs/HARDWARE-FINDINGS.md).
 constexpr size_t ARENA_TARGET = 64 * 1024;     // docs/ENGINE-API.md
 constexpr size_t HEAP_RESERVE = 100 * 1024;    // for WiFi, web server and JSON
+constexpr uint32_t HINT_MS = 2000;
 uint32_t nowUs() { return (uint32_t)esp_timer_get_time(); }
 
-// Simon's settings that have no effect here: we neither let it think on the person's
-// time nor use chess clocks, it cannot resign or be offered a draw yet, and the time per
-// move ends the search before any depth or number of nodes would.
+// Simon's settings that have no effect here: we do not let it think on the person's
+// time, it does not resign, and the time per move ends the search before any depth or number
+// of nodes would.
 bool usable(const char* name) {
-    for (const char* n : {"ponder", "reserve", "resign", "draws", "depth", "nodes"}) if (!strcmp(n, name)) return false;
+    for (const char* n : {"ponder", "reserve", "resign", "depth", "nodes"}) if (!strcmp(n, name)) return false;
     return true;
 }
 
@@ -89,6 +92,9 @@ void GameController::taskTrampoline(void* p) {
         if (!m.homed) wasHomed = false;
         if (m.busy || m.queued) { vTaskDelay(pdMS_TO_TICKS(50)); continue; }
         g->watchBoard();
+        bool asked;
+        { Lock l(g->lock_); asked = g->hint_.wanted && g->sort_ == Sort::No; }
+        if (asked) { g->think(true); continue; }             // needs no motors, so it works even if the board is not homed
         if (g->testing()) { vTaskDelay(pdMS_TO_TICKS(50)); continue; }
         if (g->homeAgain(m)) continue;
         if (g->sort_ == Sort::Runs) {
@@ -220,7 +226,7 @@ const char* GameController::startGame(const chess::Board& b, const simon_time_pr
     if (tidy) sortTo(p, before, !sorting);
     if (engineReady_) engineError_ = nullptr;
     resetHistory();
-    gen_++;
+    changed(); drawOk_ = false;
     core_.publish("{\"type\":\"game\",\"event\":\"new\"}");
     return nullptr;
 }
@@ -260,7 +266,7 @@ const char* GameController::undo(int n, bool tidy) {
     for (int i = 0; timing_ && i < n; i++) if (simon_clock_takeback(&clock_) < 0) timing_ = nullptr;      // too long ago: no clock from here on
     result_ = chess::Result::Ongoing; winner_ = 0; king_ = King::Calm; opening_ = nullptr;
     mayRepeat_ = repeat_ = checkPlay_ = paused_ = false;
-    detector_.reset(); gen_++;
+    detector_.reset(); changed(); drawOk_ = false;
     if (tidy) sortTo(p, p, false);
     char buf[64]; snprintf(buf, sizeof buf, "{\"type\":\"game\",\"event\":\"takeback\",\"moves\":%d}", n);
     core_.publish(buf);
@@ -451,10 +457,39 @@ const char* GameController::resign(int side) {
     if (result_ != chess::Result::Ongoing) return "game_over";
     if (!game_.count && !game_.flags) return "no_moves";
     if (side < 0) side = settings_.get(Set::EngineOn) ? !settings_.get(Set::EngineSide) : !board_.whiteToMove();
-    result_ = chess::Result::Resigned; winner_ = side ? 'w' : 'b';
+    end(chess::Result::Resigned, side ? 'w' : 'b', "resigned");
+    return nullptr;
+}
+
+const char* GameController::draw() {
+    Lock l(lock_);
+    if (show_.on) return "show_runs";
+    if (result_ != chess::Result::Ongoing) return "game_over";
+    if (!game_.count && !game_.flags) return "no_moves";
+    if (settings_.get(Set::EngineOn)) {
+        if (engineTurn()) return "engine_turn";         // it answers with its next move on the board
+        if (!drawOk_) return "draw_declined";
+    }
+    end(chess::Result::Agreed, 0, "draw");
+    return nullptr;
+}
+
+void GameController::end(chess::Result why, char winner, const char* event) {
+    result_ = why; winner_ = winner;
     archive_.add(snapshot(false));
-    gen_++;                                            // ends a search
-    core_.publish("{\"type\":\"game\",\"event\":\"resigned\"}");
+    changed();                                         // ends a search
+    char buf[48]; snprintf(buf, sizeof buf, "{\"type\":\"game\",\"event\":\"%s\"}", event);
+    core_.publish(buf);
+}
+
+const char* GameController::hint() {
+    Lock l(lock_);
+    if (show_.on) return "show_runs";
+    if (testing()) return "sensor_test";
+    if (result_ != chess::Result::Ongoing) return "game_over";
+    if (!engineReady_) return "no_engine";
+    if (engineTurn()) return "engine_turn";
+    if (!hint_.there) hint_.wanted = true;
     return nullptr;
 }
 
@@ -501,7 +536,7 @@ void GameController::commit(const Move& m, const char* by, bool physical) {
     chess::moveText(m, last_);
     strlcpy(lastBy_, by, sizeof lastBy_);
     detector_.reset();
-    gen_++;
+    changed(); drawOk_ = false;
 
     JsonDocument d;
     d["type"] = "game"; d["event"] = "move"; d["move"] = last_; d["by"] = by;
@@ -634,7 +669,7 @@ bool GameController::timeUp() {
     result_ = chess::Result::Time;
     winner_ = pieces < 2 ? 0 : whiteWins ? 'w' : 'b';
     archive_.add(snapshot(false));
-    gen_++;
+    changed();
     sound_.play(Sound::TimeUp);
     core_.publish("{\"type\":\"game\",\"event\":\"time_up\"}");
     return true;
@@ -807,12 +842,12 @@ bool GameController::engineTurn() const {
            board_.whiteToMove() == (settings_.get(Set::EngineSide) == 0);
 }
 
-void GameController::think() {
+void GameController::think(bool hint) {
     static uint16_t hist[pgn::MAX_MOVES];
     char fen[sizeof game_.fen]; int n; uint32_t gen;
     {
         Lock l(lock_);
-        if (!engineTurn()) return;                     // changed since the caller looked
+        if (hint ? !hint_.wanted : !engineTurn()) return;       // changed since the caller looked
         strlcpy(fen, game_.fen, sizeof fen); n = game_.count; memcpy(hist, game_.moves, sizeof hist[0] * n);
         gen = gen_;
     }
@@ -832,10 +867,12 @@ void GameController::think() {
         simon_limits_t lim = {};
         lim.base.max_millis = (uint32_t)settings_.get(Set::EngineMillis);
         lim.base.skill = SIMON_SKILL_FROM_SETTINGS;
-        { Lock l(lock_); if (timing_) simon_clock_limits(&clock_, micros(), &lim); }    // engine_ms stays the most
+        if (hint) { lim.base.max_millis = HINT_MS; lim.base.skill = 20; }
+        else { Lock l(lock_); if (timing_) simon_clock_limits(&clock_, micros(), &lim); }    // engine_ms stays the most
         r = simon_begin(&lim);
         // Anything more urgent interrupts a slice; the pause lets idle work run.
-        if (r == 1) while ((r = op_engine_step(10000, &out)) == 0) {
+        if (r == 1) for (int n = 1; (r = op_engine_step(10000, &out)) == 0; n++) {
+            if (hint && n % 5 == 0) watchBoard();       // the person may move without waiting for the answer
             if (gen_ != gen) { simon_abort(&out); break; }
             vTaskDelay(1);
         }
@@ -844,17 +881,29 @@ void GameController::think() {
     simon_info_t info = {};
     const bool told = r == 1 && simon_info(&info) >= 0;
     const char* opening = r == 1 ? simon_opening() : nullptr;
+    simon_why_t why[3];
+    const int reasons = hint && r == 1 ? max(0, simon_why(&out, why, 3)) : 0;
 
     Lock l(lock_);
-    if (told) { searched_.nodes = info.nodes; searched_.micros = info.micros; searched_.depth = info.depth; searched_.score = info.score_cp; searched_.book = info.from_book; }
+    if (told && !hint) { searched_.nodes = info.nodes; searched_.micros = info.micros; searched_.depth = info.depth; searched_.score = info.score_cp; searched_.book = info.from_book; }
     if (gen_ != gen) return;                           // the game moved on meanwhile
+    if (hint) hint_.wanted = false;
     if (opening) opening_ = opening;                   // the text lies in the book, in flash
     Move m; m.promo = out.promo;
     const int from = chess::parseSquare(out.from), to = chess::parseSquare(out.to);
     if (r == 1 && from >= 0 && to >= 0) {
         m.from = (uint8_t)from; m.to = (uint8_t)to;
-        if (board_.legal(m)) { commit(m, "engine", true); return; }
+        if (hint && board_.legal(m)) {
+            hint_.there = true; hint_.move = m; hint_.reasons = reasons;
+            pgn::san(board_, m, hint_.san);
+            for (int i = 0; i < reasons; i++) simon_why_text(&why[i], hint_.why[i], sizeof hint_.why[i]);
+            hint_.score = told && !info.from_book ? info.score_cp : 0; hint_.mate = told ? info.mate_in : 0;
+            core_.publish("{\"type\":\"engine\",\"event\":\"hint\"}");
+            return;
+        }
+        if (board_.legal(m)) { commit(m, "engine", true); drawOk_ = told && info.accept_draw; return; }
     }
+    if (hint) { core_.publish("{\"type\":\"engine\",\"event\":\"error\",\"error\":\"no_hint\"}"); return; }
     // Never drive the motors on a doubtful answer.
     engineError_ = r == 1 ? "illegal_move" : "search_failed";
     char buf[96]; snprintf(buf, sizeof buf, "{\"type\":\"engine\",\"event\":\"error\",\"error\":\"%s\",\"code\":%d}", engineError_, r);
@@ -911,6 +960,14 @@ void GameController::gameJson(JsonObject o) {
     }
     if (last_[0]) { o["last_move"] = String(last_); o["last_by"] = String(lastBy_); }
     if (opening_) o["opening"] = opening_;
+    if (hint_.wanted) o["hint"]["thinking"] = true;
+    if (hint_.there) {
+        JsonObject h = o["hint"].to<JsonObject>();
+        char text[6]; chess::moveText(hint_.move, text);
+        h["move"] = String(text); h["san"] = String(hint_.san);
+        if (hint_.mate) h["mate_in"] = hint_.mate; else h["score_cp"] = hint_.score;
+        for (int i = 0; i < hint_.reasons; i++) h["why"].add(String(hint_.why[i]));
+    }
     o["board_matches"] = result_ == chess::Result::Ongoing && !show_.on ? detector_.synced() : seen_ == onBoard();
     o["turned"] = settings_.get(Set::Turned) != 0;     // White sits at the far end
     if (sort_ != Sort::No) o["sorting"] = sort_ == Sort::Stopped ? "stopped" : sortWaits_ ? "waiting" : "running";
@@ -934,6 +991,25 @@ void GameController::gameJson(JsonObject o) {
         lane[String(where)] = String(piece);
     }
     o["engine_thinking"] = thinking_.load();
+}
+// For a page that shows the game: every move so far, and what is allowed now. As text, because a
+// list of 400 would take 12 KB while it is sent.
+void GameController::movesJson(JsonObject o) {
+    const RecordPtr g = snapshot(true);
+    chess::Board b; bool over;
+    { Lock l(lock_); b = board_; over = result_ != chess::Result::Ongoing; }
+    if (!g) { o["error"] = "no_memory"; return; }
+    o["fen"] = g->fen;
+    String s; s.reserve(g->count * 5 + 8);
+    char t[6];
+    for (int i = 0; i < g->count; i++) { chess::moveText(pgn::unpack(g->moves[i]), t); if (i) s += ' '; s += t; }
+    o["moves"] = s;
+    s = "";
+    static constexpr int MOST = 218;
+    std::unique_ptr<Move[]> all(new (std::nothrow) Move[MOST]);
+    const int n = over || !all ? 0 : b.moves(all.get(), MOST);
+    for (int i = 0; i < n; i++) { chess::moveText(all[i], t); if (i) s += ' '; s += t; }
+    o["legal"] = s;
 }
 void GameController::engineJson(JsonObject o) {
     o["name"] = op_engine_name();                      // static string, safe from any task

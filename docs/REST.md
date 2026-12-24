@@ -140,6 +140,10 @@ memory and whether the router answers.
 - **Wrong moves by hand** beep; with the setting `correct` = 1 the motors also put the piece back.
 - `POST /sound` `{"sound": "check"}`: also `mate`, `wrong_move`, `time_up`.
 - `POST /game/resign` `{side?}`: `"white"` or `"black"`; without it the person against Simon, or the side to move.
+- `POST /game/draw`: a draw by agreement. Simon accepts it or answers `draw_declined`; his setting `draws` says how willing he is.
+- `POST /game/hint`: Simon looks for the best move, two seconds at most and at full strength. Then `GET /game` has
+  `hint: {move, san, score_cp or mate_in, why}`, for example `{"san": "exd5", "why": ["wins the queen on d5"]}`, until somebody moves.
+- `GET /game/moves`: every move so far and the legal ones, for a page or program that shows the game.
 - `POST /game/move` `{move: "e2e4", physical?: true}`: also in notation, `"Nf3"`, `"exd5"`, `"0-0"`, `"e8=Q"`, with English or German
   letters (`"Sf3"`). `ambiguous_move` if two pieces can go there: `"Nbd7"`.
   `physical: false` only

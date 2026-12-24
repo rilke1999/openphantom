@@ -607,6 +607,7 @@ bool MotionCore::kingInTrouble(int f, int r, bool mate, uint32_t id) {
     setTier(v.setup);
     if (!travel(px + magnets::MAGNET[m].dx, py + magnets::MAGNET[m].dy, v.setup_mm_s, GAIN_SETUP)) return false;
     rest();
+    if (!scanBoard().cell[r][f]) return true;                 // lifted while the carriage was on its way
     setMagnet(m + 1);
     const float w = mate ? 6 : 3;
     bool ok = shift(-w, 0, v.setup_mm_s, GAIN_SETUP);

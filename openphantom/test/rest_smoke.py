@@ -67,6 +67,19 @@ call("/engine", {"enabled": False}); call("/game/new", {}); error("resign before
 for m in "e4", "e5", "Sf3", "Nc6", "Lb5": check("notation " + m, call("/game/move", {"move": m})[0], 200)
 error("no such move", "/game/move", {"move": "Qh5"}, 400, "bad_move")
 check("resign", call("/game/resign", {})[0], 200); g = call("/game")[1]; check("resigned", (g["result"], g.get("winner")), ("resigned", "white"))
+call("/game/new", {}); error("draw before the first move", "/game/draw", {}, 409, "no_moves")
+for m in "e4", "e5", "Bc4", "Nc6", "Qh5", "Nf6": call("/game/move", {"move": m})
+l = call("/game/moves")[1]; check("moves", l["moves"], "e2e4 e7e5 f1c4 b8c6 d1h5 g8f6"); check("legal", (len(l["legal"].split()), "h5f7" in l["legal"], l["fen"].split()[1]), (43, True, "w"))
+check("hint", call("/game/hint", {})[0], 200)
+for _ in range(50):
+    h = call("/game")[1].get("hint", {})
+    if h.get("san"): break
+    time.sleep(0.2)
+check("the hint mates", (h.get("move"), h.get("san"), h.get("mate_in"), h.get("why")), ("h5f7", "Qxf7#", 1, ["mate"]))
+call("/game/move", {"move": "Nf3"}); check("the hint is gone", call("/game")[1].get("hint"), None)
+check("draw", call("/game/draw", {})[0], 200); g = call("/game")[1]; check("draw agreed", (g["result"], g.get("winner")), ("agreed", None))
+check("draw in the PGN", "{Draw agreed} 1/2-1/2" in pgn("current")[2], True)
+error("hint after the game", "/game/hint", {}, 409, "game_over"); check("no moves after it", call("/game/moves")[1]["legal"], "")
 call("/game/new", {})
 error("change sides, motors locked", "/game/change_sides", {}, 409, "safe_mode")
 val = lambda n: next(x["value"] for x in call("/config")[1]["settings"] if x["name"] == n)
@@ -106,6 +119,9 @@ for m in ("e2e4", "d2d4", "g1f3", "b1c3", "a2a3", "h2h3"):
         time.sleep(0.1)
     check("engine replied to " + m, (g["turn"], g["last_by"]), ("white", "engine")); replies += 1
 check("engine played", replies >= 3, True)
+set_draws = lambda v: call("/engine", {"settings": {"draws": v}})
+set_draws(0); c, j = call("/game/draw", {}); check("draw offered", (c, j.get("error")) in ((409, "draw_declined"), (200, None)), True)
+set_draws(next(x["value"] for x in old["settings"] if x["name"] == "draws"))
 # A new game during a search must not receive the old search's move
 call("/engine", {"side": "white"}); call("/game/new", {}); call("/engine", {"enabled": False}); call("/game/new", {})
 time.sleep(1); check("no stray move", call("/game")[1]["moves"], 0)

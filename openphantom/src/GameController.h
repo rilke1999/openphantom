@@ -48,6 +48,8 @@ public:
     // A game to be replayed. On "bad_pgn" where says which move
     const char* load(const char* pgnText, String& where);
     const char* resign(int side);                      // 0 = white, 1 = black, -1 = the person
+    const char* draw();                                // two people agree on it; Simon says yes or "draw_declined"
+    const char* hint();                                // Simon looks for the best move at full strength; the answer is in gameJson()
     const char* engineSet(const char* name, int32_t v, bool dryRun);
     // The motors carry every piece to the other end, and Simon takes the other colour: one
     // plays the other side without turning the board. Again after an interruption: goes on.
@@ -66,6 +68,7 @@ public:
 
     uint64_t pieces();                                 // squares with a piece, bit 0 = a1
     void gameJson(JsonObject o);
+    void movesJson(JsonObject o);
     void engineJson(JsonObject o);
 
 private:
@@ -100,6 +103,9 @@ private:
     std::atomic<int32_t>   val_[MAX_ENGINE_SETTINGS];
 
     struct { uint32_t nodes = 0, micros = 0; int depth = 0, score = 0; bool book = false; } searched_;     // the last search; guarded by lock_
+    bool        drawOk_ = false;                       // Simon would take a draw now, by its last move
+    // A hint for the person: asked for, and the answer as long as nobody has moved
+    struct Hint { bool wanted = false, there = false; chess::Move move; char san[8] = ""; char why[3][48]; int reasons = 0, score = 0, mate = 0; } hint_;
     std::atomic<int> gameOver_{2};                     // how the game against Simon ended for the person, 2 = nothing to tell
     void tellSimon();
 
@@ -183,7 +189,9 @@ private:
     RecordPtr snapshot(bool lock);
     int level() const { return levelSetting_ < 0 ? 0 : val_[levelSetting_].load(); }
     void watchBoard();
-    void think();
+    void think(bool hint = false);
+    void changed() { gen_++; hint_ = Hint(); }           // whatever was thought about is out of date; holds lock_
+    void end(chess::Result why, char winner, const char* event);        // by word of mouth; holds lock_
     bool engineTurn() const;
     static void taskTrampoline(void* self);
 };
