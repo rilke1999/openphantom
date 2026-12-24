@@ -28,6 +28,8 @@ No app, no account, no cloud. MIT licence.
 - **Against [Simon](https://github.com/Markus-Apfelbeck/retro-software/tree/main/simon)**, the chess engine on the board itself. Move your pieces by hand, with a tap on the web
   page or typed in, `Nf3` or `Sf3`; the motors move his. Choose his strength, your colour and a chess clock under "New game".
 - **A new game:** the motors put all pieces back, the taken ones too. If you do it by hand, the new game starts by itself.
+- **Practise endings:** eight of them, from the mate with the queen to the rook endings of Lucena and Philidor. Or set up any position by
+  tapping on the page. The motors put the pieces there, and Simon plays the other side.
 - **Two players**, at the board or on the web page, in another room for example. Nothing has to be set: the motors make
   the moves of whoever plays on the page, and the page shows what is moved by hand.
 - **Your own program** over WiFi: choose "2 players", so that Simon keeps out of it, and make the moves with the
@@ -63,7 +65,7 @@ take the pawns home afterwards.
 | Chess clock | runs on the real board, one game with 15 minutes and 10 seconds a move. Time running out: tested in emulation only |
 | Replaying a game | works on the real board, tried once: Morphy's game of 1858, 33 half-moves with 12 captures and castling in under three minutes, no error. A PGN of your own: tested in emulation only |
 | Putting all pieces back after a game, the taken ones too | works on the real board since a correction, tried once: 12 taken pieces, 92 seconds, all 32 squares right |
-| Hint, draw by agreement, looking through the game, review, warning after a blunder | tested in emulation only |
+| Hint, draw by agreement, looking through the game, review, warning after a blunder, endings | tested in emulation only |
 | Beeps, king in check and mated, change of sides by the motors, games as PGN | tested in emulation only |
 | Take back, fetching the piece for a promoted pawn | tested in emulation only |
 | Choosing the mode with pawns on the middle squares | tested in emulation only |

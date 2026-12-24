@@ -725,6 +725,17 @@ def coach(a):
     if (g["result"], g.get("winner")) != ("resigned", "white"): b.wrong(f"he should have given up: {g['result']}")
     b.post("/engine", settings={"resign": 0}); b.rest()
 
+def endgame(a):
+    """an endgame to practise: the motors carry 29 pieces to the edge, Simon defends; then everything goes home"""
+    b = Board(a, "endgame"); yield b
+    fen = "4k3/8/8/8/8/8/8/3QK3 w - - 0 1"
+    b.post("/engine", enabled=False); b.post("/game/new", fen=fen); b.anew(fen)
+    start = [p for p in Pos(START).b if p != "."]; [start.remove(p) for p in "kQK"]; b.tray = start; t = b.now
+    b.until(lambda: "sorting" not in b.get("/game"), 400, "the endgame to be set up"); b.rest(); b.off = {}; b.matches(); b.check(f"set up in {b.now - t:.0f} s")
+    b.engine("black"); b.play("d1d6"); b.play(b.pos.moves()[0], "hand"); t = b.now
+    b.engine(None); b.post("/game/new"); b.anew(); b.tray = []
+    b.until(lambda: "sorting" not in b.get("/game"), 600, "everything to go home"); b.rest(); b.off = {}; b.matches(); b.check(f"home again in {b.now - t:.0f} s")
+
 def sign(a):
     """switched on with four pawns on the middle squares: WiFi, and the pawns go home"""
     b = Board(a, "sign", there="rnbqkbnr/ppp2ppp/8/3pp3/3PP3/8/PPP2PPP/RNBQKBNR", wait=False); yield b
@@ -870,7 +881,7 @@ def obstacle(a):
     b.setup("4k3/8/8/8/R7/8/8/4K3 w - - 0 1"); blocked("with a piece", "a4h4", 40)
     b.play("e8e7"); b.play("h4a4")
 
-SCENARIOS = {f.__name__: f for f in (game, captures, castling, pawns, sides, turn, turnstop, beside, tidy, hurry, startpos, takeback, fetch, correct, replay, afresh, sign, signhand, blind, king, clock, hint, coach, stop, unhomed, quick, centre, obstacle)}
+SCENARIOS = {f.__name__: f for f in (game, captures, castling, pawns, sides, turn, turnstop, beside, tidy, hurry, startpos, takeback, fetch, correct, replay, afresh, sign, signhand, blind, king, clock, hint, coach, endgame, stop, unhomed, quick, centre, obstacle)}
 
 
 def run(a, key):
