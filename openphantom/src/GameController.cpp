@@ -3,7 +3,6 @@
 #include "BoardPins.h"
 #include <esp_heap_caps.h>
 #include <simon_book_data.h>
-#include <simon_coach.h>
 #include <esp_timer.h>
 
 using chess::Move;
@@ -21,21 +20,23 @@ constexpr size_t HEAP_RESERVE = 100 * 1024;    // for WiFi, web server and JSON
 constexpr uint32_t HINT_MS = 2000;
 // For each of the two searches that judge a move: a number of positions, so that the same game always
 // gets the same review. About 0.3 s on the chip; the time is only a limit for the unforeseen
+constexpr uint32_t COACH_MS = 20000;            // so long Simon waits after a blunder
 constexpr uint32_t JUDGE_NODES = 20000, JUDGE_MS = 2000;
 uint16_t hist[pgn::MAX_MOVES];                 // the game as the engine gets it; game task only
 uint32_t nowUs() { return (uint32_t)esp_timer_get_time(); }
 
 // Simon's settings that have no effect here: we do not let it think on the person's
-// time, it does not resign, and the time per move ends the search before any depth or number
+// time, and the time per move ends the search before any depth or number
 // of nodes would.
 bool usable(const char* name) {
-    for (const char* n : {"ponder", "reserve", "resign", "depth", "nodes"}) if (!strcmp(n, name)) return false;
+    for (const char* n : {"ponder", "reserve", "depth", "nodes"}) if (!strcmp(n, name)) return false;
     return true;
 }
 
 // As delivered Simon plays as well as it can. Its own preset is a casual player who
 // overlooks things; the page offers that and weaker ones under "New game".
-int32_t standard(const simon_setting_t* s) { return strcmp(s->name, "level") ? s->preset : s->max; }
+// It does not give up either: many want to give mate.
+int32_t standard(const simon_setting_t* s) { return !strcmp(s->name, "level") ? s->max : !strcmp(s->name, "resign") ? 0 : s->preset; }
 
 // NVS key of an engine setting: at most 15 characters.
 String extraKey(const char* name) { return (String("e_") + name).substring(0, 15); }
@@ -121,7 +122,7 @@ void GameController::taskTrampoline(void* p) {
         else if (m.homed || OPENPHANTOM_SAFE_MODE) {
             bool go;
             { Lock l(g->lock_); go = g->mayThink(m); }
-            if (go) g->think();
+            if (go && !g->warned()) g->think();
         }
         vTaskDelay(pdMS_TO_TICKS(50));
     }
@@ -235,7 +236,7 @@ const char* GameController::startGame(const chess::Board& b, const simon_time_pr
     if (tidy) sortTo(p, before, !sorting);
     if (engineReady_) engineError_ = nullptr;
     resetHistory();
-    changed(); drawOk_ = false;
+    changed(); drawOk_ = false; hopeless_ = 0; warning_ = Warning();
     core_.publish("{\"type\":\"game\",\"event\":\"new\"}");
     return nullptr;
 }
@@ -275,7 +276,7 @@ const char* GameController::undo(int n, bool tidy) {
     for (int i = 0; timing_ && i < n; i++) if (simon_clock_takeback(&clock_) < 0) timing_ = nullptr;      // too long ago: no clock from here on
     result_ = chess::Result::Ongoing; winner_ = 0; king_ = King::Calm; opening_ = nullptr;
     mayRepeat_ = repeat_ = checkPlay_ = paused_ = false;
-    detector_.reset(); changed(); drawOk_ = false;
+    detector_.reset(); changed(); drawOk_ = false; hopeless_ = 0; warning_ = Warning();
     if (tidy) sortTo(p, p, false);
     char buf[64]; snprintf(buf, sizeof buf, "{\"type\":\"game\",\"event\":\"takeback\",\"moves\":%d}", n);
     core_.publish(buf);
@@ -569,6 +570,8 @@ void GameController::commit(const Move& m, const char* by, bool physical) {
 #if !OPENPHANTOM_SAFE_MODE
     lastPlay_.id = c.id = nextId_++;
     if (takes && byMotors) onTheWay_.push_back({ c.id, takes });
+    // At once: while the carriage travels, the game task gets no time to see that the motors run
+    if (physical && timing_ && result_ == chess::Result::Ongoing) simon_clock_pause(&clock_, micros());
     if (physical && !core_.enqueue(c)) core_.publish("{\"type\":\"error\",\"error\":\"queue_full\"}");
 #endif
 }
@@ -899,6 +902,53 @@ bool GameController::mayThink(const MotionState& m) const {
     return engineTurn() && !paused_ && (OPENPHANTOM_SAFE_MODE || (m.homed && boardFits()));
 }
 
+int GameController::judge(const char* fen, int n, uint32_t gen, simon_judge_t& j) {
+    simon_limits_t lim = {};
+    lim.base.max_millis = JUDGE_MS; lim.max_nodes = JUDGE_NODES;
+    op_engine_new_game();                              // forgets what it knew from other searches
+    int r = tellGame(fen, n);
+    if (r >= 0) r = simon_judge_start(&j, &lim);
+    if (r >= 0) for (int i = 1; (r = simon_judge_step(&j, 10000)) == 0; i++) {
+        if (i % 5 == 0) watchBoard();
+        if (gen_ != gen) { simon_judge_cancel(&j); return 0; }
+        vTaskDelay(1);
+    }
+    return r;
+}
+
+// The person has just moved, and it is Simon's turn. True as long as he waits. Not with a chess clock.
+bool GameController::warned() {
+    char fen[sizeof game_.fen]; int n; uint32_t gen;
+    {
+        Lock l(lock_);
+        if (!settings_.get(Set::Coach) || timing_ || !game_.count || !strcmp(lastBy_, "engine")) return false;
+        if (warning_.ply == game_.count) {
+            if (warning_.on && millis() - warning_.since > COACH_MS) warning_.on = false;
+            return warning_.on;
+        }
+        n = game_.count; gen = gen_;
+        strlcpy(fen, game_.fen, sizeof fen); memcpy(hist, game_.moves, sizeof hist[0] * n);
+    }
+    simon_judge_t j;
+    const int r = judge(fen, n, gen, j);
+    Lock l(lock_);
+    if (gen_ != gen) return true;                      // look again
+    warning_ = Warning(); warning_.ply = n;
+    if (r != 1 || j.verdict != SIMON_MOVE_BLUNDER) return false;
+    Move m; m.promo = j.better.promo;
+    m.from = (uint8_t)chess::parseSquare(j.better.from); m.to = (uint8_t)chess::parseSquare(j.better.to);
+    warning_.on = true; warning_.better = pgn::pack(m, false); warning_.since = millis();
+    sound_.play(Sound::Blunder);
+    core_.publish("{\"type\":\"game\",\"event\":\"blunder\"}");
+    return true;
+}
+
+const char* GameController::playOn() {
+    Lock l(lock_);
+    warning_.on = false;
+    return nullptr;
+}
+
 // One move at a time, so that the board notices in between when somebody sets up the pieces. False = nothing to do.
 bool GameController::reviewStep(const MotionState& state) {
     char fen[sizeof game_.fen]; int n; uint32_t gen, id;
@@ -909,16 +959,8 @@ bool GameController::reviewStep(const MotionState& state) {
         strlcpy(fen, review_.game->fen, sizeof fen); memcpy(hist, review_.game->moves, sizeof hist[0] * (n + 1));
     }
     simon_judge_t j;
-    simon_limits_t lim = {};
-    lim.base.max_millis = JUDGE_MS; lim.max_nodes = JUDGE_NODES;
-    op_engine_new_game();                              // forgets what it knew from other searches
-    int r = tellGame(fen, n + 1);
-    if (r >= 0) r = simon_judge_start(&j, &lim);
-    if (r >= 0) for (int i = 1; (r = simon_judge_step(&j, 10000)) == 0; i++) {
-        if (i % 5 == 0) watchBoard();
-        if (gen_ != gen) { simon_judge_cancel(&j); return true; }
-        vTaskDelay(1);
-    }
+    const int r = judge(fen, n + 1, gen, j);
+    if (!r) return true;
     Lock l(lock_);
     if (gen_ != gen || !review_.running || review_.id != id || review_.done != n) return true;
     Judged& out = review_.moves[n];
@@ -1003,6 +1045,12 @@ void GameController::think(bool hint) {
             core_.publish("{\"type\":\"engine\",\"event\":\"hint\"}");
             return;
         }
+        if (board_.legal(m) && told) {
+            // Lost for the third time in a row: he gives up, if he may
+            const bool lost = !info.from_book && (info.score_cp <= -900 || info.mate_in < 0);
+            hopeless_ = lost ? hopeless_ + 1 : 0;
+            if (hopeless_ >= 3 && own("resign")) { end(chess::Result::Resigned, board_.whiteToMove() ? 'b' : 'w', "resigned"); return; }
+        }
         if (board_.legal(m)) { commit(m, "engine", true); drawOk_ = told && info.accept_draw; return; }
     }
     if (hint) { core_.publish("{\"type\":\"engine\",\"event\":\"error\",\"error\":\"no_hint\"}"); return; }
@@ -1028,6 +1076,11 @@ void GameController::wake() {
     if (engineReady_) engineError_ = nullptr;
     paused_ = false;
     gen_++;
+}
+
+int32_t GameController::own(const char* name) const {
+    for (int i = 0; i < engineSettings_; i++) if (!strcmp(def_[i]->name, name)) return val_[i];
+    return 0;
 }
 
 const char* GameController::engineSet(const char* name, int32_t v, bool dryRun) {
@@ -1064,6 +1117,10 @@ void GameController::gameJson(JsonObject o) {
     if (!show_.on && game_.names[1][0]) o["black"] = String(game_.names[1]);
     if (last_[0]) { o["last_move"] = String(last_); o["last_by"] = String(lastBy_); }
     if (opening_) o["opening"] = opening_;
+    if (warning_.on) {
+        char text[6]; chess::moveText(pgn::unpack(warning_.better), text);
+        o["blunder"]["better"] = String(text); o["blunder"]["waits_ms"] = max(0, (int)(COACH_MS - (millis() - warning_.since)));
+    }
     if (hint_.wanted) o["hint"]["thinking"] = true;
     if (review_.moves) { o["review"]["running"] = review_.running; o["review"]["done"] = review_.done; o["review"]["game"] = review_.id; }
     if (hint_.there) {

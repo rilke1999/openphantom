@@ -126,6 +126,28 @@ check("repetition", call("/game")[1]["result"], "repetition")
 call("/game/new", {"fen": "7k/P7/8/8/8/8/8/K7 w - - 0 1"}); call("/game/move", {"move": "a7a8n"})
 check("promotion", call("/game")[1]["fen"].split()[0], "N6k/8/8/8/8/8/8/K7")
 
+# The coach: he warns, waits, and goes on when told; not with a clock. Then he gives up
+def until(true, seconds=15):
+    end = time.time() + seconds
+    while time.time() < end:
+        g = call("/game")[1]
+        if true(g): return g
+        time.sleep(0.1)
+    return call("/game")[1]
+call("/config", {"coach": 1}); call("/engine", {"enabled": True, "side": "black", "max_millis": 200})
+blunder = {"fen": "4k3/8/2p5/8/8/8/3Q4/4K3 w - - 0 1"}
+call("/game/new", blunder); call("/game/move", {"move": "Qd5"}); g = until(lambda g: "blunder" in g)
+check("warned", (g["moves"], len(g.get("blunder", {}).get("better", "")), 0 < g.get("blunder", {}).get("waits_ms", 0) <= 20000), (1, 4, True))
+time.sleep(2); check("he waits", call("/game")[1]["moves"], 1); check("play on", call("/game/play_on", {})[0], 200)
+g = until(lambda g: g["moves"] == 2); check("he takes the queen", (g["last_move"], g.get("blunder")), ("c6d5", None))
+call("/game/new", blunder); call("/game/move", {"move": "Qd5"}); until(lambda g: "blunder" in g); check("take the blunder back", call("/game/takeback", {})[0], 200)
+g = call("/game")[1]; check("taken back", (g["moves"], g.get("blunder")), (0, None))
+call("/game/new", {**blunder, "clock": "10+0"}); call("/game/move", {"move": "Qd5"}); g = until(lambda g: g["moves"] == 2, 8); check("no warning with a clock", g["moves"], 2)
+call("/config", {"coach": 0}); call("/engine", {"settings": {"resign": 1}}); call("/game/new", {"fen": "4k3/7p/8/8/8/Q7/P5PP/R3K3 w - - 0 1"})
+for m in ("g2g3", "h2h3", "h3h4"): call("/game/move", {"move": m}); g = until(lambda g: g["turn"] == "white" or g["result"] != "ongoing")
+check("Simon gives up", (g["result"], g.get("winner"), g["moves"]), ("resigned", "white", 5))
+call("/engine", {"enabled": False, "settings": {"resign": 0}}); call("/game/new", {})
+
 # Names: in the game, in the PGN, in the list; the next game keeps them
 check("names", call("/game/new", {"white": "Anna", "black": 'J\u00f6rg "J"'})[0], 200); g = call("/game")[1]; check("names in the game", (g.get("white"), g.get("black")), ("Anna", "J\u00f6rg J"))
 for m in ("f2f3", "e7e5", "g2g4", "d8h4"): call("/game/move", {"move": m})

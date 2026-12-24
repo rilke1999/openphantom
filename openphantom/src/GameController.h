@@ -20,6 +20,7 @@
 #include <simon_clock.h>
 #include "Settings.h"
 #include "simon.h"
+#include <simon_coach.h>
 #include <ArduinoJson.h>
 #include <memory>
 #include <vector>
@@ -52,6 +53,7 @@ public:
     void players(const char* white, const char* black);     // their names, for this game and the next; nullptr = as before, "" = unknown
     const char* draw();                                // two people agree on it; Simon says yes or "draw_declined"
     const char* review(uint32_t id);                   // Simon judges every move, a little at a time: of the finished game (0) or of a kept one
+    const char* playOn();                              // no, the blunder stays: Simon need not wait
     const char* hint();                                // Simon looks for the best move at full strength; the answer is in gameJson()
     const char* engineSet(const char* name, int32_t v, bool dryRun);
     // The motors carry every piece to the other end, and Simon takes the other colour: one
@@ -116,6 +118,11 @@ private:
     struct Review { bool running = false; int done = 0; uint32_t id = 0; RecordPtr game; std::unique_ptr<Judged[]> moves; } review_;
     bool reviewStep(const MotionState& m);
     bool mayThink(const MotionState& m) const;         // it is Simon's turn, and he can; holds lock_
+    int  judge(const char* fen, int halfMoves, uint32_t gen, simon_judge_t& j);     // the last of them; 1 = done, 0 = interrupted; game task only
+    // The coach: the person has blundered, and Simon waits for a while before he answers
+    struct Warning { int ply = 0; bool on = false; uint16_t better = 0; uint32_t since = 0; } warning_;
+    bool warned();
+    int  hopeless_ = 0;                                // Simon's moves in a row that he made in a lost position
     int  tellGame(const char* fen, int halfMoves);      // to Simon, from hist; game task only
     std::atomic<int> gameOver_{2};                     // how the game against Simon ended for the person, 2 = nothing to tell
     void tellSimon();
@@ -201,6 +208,7 @@ private:
     bool goesOn() const { return game_.flags & pgn::Record::CONTINUED; }
     bool begun() const { return game_.count || goesOn(); }
     RecordPtr snapshot(bool lock);
+    int32_t own(const char* name) const;               // one of the engine's settings
     int level() const { return levelSetting_ < 0 ? 0 : val_[levelSetting_].load(); }
     void watchBoard();
     void think(bool hint = false);

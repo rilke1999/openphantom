@@ -13,7 +13,7 @@
 
 class Sound {
 public:
-    enum Kind : uint8_t { WrongMove, TimeUp, Check, Mate };
+    enum Kind : uint8_t { WrongMove, TimeUp, Check, Mate, Blunder };
 
     void begin(Settings& s) {
         settings_ = &s;
@@ -33,11 +33,12 @@ private:
     struct Tone { uint16_t hz, ms; };                  // hz 0 = silence, ms 0 = the end
     static constexpr uint8_t CHANNEL = 0;              // the magnets are switched, not dimmed: all are free
     static const Tone* tones(Kind k) {
-        static const Tone SOUNDS[4][8] = {
+        static const Tone SOUNDS[5][8] = {
             { { 440, 120 }, { 0, 50 }, { 330, 220 }, {} },                                                  // down: no
             { { 1760, 180 }, { 0, 90 }, { 1760, 180 }, { 0, 90 }, { 1760, 500 }, {} },
             { { 1320, 90 }, {} },
             { { 1047, 130 }, { 784, 130 }, { 523, 320 }, {} },
+            { { 587, 100 }, { 0, 60 }, { 587, 100 }, { 0, 60 }, { 392, 260 }, {} },                         // are you sure?
         };
         return SOUNDS[k];
     }

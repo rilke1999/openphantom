@@ -662,7 +662,7 @@ def clock(a):
     b.pause(5); w1, _ = left(); b.note(f"White thinks {b.now - t:.1f} s, the clock says {w0 - w1:.1f} s")
     if abs((w0 - w1) - (b.now - t)) > 1: b.wrong("the clock is wrong")
     m = "g1f3"; b.post("/game/move", move=m); b.track(m); w2, _ = left(); carrying(b); w3, s3 = left()
-    if w2 - w3 > 0.3 or s0 - s3 > 0.3: b.wrong("the clock runs while the motors run")
+    if w2 - w3 > 0.3 or s0 - s3 > 0.3: b.wrong(f"the clock runs while the motors run: White {w2} to {w3}, Black {s0} to {s3}")
     m = b.reply(); b.settle(f"g1f3, Simon {m}", m)
     b.events(); b.look(); b.lines.clear()
     far = next(q for q in ("d5", "c5", "h5", "a5") if b.pos.b[number(q)] == ".")
@@ -707,6 +707,23 @@ def hint(a):
     b.post("/game/review"); b.post("/game/new"); b.anew(); tidied(b, "a new game during the review")
     if b.get("/game").get("review"): b.wrong("the review of the old game is still there")
     b.play("e2e4", "hand")
+
+def coach(a):
+    """a blunder by hand: Simon warns and waits; it is taken back; made again, he goes on by himself after 20 s. Then he gives up"""
+    b = Board(a, "coach"); yield b
+    b.post("/config", coach=1); b.setup("4k3/8/2p5/8/8/8/3Q4/4K3 w - - 0 1", simon="black")
+    warned = lambda: b.get("/game").get("blunder")
+    was = kept(b); b.person("d2d5", "hand"); b.note(f"warned: {b.until(warned, 10, 'the warning')}"); b.pause(5)
+    if b.get("/game")["moves"] != b.moves: b.wrong("Simon does not wait")
+    b.post("/game/takeback"); back_to(b, was); tidied(b, "the blunder is taken back")
+    b.person("d2d5", "hand"); b.until(warned, 10, "the second warning"); t = b.now; m = b.reply(); b.note(f"Simon went on after {b.now - t:.0f} s")
+    if not 15 < b.now - t < 24: b.wrong("that should be 20 s")
+    b.settle(f"d2d5 by hand, Simon {m}")
+    b.post("/config", coach=0); b.setup("4k3/7p/8/8/8/Q7/P5PP/R3K3 w - - 0 1", simon="black"); b.engine("black", level=20); b.post("/engine", settings={"resign": 1})
+    b.play("g2g3"); b.play("h2h3", "hand"); b.person("h3h4", "api")
+    b.until(lambda: b.get("/game")["result"] != "ongoing", 20, "Simon to give up"); g = b.get("/game")
+    if (g["result"], g.get("winner")) != ("resigned", "white"): b.wrong(f"he should have given up: {g['result']}")
+    b.post("/engine", settings={"resign": 0}); b.rest()
 
 def sign(a):
     """switched on with four pawns on the middle squares: WiFi, and the pawns go home"""
@@ -853,7 +870,7 @@ def obstacle(a):
     b.setup("4k3/8/8/8/R7/8/8/4K3 w - - 0 1"); blocked("with a piece", "a4h4", 40)
     b.play("e8e7"); b.play("h4a4")
 
-SCENARIOS = {f.__name__: f for f in (game, captures, castling, pawns, sides, turn, turnstop, beside, tidy, hurry, startpos, takeback, fetch, correct, replay, afresh, sign, signhand, blind, king, clock, hint, stop, unhomed, quick, centre, obstacle)}
+SCENARIOS = {f.__name__: f for f in (game, captures, castling, pawns, sides, turn, turnstop, beside, tidy, hurry, startpos, takeback, fetch, correct, replay, afresh, sign, signhand, blind, king, clock, hint, coach, stop, unhomed, quick, centre, obstacle)}
 
 
 def run(a, key):

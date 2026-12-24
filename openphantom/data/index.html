@@ -546,7 +546,7 @@ function draw(){
  text('head',locked?'Log in to play':misses>1?busy?'The board is busy':'No connection to the board':!game.fen?'Connecting to the board':
   game.winner?({time:'Time is up: ',resigned:'Resigned: '}[game.result]||'Checkmate: ')+(!S?nm(game.winner==='white')+' wins':S===game.winner?'Simon wins':'you win'):game.result==='time'?'Time is up: draw, there is nothing left to win with':over?'Draw: '+({agreed:'agreed by both',material:'not enough pieces to mate'}[game.result]||game.result.replace('_',' ')):
   game.sorting==='running'&&st.homed?'Carrying the pieces':game.show?(game.show.paused?'Replay, paused':'Replay'):PHASE[st.state]?(byS&&st.state==='moving'?'Simon is moving':PHASE[st.state]):
-  his?(st.homed||st.safe_mode?'Simon is thinking':'Simon waits for the board'):(S||mine()===game.turn?'Your move':mine()?'The other player is to move':nm(W)+' to move')+(game.check?': check!':''));
+  his?(game.blunder?'Simon waits for you':st.homed||st.safe_mode?'Simon is thinking':'Simon waits for the board'):(S||mine()===game.turn?'Your move':mine()?'The other player is to move':nm(W)+' to move')+(game.check?': check!':''));
  $('head').className=on&&game.check?'chk':'';
  text('sub',l?(byS?'Simon':S||mine()===(W?'black':'white')?'You':nm(!W))+' played '+(san.length===game.moves?san.at(-1):pretty(l))+(game.opening?', '+game.opening:''):his?'':mine()?mine()===game.turn?'Move a piece, on the board or here':'Waiting for a move at the board':'Move a piece, on the board or here');
  if(kept){
@@ -660,6 +660,7 @@ function notes(){
  if(kept)add('A kept game'+(look&&MARK[rev.v[look-1]]?'. '+(san[look-1]||'')+': '+MARK[rev.v[look-1]][1].toLowerCase()+', better was '+named(rec.at[look-1],rev.better[look-1]):'')+'. The real pieces stay where they are.',0,'Close it',closeKept);
  else if(look!==null)add(look?'This is the position after '+(1+((look-1+odd())>>1))+((look-1+odd())%2?'... ':'. ')+(san[look-1]||pretty(rec.m[look-1]))+(MARK[rev.v[look-1]]?': '+MARK[rev.v[look-1]][1].toLowerCase()+'. Better was '+named(rec.at[look-1],rev.better[look-1])+'.':'.')+' The real pieces stay where they are.':'This is where the game began. The real pieces stay where they are.',0,'Back to the game',()=>lookAt(1e6));
  const h=game.hint;
+ if(game.blunder&&!kept)add('That was a blunder. Better was '+named(live.rec.at.at(-2)||{},game.blunder.better)+'. Simon waits a moment.',1,'Take it back',()=>post('/game/takeback'),'Play on',()=>post('/game/play_on'));
  if(h&&h.san&&look===null)add('Simon would play '+h.san+(h.why?': '+h.why.join(', '):'')+'. '+(h.mate_in>0?'Mate in '+h.mate_in+'.':h.mate_in<0?'It only delays the mate.':worthText(h.score_cp)),0,'Play it',()=>playMove(h.move));
  if(swapNote)add(swapNote);
  if(eng&&eng.error)add('Simon found no move.',1,'Try again',()=>post('/engine').then(()=>refresh(ENGINE)));
@@ -681,7 +682,7 @@ function notes(){
  const key=n.map(x=>x[0]+x[2]).join();
  if($('notes').key===key)return;
  $('notes').key=key;
- $('notes').replaceChildren(...n.map(([t,bad,b,f])=>el('div',{className:'note '+(bad?'bad':'')},el('span',{},t),b?btn(b,f,'main'):'')));
+ $('notes').replaceChildren(...n.map(([t,bad,b,f,b2,f2])=>el('div',{className:'note '+(bad?'bad':'')},el('span',{},t),b?btn(b,f,'main'):'',b2?btn(b2,f2):'')));
 }
 function openNew(on=$('new').hidden){
  const f=$('new').elements,lv=eng&&level();
@@ -788,7 +789,7 @@ const values=(f,list)=>Object.fromEntries(list.filter(s=>f[s.name]).map(s=>{cons
 const saveRow=()=>el('div',{className:'btns'},el('button',{className:'main'},'Save'));
 // Shown to everyone; the others are for repairs
 const EASY={speed:['Speed of the pieces',['Silent','Slow','Medium','Fast','Blitz']],home_start:['Home after switching on'],centre_home:['Centre pieces after homing',['Never','Unseen ones','All']],
- sound:['Beeps',['Off','Quiet','Medium','Loud']],king_show:['The king trembles in check, and leaves when mated'],correct:['The motors take back a wrong move'],promote:['A pawn promoted by hand',['I swap it myself','Bring a queen','Bring a rook','Bring a bishop','Bring a knight']],turned:['White sits at the far end']};
+ sound:['Beeps',['Off','Quiet','Medium','Loud']],king_show:['The king trembles in check, and leaves when mated'],correct:['The motors take back a wrong move'],coach:['Simon warns you after a blunder, and waits 20 seconds (not with a clock)'],promote:['A pawn promoted by hand',['I swap it myself','Bring a queen','Bring a rook','Bring a bishop','Bring a knight']],turned:['White sits at the far end']};
 let cfg=[];
 async function loadForms(){
  cfg=(await get('/config')).settings.filter(s=>s.group!=='engine'&&s.name!=='radio');
@@ -893,7 +894,7 @@ function onEvent(m){
   if(m.event==='wrong_move')return toast('Not a legal move',true);
   if({time_up:1,resigned:1,draw:1}[m.event]){log({time_up:'Time is up',resigned:'Resigned',draw:'Draw agreed'}[m.event]);loadGames();return refresh();}
   if(m.event[0]==='s'||m.event==='repeat'){log({sorted:'All pieces are in place',sort_waits:'A piece lies between two squares',repeat:'The interrupted move is made again'}[m.event]||'Carrying the pieces stopped');return refresh();}
-  if(m.event==='players')return refresh(GAME);
+  if(m.event==='players'||m.event==='blunder')return refresh(GAME);
   if(m.event==='takeback'){log('Moves taken back: '+m.moves);sel=null;return refresh();}
   log(m.event==='new'?'New game':pretty(m.move)+' by '+m.by+(m.result?', '+m.result:''));sel=null;
   swapNote=m.swap_piece?'Replace the pawn on '+m.move.slice(2,4)+' by a '+NAME[m.swap_piece.toLowerCase()]+' by hand.':'';

@@ -245,6 +245,7 @@ void RestAdapter::begin() {
         if (e) replyError(r, 409, e); else replyOk(r);
     });
     post("/api/v1/game/players", [this](AsyncWebServerRequest* r, JsonObjectConst b) { game_.players(b["white"].as<const char*>(), b["black"].as<const char*>()); replyOk(r); });
+    post("/api/v1/game/play_on", [this](AsyncWebServerRequest* r, JsonObjectConst) { game_.playOn(); replyOk(r); });
     post("/api/v1/game/draw", [this](AsyncWebServerRequest* r, JsonObjectConst) { const char* e = game_.draw(); if (e) replyError(r, 409, e); else replyOk(r); });
     post("/api/v1/game/review", [this](AsyncWebServerRequest* r, JsonObjectConst b) {
         if (!b["game"].isNull() && !b["game"].is<uint32_t>()) { replyError(r, 400, "bad_id"); return; }
@@ -266,9 +267,9 @@ void RestAdapter::begin() {
     }, 8192);
     post("/api/v1/show",   [this](AsyncWebServerRequest* r, JsonObjectConst b) { postShow(r, b); });
     post("/api/v1/sound",  [this](AsyncWebServerRequest* r, JsonObjectConst b) {
-        static const char* const KINDS[] = { "wrong_move", "time_up", "check", "mate" };        // enum Sound::Kind
+        static const char* const KINDS[] = { "wrong_move", "time_up", "check", "mate", "blunder" };        // enum Sound::Kind
         const char* k = b["sound"] | "";
-        for (int i = 0; i < 4; i++) if (!strcmp(k, KINDS[i])) { game_.sound().play((Sound::Kind)i); replyOk(r); return; }
+        for (int i = 0; i < 5; i++) if (!strcmp(k, KINDS[i])) { game_.sound().play((Sound::Kind)i); replyOk(r); return; }
         replyError(r, 400, "bad_sound");
     });
     post("/api/v1/restart", [this](AsyncWebServerRequest* r, JsonObjectConst) { if (core_.state().busy) replyError(r, 409, "busy"); else restartSoon(r); });

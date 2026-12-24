@@ -138,7 +138,10 @@ memory and whether the router answers.
   `swap_piece` and a person exchanges them. After a move by hand the person is expected to have done it, unless the setting `promote`
   says which piece the motors shall bring (1 queen, 2 rook, 3 bishop, 4 knight).
 - **Wrong moves by hand** beep; with the setting `correct` = 1 the motors also put the piece back.
-- `POST /sound` `{"sound": "check"}`: also `mate`, `wrong_move`, `time_up`.
+- `POST /sound` `{"sound": "check"}`: also `mate`, `wrong_move`, `time_up`, `blunder`.
+- **Blunders:** with the setting `coach` = 1 Simon beeps after a blunder and waits 20 seconds. `GET /game` then has `blunder: {better, waits_ms}`. Take
+  the move back, or send `POST /game/play_on` if he need not wait. Not in games with a clock.
+- **Giving up:** with his setting `resign` = 1 Simon resigns when he has stood hopelessly for three moves in a row. Off as delivered.
 - `POST /game/resign` `{side?}`: `"white"` or `"black"`; without it the person against Simon, or the side to move.
 - `POST /game/players` `{white?, black?}`: names for the PGN and the page, for this game and those after it. `POST /game/new` takes them too.
 - `POST /game/draw`: a draw by agreement. Simon accepts it or answers `draw_declined`; his setting `draws` says how willing he is.

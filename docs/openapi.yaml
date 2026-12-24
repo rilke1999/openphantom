@@ -445,6 +445,17 @@ paths:
             example: {white: Anna, black: Ben}
       responses:
         '200': {$ref: '#/components/responses/Ok'}
+  /game/play_on:
+    post:
+      tags: [Game]
+      operationId: playOn
+      summary: The blunder stays
+      description: |
+        With the setting `coach` Simon warns after a blunder in a game without a clock: event `game`, `blunder`, and `GET /game` has `blunder`. He
+        waits 20 seconds, so that the move can be taken back with `/game/takeback`. This call makes him go on at once.
+      requestBody: {$ref: '#/components/requestBodies/Empty'}
+      responses:
+        '200': {$ref: '#/components/responses/Ok'}
   /game/draw:
     post:
       tags: [Game]
@@ -627,7 +638,7 @@ paths:
               type: object
               required: [sound]
               properties:
-                sound: {type: string, enum: [wrong_move, time_up, check, mate]}
+                sound: {type: string, enum: [wrong_move, time_up, check, mate, blunder]}
             example: {sound: check}
       responses:
         '200': {$ref: '#/components/responses/Ok'}
@@ -1213,6 +1224,12 @@ components:
             half_moves: {type: integer, description: Of the whole game}
             seconds: {type: integer}
         engine_thinking: {type: boolean}
+        blunder:
+          type: object
+          description: Only while Simon waits after a blunder
+          properties:
+            better: {type: string, description: What he would have played}
+            waits_ms: {type: integer}
         white: {type: string, description: 'Name of the person, if somebody has given it'}
         black: {type: string}
         review:
@@ -1346,6 +1363,7 @@ components:
         king_show: {type: integer, minimum: 0, maximum: 1, description: The king trembles in check and leaves when mated}
         promote: {type: integer, minimum: 0, maximum: 4, description: 'Pawn promoted by hand: 0 a person exchanges it for a queen; the motors bring 1 queen, 2 rook, 3 bishop, 4 knight from the lane'}
         correct: {type: integer, minimum: 0, maximum: 1, description: The motors put a wrong move by hand back}
+        coach: {type: integer, minimum: 0, maximum: 1, description: 'Simon warns after a blunder and waits 20 s, without a clock only'}
         engine_on: {type: integer, minimum: 0, maximum: 1}
         engine_side: {type: integer, minimum: 0, maximum: 1, description: '0 white, 1 black'}
         engine_ms: {type: integer, minimum: 50, maximum: 600000}
@@ -1383,12 +1401,12 @@ components:
             result: {$ref: '#/components/schemas/Result'}
         - title: game
           description: |
-            `new` game; `wrong_move`: the pieces stand as after an illegal move; `time_up`; `resigned`; `draw`: agreed; `players`: other names; `repeat`: an interrupted move is made
+            `new` game; `wrong_move`: the pieces stand as after an illegal move; `time_up`; `resigned`; `draw`: agreed; `players`: other names; `blunder`: the person has made one, and Simon waits; `repeat`: an interrupted move is made
             again; `sorted`, `sort_waits`, `sort_stopped`: rearranging the pieces has ended, waits for a person, was interrupted
           required: [type, event]
           properties:
             type: {type: string, const: game}
-            event: {type: string, enum: [new, wrong_move, time_up, resigned, draw, players, repeat, sorted, sort_waits, sort_stopped]}
+            event: {type: string, enum: [new, wrong_move, time_up, resigned, draw, players, blunder, repeat, sorted, sort_waits, sort_stopped]}
         - title: moves taken back
           required: [type, event, moves]
           properties:
