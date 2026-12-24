@@ -49,14 +49,17 @@ take the pawns home afterwards.
 
 ## What it does
 
-| | Status (2026-12-23) |
+| | Status (2026-12-24) |
 |---|---|
 | Homing, moves, captures, castling by the board's motors | works on one real board, each tried a few times |
 | Homes by itself at start | works on the real board, tried once |
 | Pulls every piece to the middle of its square after homing | works on the real board, tried once: 28 of 32 pieces seen before, all 32 after, on average 1.7 mm off the middle |
 | **Simon**, a chess engine on the board | plays on the real board; no complete game yet. Complete games in emulation |
-| Chess clock, beeps, king in check and mated, change of sides by the motors, games as PGN | tested in emulation only |
-| Own time for the clock, take back, replaying PGN games, fetching the piece for a promoted pawn | tested in emulation only |
+| Chess clock | runs on the real board, one game with 15 minutes and 10 seconds a move. Time running out: tested in emulation only |
+| Replaying a game | works on the real board, tried once: Morphy's game of 1858, 33 half-moves with 12 captures and castling in under three minutes, no error. A PGN of your own: tested in emulation only |
+| Putting all pieces back after a game, the taken ones too | works on the real board since a correction, tried once: 12 taken pieces, 92 seconds, all 32 squares right |
+| Beeps, king in check and mated, change of sides by the motors, games as PGN | tested in emulation only |
+| Take back, fetching the piece for a promoted pawn | tested in emulation only |
 | Choosing the mode with pawns on the middle squares | tested in emulation only |
 | Web page and [REST API](docs/REST.md) over WiFi | works on the real board |
 | [Bluetooth mode](docs/BLUETOOTH.md) for the original Phantom app | plays with the app and its Stockfish on the real board: a game of 11 moves each, all pieces put back afterwards. Pawn promotion and the show of famous games: built, tested in emulation only |
