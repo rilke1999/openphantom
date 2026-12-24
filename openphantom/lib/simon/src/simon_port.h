@@ -33,7 +33,7 @@
 #define SIMON_NET 1
 #endif
 
-/* The network's weights, 18 KB, and a hook with which the speed estimate follows
+/* The network's weights, 24 KB, and a hook with which the speed estimate follows
  * which of them are read. */
 #ifndef SIMON_NET_DATA
 #define SIMON_NET_DATA

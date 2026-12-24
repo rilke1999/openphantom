@@ -22,7 +22,7 @@ it through `MotionCore`.
 
 Measured from the current firmware build (app 71% full, RAM 14% static):
 
-- **Code (flash):** target **≤ 64 KB** with the opening book (Simon 0.2.1: about 47 KB; 0.4 with its network about 28 KB more), to
+- **Code (flash):** target **≤ 64 KB** with the opening book (Simon 0.2.1: about 47 KB; 0.5 with its network about 35 KB more), to
   leave room for Bluetooth and growth ([memory and radio](MEMORY-AND-RADIO.md)).
 - **Working RAM:** the firmware hands the engine **one fixed arena** at startup:
   **64 KB** (65,536 bytes), contiguous internal SRAM. Earlier versions of this
@@ -128,19 +128,23 @@ const char *op_engine_name(void);
 
 ## Simon: the extended interface
 
-The engine is [Simon](https://github.com/Markus-Apfelbeck/retro-software/tree/main/simon) 0.4, a copy is in [lib/simon](../openphantom/lib/simon/README.md).
+The engine is [Simon](https://github.com/Markus-Apfelbeck/retro-software/tree/main/simon) 0.5, a copy is in [lib/simon](../openphantom/lib/simon/README.md).
 
-Measured by us before the change from 0.2.1, on a desktop, with the 64 KB of memory it has here, full strength, 300 games each:
+Measured by us before each change of version, on a desktop, with the 64 KB of memory it has here. Both sides open from the
+same positions, once with each colour:
 
-| Positions a move, 0.4 against 0.2.1 | Elo points |
-|---|---|
-| 60,000 against 60,000 | +211 [+175, +253] |
-| 40,000 against 80,000 | +114 [+77, +154] |
+| Version | Positions a move | Level | Games | Elo points |
+|---|---|---|---|---|
+| 0.5 against 0.4 | 57,600 against 60,000, the same work on the chip | full strength | 600 | +75 [+53, +98] |
+| 0.5 against 0.4 | the same | 19, "Strong 6" | 600 | +86 [+61, +111] |
+| 0.5 against 0.4 | 48,000 against 60,000, if 0.5 were 20 % slower | full strength | 600 | +28 [+6, +51] |
+| 0.4 against 0.2.1 | 60,000 against 60,000 | full strength | 300 | +211 [+175, +253] |
+| 0.4 against 0.2.1 | 40,000 against 80,000 | full strength | 300 | +114 [+77, +154] |
 
-So it is stronger even if its network makes it twice as slow on the real chip. How fast it is there is not measured yet; `last_search` in
-`GET /engine` tells positions and time of its last move.
+**Speed:** on the real board 0.4 searched 60,400 positions in 1.07 s, one move on 2026-12-23, about 56,000 a second. On the
+emulated chip 0.5 is 4 % slower than 0.4. `last_search` in `GET /engine` tells positions and time of the last move.
 
- The firmware uses the
+The firmware uses the
 additional calls in `openphantom/lib/simon/src/simon.h`: a
 microsecond clock, sliced search (`simon_begin` / `op_engine_step` /
 `simon_abort`), the move history (for repetitions) and the settings table, from

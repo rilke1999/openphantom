@@ -5,7 +5,7 @@
  */
 #include "simon_internal.h"
 
-#define SIMON_NAME "Simon 0.4"
+#define SIMON_NAME "Simon 0.5"
 
 /* The only two variables outside the arena. */
 static state_t *engine;

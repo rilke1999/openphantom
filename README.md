@@ -147,7 +147,7 @@ Errors in its play belong [there](https://github.com/Markus-Apfelbeck/retro-soft
 | [docs/BLUETOOTH-API.md](docs/BLUETOOTH-API.md) | the Bluetooth API: reference with examples |
 | [docs/BLUETOOTH.md](docs/BLUETOOTH.md) | OpenPhantom's Bluetooth mode, and how to change modes |
 | [docs/API.md](docs/API.md), [docs/BLE-BEHAVIOUR.md](docs/BLE-BEHAVIOUR.md) | the original's Bluetooth protocol, and how the original behaves |
-| [Simon](https://github.com/Markus-Apfelbeck/retro-software/tree/main/simon) | the chess engine, an open project of its own: source, documents and strength measurements. OpenPhantom contains version 0.4, see [openphantom/lib/simon](openphantom/lib/simon/README.md) |
+| [Simon](https://github.com/Markus-Apfelbeck/retro-software/tree/main/simon) | the chess engine, an open project of its own: source, documents and strength measurements. OpenPhantom contains version 0.5, see [openphantom/lib/simon](openphantom/lib/simon/README.md) |
 | [docs/ENGINE-API.md](docs/ENGINE-API.md) | plug in your own chess engine |
 | [docs/HARDWARE-FINDINGS.md](docs/HARDWARE-FINDINGS.md) | pins, sensors, motors, mainboard versions |
 | [docs/STOCK-FIRMWARE-FINDINGS.md](docs/STOCK-FIRMWARE-FINDINGS.md) | findings from the stock 3.x firmware |
