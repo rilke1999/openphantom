@@ -303,7 +303,8 @@ async function refresh(what=STATUS|GAME){
    if(e.message==='401')needLogin();
    misses++;busy=e.message==='503';
   }
-  draw();await sleep(600);
+  try{draw();}catch(e){log('Page: '+e.message);}          // or it would never ask the board again
+  await sleep(600);
  }
  running=false;clearTimeout(pollTimer);
  pollTimer=setTimeout(()=>refresh(ALL),misses||st.busy?2000:10000);
@@ -353,7 +354,8 @@ const live={rec,san:[],rev:{v:'',better:[],score:[],key:''}};
 const use=g=>{rec=g.rec;san=g.san;rev=g.rev;};
 function record(){
  const n=game.moves;
- if(!n){how={};keepHow();live.rev={v:'',better:[],score:[],key:''};if(!kept)rev=live.rev;}
+ if(live.rev.v&&(!n||game.result==='ongoing')){live.rev={v:'',better:[],score:[],key:''};if(!kept)rev=live.rev;}
+ if(!n){how={};keepHow();}
  else if(before===n-1){how[other(game.turn)]=game.last_by==='hand'?'board':'page';keepHow();}
  if(before!==n&&!kept)look=null;
  before=n;loadMoves();loadReview();
@@ -366,7 +368,7 @@ function after(p,m){
  if('Kk'.includes(c)&&a[0]==='e'&&'cg'.includes(b[0])){const [x,y]=b[0]==='g'?'hf':'ad';o[y+a[1]]=o[x+a[1]];delete o[x+a[1]];}
  delete o[a];o[b]=m[4]?c==='P'?m[4].toUpperCase():m[4]:c;return o;
 }
-const words=t=>t?t.split(' '):[],sans=t=>t.replace(/\[[^\]]*\]|\{[^}]*\}/g,' ').split(/\s+/).filter(x=>x&&!/^\d+\.|^(1-0|0-1|1\/2-1\/2|\*)$/.test(x));
+const words=t=>t?t.split(' '):[],sans=t=>t.replace(/^\[.*\]\r?$/gm,' ').replace(/\{[^}]*\}/g,' ').split(/\s+/).filter(x=>x&&!/^\d+\.|^(1-0|0-1|1\/2-1\/2|\*)$/.test(x));
 function positions(g){const m=words(g.moves),at=[squares(g.fen)];for(const x of m)at.push(after(at.at(-1),x));return {m,at};}
 // A kept game, to look through and to review. The board and its game go on meanwhile
 async function openKept(x){
@@ -452,7 +454,7 @@ function placement(p){
 }
 async function analyse(){
  if(!san.length||!await sure('This opens lichess.org in a new tab and sends the moves of this game there. It needs the internet.','Open lichess.org'))return;
- open(rec.fen===START+' w KQkq - 0 1'?'https://lichess.org/analysis/pgn/'+san.map(x=>encodeURIComponent(x.replace(/[+#]/,''))).join('_'):'https://lichess.org/analysis/standard/'+game.fen.replace(/ /g,'_'),'_blank','noopener');
+ open(rec.fen===START+' w KQkq - 0 1'?'https://lichess.org/analysis/pgn/'+san.map(x=>encodeURIComponent(x.replace(/[+#]/,''))).join('_'):'https://lichess.org/analysis/standard/'+(kept?fenAt(rec.m.length):game.fen).replace(/ /g,'_'),'_blank','noopener');
 }
 async function sayMove(i){
  const move=i.value.trim();if(!move)return;
@@ -533,7 +535,7 @@ async function resign(){
 }
 // Which piece is which the board only knows as long as they stand as in the game
 const BLIND='The pieces do not stand as in the game, so the board cannot know which is which. It only fills the squares: a knight may end up where a pawn belongs. Check them afterwards.';
-async function asShown(){if(game.board_matches)return toast('The pieces already stand as shown.');if(await sure(BLIND,'Fill the squares'))post('/setup',{target:game.fen});}
+async function asShown(){if(kept)closeKept();if(game.board_matches)return toast('The pieces already stand as shown.');if(await sure(BLIND,'Fill the squares'))post('/setup',{target:game.fen});}
 async function restart(){if(await sure('The board starts again, looks for its zero point and centres the pieces. Keep your hands off meanwhile.','Restart')&&await post('/restart'))toast('The board restarts.');}
 // Kept in this browser only
 function setDebug(on){
@@ -553,6 +555,7 @@ addEventListener('keydown',e=>{
  else if(location.hash==='#settings')location.hash='';                // back to the board
 });
 function draw(){
+ if(look>rec.m.length)look=kept?rec.m.length:null;        // the list has become shorter
  const on=!locked&&!misses&&game.fen,W=game.turn==='white',S=simon(),his=S===game.turn,over=game.result!=='ongoing',l=game.last_move,byS=game.last_by==='engine';
  document.body.className=look===null?'':'look';drawEdit();$('dot').className=on?'on':'';$('wrap').className=on?'':'off';
  $('hint').hidden=!on||over||his||!!game.show||!eng||!eng.ready||!!game.sensor_test;$('hint').disabled=!!(game.hint&&(game.hint.thinking||game.hint.move));
@@ -568,9 +571,9 @@ function draw(){
   text('head',kept.white+' \u2013 '+kept.black);
   text('sub',({'1-0':'White won','0-1':'Black won','1/2-1/2':'Draw'}[kept.result]||'Not finished')+(kept.date[0]==='?'?'':', '+kept.date.replace(/\./g,'-')));
  }
- $('swap').hidden=over||game.sorting==='running'||(!S&&st.safe_mode);if($('swap').hidden&&!$('sides').hidden)openSides(false);
+ $('swap').hidden=!!kept||over||game.sorting==='running'||(!S&&st.safe_mode);if($('swap').hidden&&!$('sides').hidden)openSides(false);
  const m=san.length===rec.m.length?san:rec.m.map(pretty),k=$('moves');
- $('resign').hidden=$('undo').hidden=over||!game.moves||!!game.show;$('drawbtn').hidden=$('resign').hidden||his;$('lichess').hidden=!san.length;$('reviewbtn').hidden=!!game.show||!eng||!eng.ready||!rec.m.length||rev.running||rev.v.length===rec.m.length||!kept&&!over;
+ $('resign').hidden=$('undo').hidden=!!kept||over||!game.moves||!!game.show;$('drawbtn').hidden=$('resign').hidden||his;$('lichess').hidden=!san.length;$('reviewbtn').hidden=!!game.show||!eng||!eng.ready||!rec.m.length||rev.running||rev.v.length===rec.m.length||!kept&&!over;
  // The piece in front of its move; a letter tells which, none is a pawn. Black may have begun
  const one=i=>{const x=m[i];return x?el('button',{type:'button',className:(i===shown()-1?'at ':'')+(rev.v[i]||''),onclick:()=>lookAt(i+1)},...(m===san?[el('i',{className:(i+odd())%2?'pb':'pw',ariaHidden:'true'},glyph(/^[KQRBN]/.test(x)?x[0]:x[0]==='O'?'k':'p'))]:[]),x,...(MARK[rev.v[i]]?[el('u',{title:MARK[rev.v[i]][1]},MARK[rev.v[i]][0])]:[])):el('span',{},i<0?'\u2026':'');};
  const id=m+'|'+shown()+'|'+rev.v;
@@ -591,7 +594,7 @@ function players(p){
   const name=side(w).toLowerCase(),e=$(w!==flip()?'bottom':'top'),lv=level();
   e.className=(w?'who':'who bl')+(!kept&&game.result==='ongoing'&&game.turn===name?' now':'');
   // The dot shows the colour; its name is for those who cannot see it
-  e.replaceChildren(el('i',{role:'img',ariaLabel:side(w)}),el('b',{},kept?kept[name]:simon()?simon()===name?'Simon ('+lv.choices[lv.value]+')':game.white||game.black||'You':game[name]?game[name]:mine()===name?'You':how[name]?how[name]==='board'?'At the board':'On the page':''),
+  e.replaceChildren(el('i',{role:'img',ariaLabel:side(w)}),el('b',{},kept?kept[name]:simon()?simon()===name?'Simon ('+lv.choices[lv.value]+')':game[name]||game[other(name)]||'You':game[name]?game[name]:mine()===name?'You':how[name]?how[name]==='board'?'At the board':'On the page':''),
    el('span',{className:'mut'},[...(w?'qrbnp':'QRBNP')].map(c=>glyph(c).repeat(Math.max(0,n(all,c)-n(p,c)))).join('')+((w?more:-more)>0?' +'+Math.abs(more):'')));
  }
 }
@@ -738,7 +741,7 @@ function ownClock(){const f=$('new').elements;$('own').hidden=f.clock.value!=='o
 // Names: this browser remembers them, the board writes them into the game
 let names={};
 try{names=JSON.parse(localStorage.names)||{};}catch(e){}
-function fillNames(f){f.me.value=names.me||'';f.white.value=game.white||names.white||'';f.black.value=game.black||names.black||'';}
+function fillNames(f){f.me.value=names.me||simon()&&(game[other(simon())]||game[simon()])||'';f.white.value=game.white||names.white||'';f.black.value=game.black||names.black||'';}
 function takeNames(f,solo,you){
  for(const k of solo?['me']:['white','black'])names[k]=f[k].value.trim();
  try{localStorage.names=JSON.stringify(names);}catch(e){}

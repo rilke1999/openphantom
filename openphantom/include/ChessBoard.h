@@ -335,7 +335,8 @@ public:
         const uint64_t extra = occ & ~want, missing = want & ~occ;
         bool onTheWay = false;                       // to some legal move
         Move list[218]; int found = 0;
-        const int n = b.moves(list, 218);
+        int n = b.moves(list, 218);
+        if (n > 218) n = 218;                        // with more queens than a game can have
         for (int i = 0; i < n; i++) {
             if (list[i].promo && list[i].promo != 'q') continue;
             const int cap = b.captureSquare(list[i]);

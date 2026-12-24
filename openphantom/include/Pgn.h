@@ -154,7 +154,8 @@ inline int readSan(const chess::Board& b, const char* text, chess::Move& m) {
     t[n] = 0;
     if (n > 4 && !strcmp(t + n - 2, "ep")) t[n -= 2] = 0;
     chess::Move all[218];
-    const int count = b.moves(all, 218);
+    int count = b.moves(all, 218);
+    if (count > 218) count = 218;                              // with more queens than a game can have
     int found = 0;
     if (!strcasecmp(t, "OO") || !strcasecmp(t, "OOO")) {
         for (int i = 0; i < count; i++) if (b.isCastling(all[i]) && (all[i].to > all[i].from) == (n == 2)) { m = all[i]; found++; }

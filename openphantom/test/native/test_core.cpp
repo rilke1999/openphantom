@@ -482,6 +482,12 @@ static void notation() {
     CHECK(s.find("[Black \"Human and Simon 3-7\"]") != std::string::npos);
     CHECK(s.find("40... Ke7 41. e4 {Simon 3-7 takes over} 41... Ke6 42. Ke2 Ke5 43. Ke3 *\n\n") != std::string::npos);
 
+    // More legal moves than any real game can have: nothing may read or write past the lists
+    CHECK(b.setFen("2Q3rk/4Q1pp/1Q4Q1/3Q4/Q4Q2/2Q4Q/4Q3/1Q4QK w - - 0 1")); CHECK(b.moves(nullptr, 0) > 218);
+    { Move m; CHECK(pgn::readSan(b, "Zz9", m) == 0); CHECK(pgn::readSan(b, "Kh2", m) == 1);
+      chess::MoveDetector d(1); for (int i = 0; i < 3; i++) d.feed(b, b.occupancy(), m);
+      for (int i = 0; i < 3; i++) d.feed(b, b.occupancy() & ~(1ULL << chess::parseSquare("h1")), m); }
+
     // Names: of one or two people, against Simon for either colour, without what breaks a PGN, not cut within a letter
     memset(r.names, 0, sizeof r.names); b = Board(); r.start(b); r.name(true, "  Anna \"A\\\" "); r.name(false, "");
     play("e2e4", false, 0); play("e7e5", false, 0); s = textOf(r, 50);

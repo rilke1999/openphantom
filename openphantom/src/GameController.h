@@ -196,7 +196,8 @@ private:
     void sortStep();
     void sortSign();
     void repeatMove();
-    void runClock(const MotionState& m);
+    void runClock();
+    void stopClock();
     void keepClock();
     bool showKing();
     bool timeUp();                                     // holds lock_
@@ -212,7 +213,7 @@ private:
     int level() const { return levelSetting_ < 0 ? 0 : val_[levelSetting_].load(); }
     void watchBoard();
     void think(bool hint = false);
-    void changed() { gen_++; hint_ = Hint(); if (!review_.id) review_ = Review(); }           // whatever was thought about is out of date; holds lock_
+    void changed() { gen_++; hint_ = Hint(); warning_ = Warning(); if (!review_.id) review_ = Review(); }           // whatever was thought about is out of date; holds lock_
     void end(chess::Result why, char winner, const char* event);        // by word of mouth; holds lock_
     bool engineTurn() const;
     static void taskTrampoline(void* self);

@@ -148,6 +148,18 @@ for m in ("g2g3", "h2h3", "h3h4"): call("/game/move", {"move": m}); g = until(la
 check("Simon gives up", (g["result"], g.get("winner"), g["moves"]), ("resigned", "white", 5))
 call("/engine", {"enabled": False, "settings": {"resign": 0}}); call("/game/new", {})
 
+# After the end: no warning any more, and the clock stands still
+call("/config", {"coach": 1}); call("/engine", {"enabled": True}); call("/game/new", blunder); call("/game/move", {"move": "Qd5"}); until(lambda g: "blunder" in g)
+call("/game/resign", {}); check("no warning after the end", call("/game")[1].get("blunder"), None)
+call("/config", {"coach": 0}); call("/engine", {"enabled": False}); call("/game/new", {"clock": "10+0"}); call("/game/move", {"move": "e4"}); call("/game/resign", {}); time.sleep(0.3)
+t = call("/game")[1]["clock"]; time.sleep(1.2); u = call("/game")[1]["clock"]
+check("the last times stay", (t["white_ms"], t["black_ms"], u["running"]), (u["white_ms"], u["black_ms"], False))
+# A replay does not wait for a review
+g = call("/games")[1]["games"]; long = max(g, key=lambda x: x["moves"])
+call("/game/new", {}); call("/game/review", {"game": long["id"]}); call("/show", {"action": "start", "list": [1], "seconds": 0})
+g = until(lambda g: g["moves"] >= 2, 6); check("the replay runs at once", (g["moves"] >= 2, long["moves"] > 4 and call("/game/review")[1]["done"] == long["moves"]), (True, False)); call("/show", {"action": "stop"})
+call("/game/new", {"fen": "2Q3rk/4Q1pp/1Q4Q1/3Q4/Q4Q2/2Q4Q/4Q3/1Q4QK w - - 0 1"}); check("at most 218 legal moves", len(call("/game/moves")[1]["legal"].split()), 218); call("/game/new", {})
+
 # Names: in the game, in the PGN, in the list; the next game keeps them
 check("names", call("/game/new", {"white": "Anna", "black": 'J\u00f6rg "J"'})[0], 200); g = call("/game")[1]; check("names in the game", (g.get("white"), g.get("black")), ("Anna", "J\u00f6rg J"))
 for m in ("f2f3", "e7e5", "g2g4", "d8h4"): call("/game/move", {"move": m})

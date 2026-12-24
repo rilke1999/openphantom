@@ -679,6 +679,23 @@ def clock(a):
     if 'TimeControl "60"' not in t or "time forfeit" not in t or "0-1" not in t: b.wrong("PGN: " + t)
     b.check("time is up")
 
+def checkclock(a):
+    """a chess clock: nobody pays for the king that trembles in check, Simon does for his thinking"""
+    b = Board(a, "checkclock"); yield b
+    b.post("/engine", enabled=False); b.rest(); fen = "4k3/8/8/8/8/8/R7/4K3 w - - 0 1"
+    b.anew(fen); b.refill(); b.post("/game/new", fen=fen, clock="10+0"); b.matches(); b.engine("black", level=1, millis=200)
+    for m in "a2e2", "e2d2", "d2e2":
+        if m not in b.pos.moves(): m = b.pos.moves()[0]
+        t = b.get("/game")["clock"]["black_ms"]; b.play(m); u = b.get("/game")["clock"]["black_ms"]; b.note(f"{m}: Simon has used {(t - u) / 1000:.2f} s")
+        if t - u > 700: b.wrong("he thinks 0.2 s; the rest was the board's")
+    # But he pays for his own thinking
+    b.setup(); b.post("/game/new", clock="10+0"); b.matches(); b.engine("black", level=20, millis=1500); b.post("/engine", settings={"book": 0})
+    for m in "e2e4", "g1f3":
+        t = b.get("/game")["clock"]["black_ms"]; b.play(m); u, n = b.get("/game")["clock"]["black_ms"], b.get("/engine")["last_search"]["millis"]
+        b.note(f"{m}: Simon has thought {n / 1000:.2f} s and used {(t - u) / 1000:.2f} s")
+        if abs(t - u - n) > 300: b.wrong("the clock does not agree with his thinking")
+    b.post("/engine", settings={"book": 1})
+
 def hint(a):
     """Simon advises the person: the move and why; a hand may move while he still thinks, also taking a piece. Then a draw, and the review of the game"""
     b = Board(a, "hint"); yield b
@@ -881,7 +898,7 @@ def obstacle(a):
     b.setup("4k3/8/8/8/R7/8/8/4K3 w - - 0 1"); blocked("with a piece", "a4h4", 40)
     b.play("e8e7"); b.play("h4a4")
 
-SCENARIOS = {f.__name__: f for f in (game, captures, castling, pawns, sides, turn, turnstop, beside, tidy, hurry, startpos, takeback, fetch, correct, replay, afresh, sign, signhand, blind, king, clock, hint, coach, endgame, stop, unhomed, quick, centre, obstacle)}
+SCENARIOS = {f.__name__: f for f in (game, captures, castling, pawns, sides, turn, turnstop, beside, tidy, hurry, startpos, takeback, fetch, correct, replay, afresh, sign, signhand, blind, king, clock, checkclock, hint, coach, endgame, stop, unhomed, quick, centre, obstacle)}
 
 
 def run(a, key):

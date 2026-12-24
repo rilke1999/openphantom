@@ -4,6 +4,7 @@
 #include <esp_heap_caps.h>
 #include <simon_book_data.h>
 #include <esp_timer.h>
+#include <sys/time.h>
 
 using chess::Move;
 
@@ -82,7 +83,7 @@ void GameController::taskTrampoline(void* p) {
     bool wasHomed = false, atStart = false;
     for (;;) {
         const MotionState m = g->core_.state();
-        g->runClock(m);
+        g->runClock();
         // Not while the board is still joining the WiFi: that disturbs the motor load readings
         const uint32_t joined = g->joinedAt_;
         if (!atStart && millis() > HOME_START_MS && ((joined && millis() - joined > 1500) || millis() > HOME_START_LATEST_MS)) {
@@ -571,7 +572,7 @@ void GameController::commit(const Move& m, const char* by, bool physical) {
     lastPlay_.id = c.id = nextId_++;
     if (takes && byMotors) onTheWay_.push_back({ c.id, takes });
     // At once: while the carriage travels, the game task gets no time to see that the motors run
-    if (physical && timing_ && result_ == chess::Result::Ongoing) simon_clock_pause(&clock_, micros());
+    if (physical) stopClock();
     if (physical && !core_.enqueue(c)) core_.publish("{\"type\":\"error\",\"error\":\"queue_full\"}");
 #endif
 }
@@ -596,8 +597,9 @@ RecordPtr GameController::snapshot(bool lock) {
         if (simon && !r->level[0]) r->level[0] = r->level[1] = (uint8_t)(level() + 1);
     }
     // When it began, even if the clock has been set only later
-    const uint32_t now = (uint32_t)time(nullptr), ago = (millis() - startMs_) / 1000;
-    r->date = now > pgn::CLOCK_SET ? now - ago : 0;
+    // In milliseconds, or it would be a second more or less each time, and one day around midnight
+    timeval now; gettimeofday(&now, nullptr);
+    r->date = (uint32_t)now.tv_sec > pgn::CLOCK_SET ? (uint32_t)((now.tv_sec * 1000LL + now.tv_usec / 1000 - (millis() - startMs_)) / 1000) : 0;
     return r;
 }
 
@@ -668,14 +670,21 @@ bool GameController::boardFits() const {
 // The chess clock. It stands still before the first move, while the motors run, while
 // pieces are sorted and after Stop: nobody pays for what the board does.
 // ---------------------------------------------------------------------------
-void GameController::runClock(const MotionState& m) {
+void GameController::runClock() {
     Lock l(lock_);
+    const MotionState m = core_.state();               // now, not before the lock: a move may have been given to the motors meanwhile
+    if (result_ != chess::Result::Ongoing) stopClock();      // so that the last times stay
     if (!timing_ || result_ != chess::Result::Ongoing || timeUp()) return;
     const bool run = begun() && !m.busy && !m.queued && sort_ == Sort::No && !paused_
                   && (OPENPHANTOM_SAFE_MODE ? boardFits() : m.homed);
     if (run == (clock_.running != 0)) return;
     if (run) simon_clock_resume(&clock_, micros()); else simon_clock_pause(&clock_, micros());
     core_.publish("{\"type\":\"clock\"}");
+}
+
+// Holds lock_
+void GameController::stopClock() {
+    if (timing_ && clock_.running) simon_clock_pause(&clock_, micros());
 }
 
 // Has a flag fallen? Then the game is over. Whoever has only the king left cannot win.
@@ -725,6 +734,7 @@ bool GameController::showKing() {
     c.type = CmdType::King; c.id = nextId_++; c.mate = mate;
     c.fromFile = c.toFile = chess::fileOf(s) + 1; c.fromRank = c.toRank = chess::rankOf(s) + 1;
     if (king_ == King::Gone) onTheWay_.push_back({ c.id, board_.at(s) });
+    stopClock();
     core_.enqueue(c);
     return true;
 }
@@ -745,6 +755,7 @@ void GameController::repeatMove() {
         for (OnTheWay& t : onTheWay_) if (t.id == c.id) t.id = nextId_;
         lastPlay_.id = c.id = nextId_++;
         checkPlay_ = true;
+        stopClock();
     }
     core_.publish("{\"type\":\"game\",\"event\":\"repeat\"}");
     core_.enqueue(c);
@@ -954,7 +965,7 @@ bool GameController::reviewStep(const MotionState& state) {
     char fen[sizeof game_.fen]; int n; uint32_t gen, id;
     {
         Lock l(lock_);
-        if (!review_.running || mayThink(state)) return false;       // the running game comes first
+        if (!review_.running || show_.on || mayThink(state)) return false;       // the running game and the replay come first
         n = review_.done; gen = gen_; id = review_.id;
         strlcpy(fen, review_.game->fen, sizeof fen); memcpy(hist, review_.game->moves, sizeof hist[0] * (n + 1));
     }
@@ -1117,7 +1128,7 @@ void GameController::gameJson(JsonObject o) {
     if (!show_.on && game_.names[1][0]) o["black"] = String(game_.names[1]);
     if (last_[0]) { o["last_move"] = String(last_); o["last_by"] = String(lastBy_); }
     if (opening_) o["opening"] = opening_;
-    if (warning_.on) {
+    if (warning_.on && engineTurn() && settings_.get(Set::Coach)) {
         char text[6]; chess::moveText(pgn::unpack(warning_.better), text);
         o["blunder"]["better"] = String(text); o["blunder"]["waits_ms"] = max(0, (int)(COACH_MS - (millis() - warning_.since)));
     }
@@ -1173,7 +1184,7 @@ void GameController::movesJson(JsonObject o) {
     String s; char t[6];
     static constexpr int MOST = 218;
     std::unique_ptr<Move[]> all(new (std::nothrow) Move[MOST]);
-    const int n = over || !all ? 0 : b.moves(all.get(), MOST);
+    const int n = over || !all ? 0 : min(MOST, b.moves(all.get(), MOST));     // positions set up by hand can have more
     for (int i = 0; i < n; i++) { chess::moveText(all[i], t); if (i) s += ' '; s += t; }
     o["legal"] = s;
 }
