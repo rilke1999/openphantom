@@ -482,6 +482,16 @@ static void notation() {
     CHECK(s.find("[Black \"Human and Simon 3-7\"]") != std::string::npos);
     CHECK(s.find("40... Ke7 41. e4 {Simon 3-7 takes over} 41... Ke6 42. Ke2 Ke5 43. Ke3 *\n\n") != std::string::npos);
 
+    // Names: of one or two people, against Simon for either colour, without what breaks a PGN, not cut within a letter
+    memset(r.names, 0, sizeof r.names); b = Board(); r.start(b); r.name(true, "  Anna \"A\\\" "); r.name(false, "");
+    play("e2e4", false, 0); play("e7e5", false, 0); s = textOf(r, 50);
+    CHECK(s.find("[White \"Anna A\"]\n[Black \"Human\"]") != std::string::npos); CHECK(r.bytes() == sizeof r);
+    r.name(false, "J\xC3\xB6rg \xC3\x84\xC3\x84\xC3\x84\xC3\x84\xC3\x84\xC3\x84\xC3\x84\xC3\x84\xC3\x84\xC3\x84"); CHECK(!strcmp(r.names[1], "J\xC3\xB6rg \xC3\x84\xC3\x84\xC3\x84\xC3\x84\xC3\x84\xC3\x84\xC3\x84\xC3\x84"));
+    r.start(b, pgn::Record::NAMED); r.name(true, "Ben"); r.name(false, ""); b = Board(); play("e2e4", true, 5); play("e7e5", false, 0); s = textOf(r, 50);
+    CHECK(s.find("[White \"Simon 5\"]\n[Black \"Ben\"]") != std::string::npos);
+    play("g1f3", false, 0); CHECK(textOf(r, 50).find("[White \"Ben and Simon 5\"]") != std::string::npos);
+    r.name(true, ""); CHECK(!(r.flags & pgn::Record::NAMED)); CHECK(textOf(r, 50).find("[White \"Human and Simon 5\"]") != std::string::npos);
+
     // No move at all, and a full record that goes on in the next
     b = Board(); r.start(b); s = textOf(r, 50); CHECK(s.find("]\n\n*\n\n") != std::string::npos);
     static const char* const walk[] = { "g1f3", "g8f6", "f3g1", "f6g8" };
@@ -489,7 +499,7 @@ static void notation() {
     r.flags |= pgn::Record::GOES_ON; s = textOf(r, 1400);
     while (s.find('\n') != std::string::npos) s[s.find('\n')] = ' ';
     CHECK(s.find(" 200. Ng1 Ng8 {The game goes on in the next one} * ") != std::string::npos);
-    CHECK(r.bytes() == sizeof r);
+    CHECK(r.bytes() == pgn::Record::HEAD + 2 * pgn::MAX_MOVES);
     r.add(mv("e2e4"), true, false, 0); CHECK(r.count == pgn::MAX_MOVES);      // no writing past the end
     r.moves[0] = pgn::pack(mv("a1a8"), false); CHECK(textOf(r, 50).find("Rxa8") == std::string::npos);
 }

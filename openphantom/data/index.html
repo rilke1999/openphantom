@@ -109,6 +109,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0 0 12px}dd{m
      <button id="resign" onclick="resign()" hidden>Resign</button>
      <button onclick="openPlayer()">Replay a game (PGN)</button>
      <button onclick="turned=!turned;draw()">Turn the view</button>
+     <button onclick="openNames()">Names of the players</button>
      <button onclick="copyFen()">Copy the position (FEN)</button>
      <button id="reviewbtn" onclick="review()" hidden>Review the game</button>
      <button id="lichess" onclick="analyse()" hidden>Analyse on lichess.org</button>
@@ -147,6 +148,9 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0 0 12px}dd{m
    <form id="new" hidden onsubmit="newGame(this.elements);return false"><section>
     <h2 tabindex="-1">New game</h2>
     <label>Players<select name="against" onchange="whoPlays()"><option value="simon">Against Simon</option><option value="two">2 players</option></select></label>
+    <label id="n1">Your name<input name="me" maxlength="23" autocomplete="off"></label>
+    <label id="n2">White<input name="white" maxlength="23" autocomplete="off" placeholder="Name"></label>
+    <label id="n3">Black<input name="black" maxlength="23" autocomplete="off" placeholder="Name"></label>
     <label id="mycolour">You play<select name="you"><option value="white">White</option><option value="black">Black</option></select></label>
    <label id="lvl">Simon's strength<select name="level"></select></label>
     <label>Chess clock<select name="clock" onchange="ownClock()"></select></label>
@@ -227,6 +231,10 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0 0 12px}dd{m
  <p id="perr" class="mut" role="status"></p>
  <div class="btns"><button class="main" id="pstart" onclick="startPlayer()">Start</button><button onclick="this.closest('dialog').close()">Cancel</button></div></dialog>
 <dialog id="games" aria-labelledby="gamesh"><h2 id="gamesh">Kept games</h2><div></div><button onclick="this.parentNode.close()">Close</button></dialog>
+<dialog id="names" aria-labelledby="namesh"><h2 id="namesh">Names of the players</h2><form onsubmit="saveNames(this.elements);return false">
+ <p>They appear here and in the game as PGN.</p>
+ <label id="d1">Your name<input name="me" maxlength="23" autocomplete="off"></label><label id="d2">White<input name="white" maxlength="23" autocomplete="off"></label><label id="d3">Black<input name="black" maxlength="23" autocomplete="off"></label>
+ <div class="btns"><button class="main">Save</button><button type="button" onclick="this.closest('dialog').close()">Cancel</button></div></form></dialog>
 <div id="toast" role="alert"></div>
 <script>
 // Served by the board. For development: open the file with ?host=<address>
@@ -320,6 +328,7 @@ let how={};
 try{how=JSON.parse(localStorage.how)||{};}catch(e){}
 const keepHow=()=>{try{localStorage.how=JSON.stringify(how);}catch(e){}};
 const simon=()=>eng&&eng.enabled?eng.side:'',mine=()=>!simon()&&how.me&&how[other(how.me)]==='board'?how.me:'',other=c=>c==='white'?'black':'white';
+const nm=w=>!simon()&&game[w?'white':'black']||side(w);
 const flip=()=>turned!==(simon()?simon()==='white':mine()?mine()==='black':!!game.turned);
 async function playMove(move){
  const c=game.turn,ok=await post('/game/move',{move});
@@ -535,11 +544,11 @@ function draw(){
  document.body.className=look===null?'':'look';$('dot').className=on?'on':'';$('wrap').className=on?'':'off';
  $('hint').hidden=!on||over||his||!!game.show||!eng||!eng.ready||!!game.sensor_test;$('hint').disabled=!!(game.hint&&(game.hint.thinking||game.hint.move));
  text('head',locked?'Log in to play':misses>1?busy?'The board is busy':'No connection to the board':!game.fen?'Connecting to the board':
-  game.winner?({time:'Time is up: ',resigned:'Resigned: '}[game.result]||'Checkmate: ')+(!S?cap(game.winner)+' wins':S===game.winner?'Simon wins':'you win'):game.result==='time'?'Time is up: draw, there is nothing left to win with':over?'Draw: '+({agreed:'agreed by both',material:'not enough pieces to mate'}[game.result]||game.result.replace('_',' ')):
+  game.winner?({time:'Time is up: ',resigned:'Resigned: '}[game.result]||'Checkmate: ')+(!S?nm(game.winner==='white')+' wins':S===game.winner?'Simon wins':'you win'):game.result==='time'?'Time is up: draw, there is nothing left to win with':over?'Draw: '+({agreed:'agreed by both',material:'not enough pieces to mate'}[game.result]||game.result.replace('_',' ')):
   game.sorting==='running'&&st.homed?'Carrying the pieces':game.show?(game.show.paused?'Replay, paused':'Replay'):PHASE[st.state]?(byS&&st.state==='moving'?'Simon is moving':PHASE[st.state]):
-  his?(st.homed||st.safe_mode?'Simon is thinking':'Simon waits for the board'):(S||mine()===game.turn?'Your move':mine()?'The other player is to move':side(W)+' to move')+(game.check?': check!':''));
+  his?(st.homed||st.safe_mode?'Simon is thinking':'Simon waits for the board'):(S||mine()===game.turn?'Your move':mine()?'The other player is to move':nm(W)+' to move')+(game.check?': check!':''));
  $('head').className=on&&game.check?'chk':'';
- text('sub',l?(byS?'Simon':S||mine()===(W?'black':'white')?'You':side(!W))+' played '+(san.length===game.moves?san.at(-1):pretty(l))+(game.opening?', '+game.opening:''):his?'':mine()?mine()===game.turn?'Move a piece, on the board or here':'Waiting for a move at the board':'Move a piece, on the board or here');
+ text('sub',l?(byS?'Simon':S||mine()===(W?'black':'white')?'You':nm(!W))+' played '+(san.length===game.moves?san.at(-1):pretty(l))+(game.opening?', '+game.opening:''):his?'':mine()?mine()===game.turn?'Move a piece, on the board or here':'Waiting for a move at the board':'Move a piece, on the board or here');
  if(kept){
   $('hint').hidden=true;$('head').className='';
   text('head',kept.white+' \u2013 '+kept.black);
@@ -568,7 +577,7 @@ function players(p){
   const name=side(w).toLowerCase(),e=$(w!==flip()?'bottom':'top'),lv=level();
   e.className=(w?'who':'who bl')+(!kept&&game.result==='ongoing'&&game.turn===name?' now':'');
   // The dot shows the colour; its name is for those who cannot see it
-  e.replaceChildren(el('i',{role:'img',ariaLabel:side(w)}),el('b',{},kept?kept[name]:simon()?simon()===name?'Simon ('+lv.choices[lv.value]+')':'You':mine()===name?'You':how[name]?how[name]==='board'?'At the board':'On the page':''),
+  e.replaceChildren(el('i',{role:'img',ariaLabel:side(w)}),el('b',{},kept?kept[name]:simon()?simon()===name?'Simon ('+lv.choices[lv.value]+')':game.white||game.black||'You':game[name]?game[name]:mine()===name?'You':how[name]?how[name]==='board'?'At the board':'On the page':''),
    el('span',{className:'mut'},[...(w?'qrbnp':'QRBNP')].map(c=>glyph(c).repeat(Math.max(0,n(all,c)-n(p,c)))).join('')+((w?more:-more)>0?' +'+Math.abs(more):'')));
  }
 }
@@ -683,8 +692,8 @@ function openNew(on=$('new').hidden){
  const c=localStorage.clock||'',o=/^([\d.]+)\+([\d.]+)$/.exec(c);
  if(o){f.min.value=o[1];f.sec.value=o[2];}
  f.clock.value=o?'own':c;if(!f.clock.value)f.clock.value='';ownClock();
- f.against.value=eng.ready&&(simon()||!game.moves)?'simon':'two';f.against.options[0].disabled=!eng.ready;
- f.you.value=simon()?other(simon()):'white';whoPlays();
+ f.against.value=eng.ready&&(simon()||!game.moves&&localStorage.against!=='two')?'simon':'two';f.against.options[0].disabled=!eng.ready;
+ f.you.value=simon()?other(simon()):'white';fillNames(f);whoPlays();
  text('start',game.moves&&game.result==='ongoing'?'End this game and start':'Start');
  $('new').querySelector('h2').focus();$('new').scrollIntoView({block:'nearest'});
 }
@@ -707,16 +716,30 @@ function drawSensors(){
  });
  text('senstext',n+' of 96 sensors have seen a piece.'+(left.length&&left.length<13?' Still missing on the board: '+left.join(', ')+'.':left.length?'':' All 64 squares of the board work.'));
 }
-function whoPlays(){const f=$('new').elements,a=f.against.value;$('lvl').hidden=$('mycolour').hidden=a!=='simon';}
+function whoPlays(){const f=$('new').elements,a=f.against.value;$('lvl').hidden=$('mycolour').hidden=$('n1').hidden=a!=='simon';$('n2').hidden=$('n3').hidden=a==='simon';}
 function ownClock(){const f=$('new').elements;$('own').hidden=f.clock.value!=='own';}
+// Names: this browser remembers them, the board writes them into the game
+let names={};
+try{names=JSON.parse(localStorage.names)||{};}catch(e){}
+function fillNames(f){f.me.value=names.me||'';f.white.value=game.white||names.white||'';f.black.value=game.black||names.black||'';}
+function takeNames(f,solo,you){
+ for(const k of solo?['me']:['white','black'])names[k]=f[k].value.trim();
+ try{localStorage.names=JSON.stringify(names);}catch(e){}
+ return solo?{[you]:names.me,[other(you)]:''}:{white:names.white,black:names.black};
+}
+function openNames(){
+ const solo=!!simon(),f=$('names').querySelector('form').elements;
+ fillNames(f);$('d1').hidden=!solo;$('d2').hidden=$('d3').hidden=solo;$('names').showModal();
+}
+async function saveNames(f){if(await post('/game/players',takeNames(f,!!simon(),other(simon()||'black'))))$('names').close();}
 async function newGame(f){
  const you=f.you.value,against=f.against.value,fen=f.fen.value.trim(),was=simon(),b=$('start');
  b.disabled=true;sel=null;
  // Simon pauses, or it might still move in the old game
  if(!was||await post('/engine',{enabled:false})){
   const clock=f.clock.value==='own'?(+f.min.value||10)+'+'+(+f.sec.value||0):f.clock.value;
-  localStorage.clock=clock;
-  if(await post('/game/new',{...(fen?{fen}:{}),clock,tidy:f.tidy.checked})){
+  localStorage.clock=clock;localStorage.against=against;
+  if(await post('/game/new',{...(fen?{fen}:{}),clock,tidy:f.tidy.checked,...takeNames(f,against==='simon',you)})){
    if(against!=='simon'||await post('/engine',{enabled:true,side:other(you),settings:{level:+f.level.value}})){f.fen.value='';openNew(false);scrollTo(0,0);}
   }else if(was)await post('/engine',{enabled:true});
  }
@@ -741,13 +764,17 @@ async function swapSides(){
  refresh(ENGINE);
 }
 // Hidden if the firmware stores no games
-async function loadGames(){
+const PAGE=20;
+async function loadGames(older){
  try{
-  const g=(await get('/games')).games;
+  const box=$('games').querySelector('div'),g=(await get('/games'+(older?'?before='+older:''))).games;
   const link=(id,t,l)=>el('a',{href:BASE+'/games/'+id+'.pgn',download:id+'.pgn',ariaLabel:l||t},t);
-  $('games').querySelector('div').replaceChildren(...g.map(x=>el('p',{},el('button',{onclick:()=>openKept(x)},el('b',{},x.white+' \u2013 '+x.black+'  '+x.result),el('span',{className:'mut'},(x.date[0]==='?'?'':x.date.replace(/\./g,'-')+', ')+Math.ceil(x.moves/2)+' moves')),link(x.id,'PGN','Download as PGN'))),...(g.length>1?[link('all','Download all games in one file')]:[]));
-  $('gamesbtn').hidden=!g.length;
- }catch(e){}
+  const list=g.map(x=>el('p',{},el('button',{onclick:()=>openKept(x)},el('b',{},x.white+' \u2013 '+x.black+'  '+x.result),el('span',{className:'mut'},(x.date[0]==='?'?'':x.date.replace(/\./g,'-')+', ')+Math.ceil(x.moves/2)+' moves')),link(x.id,'PGN','Download as PGN')));
+  const more=g.length===PAGE?[btn('Older games',e=>{e.target.disabled=true;loadGames(g.at(-1).id).then(ok=>{if(ok)e.target.remove();else e.target.disabled=false;});})]:[];
+  if(older)box.lastChild.before(...list,...more);
+  else{box.replaceChildren(...list,...more,link('all','Download all games in one file'));$('gamesbtn').hidden=!g.length;}
+  return true;
+ }catch(e){if(older)toast('The board did not answer. Try again.',true);}
 }
 // The board describes its settings itself
 function rows(list,all){return list.map(s=>{
@@ -806,6 +833,7 @@ async function setMode(m){
   return showMode();
  }
  const ok=await post('/engine',{enabled:m==='simon'});
+ if(ok)localStorage.against=m;
  try{eng=await get('/engine');}catch(e){}
  showMode();draw();
  if(ok)toast(m==='simon'?'Simon plays '+eng.side+'.':'Two players. Move at the board or on this page, as you like.');
@@ -865,6 +893,7 @@ function onEvent(m){
   if(m.event==='wrong_move')return toast('Not a legal move',true);
   if({time_up:1,resigned:1,draw:1}[m.event]){log({time_up:'Time is up',resigned:'Resigned',draw:'Draw agreed'}[m.event]);loadGames();return refresh();}
   if(m.event[0]==='s'||m.event==='repeat'){log({sorted:'All pieces are in place',sort_waits:'A piece lies between two squares',repeat:'The interrupted move is made again'}[m.event]||'Carrying the pieces stopped');return refresh();}
+  if(m.event==='players')return refresh(GAME);
   if(m.event==='takeback'){log('Moves taken back: '+m.moves);sel=null;return refresh();}
   log(m.event==='new'?'New game':pretty(m.move)+' by '+m.by+(m.result?', '+m.result:''));sel=null;
   swapNote=m.swap_piece?'Replace the pawn on '+m.move.slice(2,4)+' by a '+NAME[m.swap_piece.toLowerCase()]+' by hand.':'';

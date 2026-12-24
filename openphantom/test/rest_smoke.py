@@ -126,6 +126,18 @@ check("repetition", call("/game")[1]["result"], "repetition")
 call("/game/new", {"fen": "7k/P7/8/8/8/8/8/K7 w - - 0 1"}); call("/game/move", {"move": "a7a8n"})
 check("promotion", call("/game")[1]["fen"].split()[0], "N6k/8/8/8/8/8/8/K7")
 
+# Names: in the game, in the PGN, in the list; the next game keeps them
+check("names", call("/game/new", {"white": "Anna", "black": 'J\u00f6rg "J"'})[0], 200); g = call("/game")[1]; check("names in the game", (g.get("white"), g.get("black")), ("Anna", "J\u00f6rg J"))
+for m in ("f2f3", "e7e5", "g2g4", "d8h4"): call("/game/move", {"move": m})
+check("names in the PGN", '[White "Anna"]\n[Black "J\u00f6rg J"]' in pgn("current")[2], True)
+for _ in range(20):
+    n = call("/games")[1]["games"][0]
+    if n["white"] == "Anna": break
+    time.sleep(0.2)
+check("names in the list", (n["white"], n["black"]), ("Anna", "J\u00f6rg J"))
+call("/game/new", {}); check("names stay", call("/game")[1].get("white"), "Anna")
+call("/game/players", {"white": "", "black": ""}); check("names gone", call("/game")[1].get("white"), None)
+
 # Play against the engine: always our first pawn or knight move that is legal
 error("engine side", "/engine", {"side": "green"}, 400, "bad_side")
 error("engine setting", "/engine", {"settings": {"level": 99}}, 400, "out_of_range")

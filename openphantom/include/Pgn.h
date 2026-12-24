@@ -3,7 +3,7 @@
 //  Pgn.h: a game as a compact record, and as PGN text
 // ----------------------------------------------------------------------------
 //  Record is what the board keeps of a game, in memory and in flash: 120 bytes
-//  and 2 for each half-move. Writer turns it into PGN a few bytes at a time, so
+//  and 2 for each half-move, or 968 bytes if somebody has given the players names. Writer turns it into PGN a few bytes at a time, so
 //  the text never has to fit into memory.
 //
 //  Plain C++ without Arduino, so test/native runs it on a desktop.
@@ -40,7 +40,7 @@ inline chess::Move unpack(uint16_t v) {
 }
 
 struct Record {
-    enum : uint8_t { GOES_ON = 1, CONTINUED = 2 };            // flags: a game longer than one record
+    enum : uint8_t { GOES_ON = 1, CONTINUED = 2, NAMED = 4 };  // flags: a game longer than one record; it has names
     enum : uint8_t { HUMAN = 1, SIMON = 2 };                  // seats: who has played a side, or both
 
     uint32_t magic, crc;                          // see GameArchive
@@ -55,15 +55,27 @@ struct Record {
     uint8_t  minutes, bonus;                      // the clock: minutes for the game, seconds a move; 0, 0 = none or another kind
     uint8_t  spare;
     char     fen[92];                             // where it starts
-    uint16_t moves[MAX_MOVES];                    // only `count` of them are stored
+    uint16_t moves[MAX_MOVES];                    // only `count` of them are stored, unless NAMED
+    static constexpr int NAME = 24;
+    char     names[2][NAME];                      // of the people playing White and Black, "" = unknown; UTF-8
 
     static constexpr size_t HEAD = 120;
-    size_t bytes() const { return HEAD + 2 * count; }
+    size_t bytes() const { return flags & NAMED ? sizeof(Record) : HEAD + 2 * count; }
 
     void start(const chess::Board& b, uint8_t f = 0) {
         memset(this, 0, HEAD);
         flags = f; reason = chess::Result::Ongoing;
         b.fen(fen, sizeof fen);
+    }
+    // Without quotes, backslashes and control characters, and never cut in the middle of a letter
+    void name(bool white, const char* text) {
+        char* o = names[!white]; int n = 0;
+        while (*text == ' ') text++;
+        for (; *text && n < NAME - 1; text++) if ((unsigned char)*text >= ' ' && *text != 127 && *text != '"' && *text != '\\') o[n++] = *text;
+        if (*text) { while (n && ((unsigned char)o[n - 1] & 0xC0) == 0x80 && ((unsigned char)*text & 0xC0) == 0x80) n--; if (n && (unsigned char)o[n - 1] >= 0xC0) n--; }
+        while (n && o[n - 1] == ' ') n--;
+        memset(o + n, 0, NAME - n);
+        flags = (uint8_t)(names[0][0] || names[1][0] ? flags | NAMED : flags & ~NAMED);
     }
     void add(const chess::Move& m, bool white, bool simon, int lvl) {
         if (count == MAX_MOVES) return;
@@ -88,12 +100,16 @@ inline void simonText(const Record& r, char out[16]) {
     else if (r.level[0] == r.level[1]) snprintf(out, 16, "Simon %d", r.level[0] - 1);
     else snprintf(out, 16, "Simon %d-%d", r.level[0] - 1, r.level[1] - 1);
 }
-inline void playerText(const Record& r, bool white, char out[28]) {
+inline void playerText(const Record& r, bool white, char out[44]) {
     char simon[16]; simonText(r, simon);
+    // Against Simon there is one person, whatever colour the name was given for
+    const bool named = r.flags & Record::NAMED;
+    const char* who = !named ? "" : r.names[!white][0] ? r.names[!white] : r.seats[white] == Record::SIMON ? r.names[white] : "";
+    if (!*who) who = "Human";
     switch (r.seats[!white]) {
-        case Record::HUMAN: strcpy(out, "Human"); break;
+        case Record::HUMAN: strcpy(out, who); break;
         case Record::SIMON: strcpy(out, simon); break;
-        case Record::HUMAN | Record::SIMON: snprintf(out, 28, "Human and %s", simon); break;
+        case Record::HUMAN | Record::SIMON: snprintf(out, 44, "%s and %s", who, simon); break;
         default: strcpy(out, "?");
     }
 }
@@ -270,7 +286,7 @@ private:
 
     // One tag, one move or the end at a time.
     bool next() {
-        char v[28]; at_ = 0; text_[0] = 0;
+        char v[44]; at_ = 0; text_[0] = 0;
         const bool white = b_.whiteToMove();
         switch (step_++) {
             case 0: tag("Event", "Casual game"); return true;

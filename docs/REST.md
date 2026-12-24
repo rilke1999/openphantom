@@ -140,6 +140,7 @@ memory and whether the router answers.
 - **Wrong moves by hand** beep; with the setting `correct` = 1 the motors also put the piece back.
 - `POST /sound` `{"sound": "check"}`: also `mate`, `wrong_move`, `time_up`.
 - `POST /game/resign` `{side?}`: `"white"` or `"black"`; without it the person against Simon, or the side to move.
+- `POST /game/players` `{white?, black?}`: names for the PGN and the page, for this game and those after it. `POST /game/new` takes them too.
 - `POST /game/draw`: a draw by agreement. Simon accepts it or answers `draw_declined`; his setting `draws` says how willing he is.
 - `POST /game/hint`: Simon looks for the best move, two seconds at most and at full strength. Then `GET /game` has
   `hint: {move, san, score_cp or mate_in, why}`, for example `{"san": "exd5", "why": ["wins the queen on d5"]}`, until somebody moves.

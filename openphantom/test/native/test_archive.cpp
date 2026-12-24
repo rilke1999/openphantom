@@ -68,6 +68,7 @@ static RecordPtr game() {
     static Record r; r.start(chess::Board());
     r.count = dice() % 5 ? dice() % (pgn::MAX_MOVES + 1) : dice() % 4; r.date = dice();
     for (int i = 0; i < r.count; i++) r.moves[i] = dice();
+    r.name(true, dice() % 2 ? "Anna" : ""); r.name(false, dice() % 2 ? "Ben" : "");
     return copyRecord(r);
 }
 static uint32_t newest(const Games& g) { return g.empty() ? 0 : g.rbegin()->first; }
@@ -80,7 +81,7 @@ int main() {
         for (int n = 0; n < 700; n++) {
             RecordPtr r = game(); const std::string text = body(*r);
             const bool cutNow = dice() % 3 == 0;
-            cut = !cutNow ? -1 : dice() % 2 ? dice() % ERASE_PHASES : dice() % 940;
+            cut = !cutNow ? -1 : dice() % 2 ? dice() % ERASE_PHASES : dice() % 990;
             erased = false; badWrite = !cutNow && dice() % 20 == 0;
             a->add(std::move(r));
             try { a->flush(); } catch (PowerOff&) { a = std::make_unique<GameArchive>(); a->begin(); }

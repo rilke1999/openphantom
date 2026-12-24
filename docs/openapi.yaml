@@ -274,6 +274,8 @@ paths:
                   type: string
                   description: 'Your own time as minutes and seconds per move, `10+5` or `0.5`, or a name from `clocks` in `GET /engine`. Without it there is no clock'
                 tidy: {type: boolean, default: true, description: '`false`: the motors stay off, a person sets up the pieces'}
+                white: {$ref: '#/components/schemas/PlayerName'}
+                black: {$ref: '#/components/schemas/PlayerName'}
             examples:
               plain: {value: {}}
               ownTime: {summary: '10 minutes each and 5 seconds for every move', value: {clock: 10+5}}
@@ -425,6 +427,24 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '400': {$ref: '#/components/responses/BadRequest'}
         '404': {$ref: '#/components/responses/NotFound'}
+  /game/players:
+    post:
+      tags: [Game]
+      operationId: setPlayers
+      summary: Names of the people who play
+      description: For the running game and those after it, until the board is switched off. A name left out stays as it is. Simon needs none.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                white: {$ref: '#/components/schemas/PlayerName'}
+                black: {$ref: '#/components/schemas/PlayerName'}
+            example: {white: Anna, black: Ben}
+      responses:
+        '200': {$ref: '#/components/responses/Ok'}
   /game/draw:
     post:
       tags: [Game]
@@ -1144,6 +1164,7 @@ components:
         password_set: {type: boolean}
         heap_free: {type: integer, description: Bytes}
         heap_low: {type: integer, description: Lowest free memory since the start}
+    PlayerName: {type: string, description: 'At most 23 bytes are kept, without quotes and backslashes. Empty = unknown, `Human` in the PGN'}
     Clock:
       type: object
       description: Starts with the first move and stands still while the motors run
@@ -1192,6 +1213,8 @@ components:
             half_moves: {type: integer, description: Of the whole game}
             seconds: {type: integer}
         engine_thinking: {type: boolean}
+        white: {type: string, description: 'Name of the person, if somebody has given it'}
+        black: {type: string}
         review:
           type: object
           description: Once a review has been asked for; the verdicts are in `/game/review`
@@ -1360,12 +1383,12 @@ components:
             result: {$ref: '#/components/schemas/Result'}
         - title: game
           description: |
-            `new` game; `wrong_move`: the pieces stand as after an illegal move; `time_up`; `resigned`; `draw`: agreed; `repeat`: an interrupted move is made
+            `new` game; `wrong_move`: the pieces stand as after an illegal move; `time_up`; `resigned`; `draw`: agreed; `players`: other names; `repeat`: an interrupted move is made
             again; `sorted`, `sort_waits`, `sort_stopped`: rearranging the pieces has ended, waits for a person, was interrupted
           required: [type, event]
           properties:
             type: {type: string, const: game}
-            event: {type: string, enum: [new, wrong_move, time_up, resigned, draw, repeat, sorted, sort_waits, sort_stopped]}
+            event: {type: string, enum: [new, wrong_move, time_up, resigned, draw, players, repeat, sorted, sort_waits, sort_stopped]}
         - title: moves taken back
           required: [type, event, moves]
           properties:

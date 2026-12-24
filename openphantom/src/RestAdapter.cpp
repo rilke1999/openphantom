@@ -235,13 +235,16 @@ void RestAdapter::begin() {
     // Game and engine
     post("/api/v1/game/new", [this](AsyncWebServerRequest* r, JsonObjectConst b) {
         const char* e = game_.newGame(b["fen"].as<const char*>(), b["clock"].as<const char*>(), b["tidy"] | true);
-        if (e) replyError(r, 400, e); else replyOk(r);
+        if (e) { replyError(r, 400, e); return; }
+        game_.players(b["white"].as<const char*>(), b["black"].as<const char*>());
+        replyOk(r);
     });
     post("/api/v1/game/resign", [this](AsyncWebServerRequest* r, JsonObjectConst b) {
         const char* s = b["side"] | "";
         const char* e = game_.resign(!strcmp(s, "white") ? 0 : !strcmp(s, "black") ? 1 : -1);
         if (e) replyError(r, 409, e); else replyOk(r);
     });
+    post("/api/v1/game/players", [this](AsyncWebServerRequest* r, JsonObjectConst b) { game_.players(b["white"].as<const char*>(), b["black"].as<const char*>()); replyOk(r); });
     post("/api/v1/game/draw", [this](AsyncWebServerRequest* r, JsonObjectConst) { const char* e = game_.draw(); if (e) replyError(r, 409, e); else replyOk(r); });
     post("/api/v1/game/review", [this](AsyncWebServerRequest* r, JsonObjectConst b) {
         if (!b["game"].isNull() && !b["game"].is<uint32_t>()) { replyError(r, 400, "bad_id"); return; }
@@ -366,7 +369,7 @@ void RestAdapter::getConfig(AsyncWebServerRequest* r) {
 }
 
 static void describe(const pgn::Record& g, JsonObject o) {
-    char t[28];
+    char t[44];
     o["id"] = g.id;
     pgn::dateText(g.date, t);          o["date"] = t;
     pgn::playerText(g, true, t);       o["white"] = t;

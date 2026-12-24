@@ -49,6 +49,7 @@ public:
     // A game to be replayed. On "bad_pgn" where says which move
     const char* load(const char* pgnText, String& where);
     const char* resign(int side);                      // 0 = white, 1 = black, -1 = the person
+    void players(const char* white, const char* black);     // their names, for this game and the next; nullptr = as before, "" = unknown
     const char* draw();                                // two people agree on it; Simon says yes or "draw_declined"
     const char* review(uint32_t id);                   // Simon judges every move, a little at a time: of the finished game (0) or of a kept one
     const char* hint();                                // Simon looks for the best move at full strength; the answer is in gameJson()
@@ -84,7 +85,7 @@ private:
     SemaphoreHandle_t lock_ = xSemaphoreCreateMutex(); // guards everything down to gen_
 
     chess::Board  board_;
-    pgn::Record   game_;                               // its start and moves lead to board_
+    pgn::Record   game_{};                             // its start and moves lead to board_
     uint32_t      startMs_ = 0;                        // of the game
     uint64_t      keys_[101];                          // positions since the last pawn move or capture
     int           nkeys_ = 0;
@@ -196,6 +197,9 @@ private:
     uint64_t onBoard() const;                          // pieces that should stand there; holds lock_
     bool boardFits() const;                            // holds lock_
     void resetHistory();
+    void startRecord(uint8_t flags);
+    bool goesOn() const { return game_.flags & pgn::Record::CONTINUED; }
+    bool begun() const { return game_.count || goesOn(); }
     RecordPtr snapshot(bool lock);
     int level() const { return levelSetting_ < 0 ? 0 : val_[levelSetting_].load(); }
     void watchBoard();
