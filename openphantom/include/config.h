@@ -176,3 +176,6 @@ static constexpr uint32_t RESET_START_MS     = 6000;
 // Homing by itself waits until the quick starts above are over, and leaves time to press Stop.
 static constexpr uint32_t HOME_START_MS      = RESET_START_MS + 1000;
 static constexpr uint32_t HOME_START_LATEST_MS = 45000;    // if the network cannot make up its mind
+
+// The only web page that may use the API from another address, besides one on the user's own computer
+static constexpr const char* WORKBENCH_ORIGIN = "https://rilke1999.github.io";

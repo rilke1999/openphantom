@@ -4,6 +4,8 @@
 // ----------------------------------------------------------------------------
 //  For working on the board with only the cable. Type `help`. Commands go
 //  through MotionCore's queue like all others, so safe mode applies here too.
+//  `api` answers in lines that begin with ~ and a number (docs/WORKBENCH.md), so that
+//  a program can tell them from everything else that is printed.
 // ============================================================================
 #pragma once
 #include "ConfigPortal.h"
@@ -20,8 +22,10 @@ private:
     MotionCore& core_;
     Settings&   settings_;
     ConfigPortal& net_;
-    char        line_[80];
-    size_t      len_ = 0;
+    String      line_;
+    bool        tooLong_ = false;
+    static constexpr size_t LONGEST = 6000;      // a PGN for `api`
     uint32_t    id_ = 900000;      // apart from the ids handed out over REST
     void run(char* line);
+    void api(char* rest);          // "GET /status", "POST /game/move {...}": the REST API without a network
 };

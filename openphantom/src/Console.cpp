@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "Console.h"
 #include "BoardPins.h"
+#include <WiFi.h>
 
 void Console::begin() {
     core_.onConsole([](const char* json) {
@@ -11,12 +12,57 @@ void Console::begin() {
 void Console::tick() {
     while (Serial.available()) {
         const char ch = (char)Serial.read();
-        if (ch == '\r' || ch == '\n') { line_[len_] = 0; if (len_) run(line_); len_ = 0; }
-        else if (len_ < sizeof line_ - 1) line_[len_++] = ch;
+        if (ch != '\r' && ch != '\n') { if (line_.length() < LONGEST) line_ += ch; else tooLong_ = true; continue; }
+        if (tooLong_) Serial.println("line too long");
+        else if (line_.length()) run(line_.begin());
+        line_ = String(); tooLong_ = false;                    // gives the memory back
     }
 }
 
+// Asks our own web server, so it knows all of the REST API and none of its rules twice.
+//   ~7 200                      number of the answer, HTTP status (0: no web server, 598: cut short)
+//   ~7 {"firmware":"...         the body in pieces; a line break is \\n, a backslash \\\\
+//   ~7 end
+void Console::api(char* rest) {
+    static uint32_t count = 0;
+    const unsigned n = ++count;
+    char method[8] = "", path[96] = ""; int at = 0;
+    if (sscanf(rest, "%7s %95s %n", method, path, &at) < 2 || path[0] != '/') { Serial.printf("~%u 0\n~%u use: api GET /status, api POST /game/move {\"move\":\"e2e4\"}\n~%u end\n", n, n, n); return; }
+    const char* body = at ? rest + at : "";
+    WiFiClient c;
+    if (!radioReport && c.connect(IPAddress(127, 0, 0, 1), 80, 2000)) {
+        c.printf("%s /api/v1%s HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n", method, path);
+        if (*body) c.printf("Content-Type: application/json\r\nContent-Length: %u\r\n", (unsigned)strlen(body));
+        c.print("\r\n"); c.print(body);
+    } else { Serial.printf("~%u 0\n~%u no web server in this mode\n~%u end\n", n, n, n); return; }
+
+    char out[200]; const int head = snprintf(out, sizeof out, "~%u ", n);
+    int len = head, line = 0; bool inBody = false;
+    auto put = [&] { out[len++] = '\n'; Serial.write((uint8_t*)out, len); len = head; };
+    uint32_t last = millis();
+    while (c.connected() || c.available()) {
+        const int ch = c.read();
+        if (ch < 0) { if (millis() - last > 8000) { put(); Serial.printf("~%u 598\n", n); break; } delay(2); continue; }
+        last = millis();
+        if (!inBody) {                                          // "HTTP/1.1 200 OK", the other lines, an empty one
+            if (ch == '\r') continue;
+            if (ch != '\n') { if (len < (int)sizeof out - 1) out[len++] = ch; continue; }
+            out[len] = 0;
+            if (!line++) { const char* s = strchr(out + head, ' '); const int code = s ? atoi(s) : 0; Serial.printf("~%u %d\n", n, code); }
+            else if (len == head) inBody = true;
+            len = head;
+            continue;
+        }
+        if (ch == '\n' || ch == '\\') { out[len++] = '\\'; out[len++] = ch == '\n' ? 'n' : '\\'; }
+        else if (ch != '\r') out[len++] = ch;
+        if (len > (int)sizeof out - 4) put();
+    }
+    if (len > head && inBody) put();
+    Serial.printf("~%u end\n", n);
+}
+
 void Console::run(char* line) {
+    if (!strncmp(line, "api ", 4)) { api(line + 4); return; }
     char cmd[16] = "", a[32] = "", b[16] = "";
     sscanf(line, "%15s %31s %15s", cmd, a, b);
     auto is = [&](const char* n) { return !strcmp(cmd, n); };
@@ -85,7 +131,7 @@ void Console::run(char* line) {
     } else {
         Serial.println("status | net | radio wifi/bluetooth | board | raw | drivers | config | set <name> <value> | reset settings\n"
                        "jog <x> <y> (squares, at most 1) | home | centre | goto <x> <y> | move e2e4 | play e4xd5 | magnet 0..4 | stop\n"
-                       "drag e2e4 (straight, without asking the sensors)");
+                       "drag e2e4 (straight, without asking the sensors) | api GET /status | api POST /game/move {\"move\":\"e2e4\"}");
         return;
     }
     if (!core_.enqueue(c)) Serial.println("queue full");

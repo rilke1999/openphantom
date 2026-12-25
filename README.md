@@ -23,6 +23,9 @@
 OpenPhantom runs on the board itself. Plug it in, open `http://openphantom.local`, play.
 No app, no account, no cloud. MIT licence.
 
+**Installing, updating, going back to the original:** with the **[workbench](docs/WORKBENCH.md)**, a page in your browser that does it over the USB cable.
+It saves a backup first if you like, and it also has a console, every request of the API, Bluetooth, and test scripts to put together by dragging.
+
 ## Playing
 
 - **Against [Simon](https://github.com/Markus-Apfelbeck/retro-software/tree/main/simon)**, the chess engine on the board itself. Move your pieces by hand, with a tap on the web
@@ -56,20 +59,23 @@ take the pawns home afterwards.
 
 ## What it does
 
-| | Status (2026-12-24) |
+| | Status (2026-12-25). "Real board" is one board, mainboard version 2 |
 |---|---|
-| Homing, moves, captures, castling by the board's motors | works on one real board, each tried a few times |
-| Homes by itself at start | works on the real board, tried once |
-| Pulls every piece to the middle of its square after homing | works on the real board, tried once: 28 of 32 pieces seen before, all 32 after, on average 1.7 mm off the middle |
-| **Simon**, a chess engine on the board | plays on the real board; no complete game yet. Complete games in emulation |
-| Chess clock | runs on the real board, one game with 15 minutes and 10 seconds a move. Time running out: tested in emulation only |
-| Replaying a game | works on the real board, tried once: Morphy's game of 1858, 33 half-moves with 12 captures and castling in under three minutes, no error. A PGN of your own: tested in emulation only |
-| Putting all pieces back after a game, the taken ones too | works on the real board since a correction, tried once: 12 taken pieces, 92 seconds, all 32 squares right |
-| Hint, draw by agreement, looking through the game, review, warning after a blunder, endings | tested in emulation only |
-| Beeps, king in check and mated, change of sides by the motors, games as PGN | tested in emulation only |
-| Take back, fetching the piece for a promoted pawn | tested in emulation only |
+| Homing, moves, captures, castling, en passant by the motors | works on the real board |
+| Homes by itself at start, then pulls every piece to the middle of its square | works on the real board. A pawn 22 mm off its square, seen by no sensor, was found again |
+| **Simon**, a chess engine on the board | works on the real board: a complete game with 27 moves, 16 captures, castling and checkmate, all 32 pieces put back afterwards in two minutes |
+| Chess clock, time running out, draw, resigning, kept games | works on the real board, each tried once or twice |
+| Hint, review, warning after a blunder, take back | works on the real board, tried once |
+| Moves by hand: recognising them, a wrong one, putting it back | works on the real board, with the motors in the place of a hand |
+| Replaying a game, your own PGN too, with pause and single steps | works on the real board, tried twice |
+| Setting up a position, fetching the queen for a promoted pawn | works on the real board, tried once: 28 pieces to the edge and back |
+| Changing sides | works on the real board, tried once. A rook stuck at the edge on the way and had to be freed |
+| King in check and mated | done by the motors in that game, but nobody watched it |
+| Stop, and going on after it | works on the real board, tried twice |
+| A false collision while braking | stopped version 0.3.1 twice in about 250 movements. 0.4.0 judges the end of braking more strictly, but has not been on a real board yet |
 | Choosing the mode with pawns on the middle squares | tested in emulation only |
 | Web page and [REST API](docs/REST.md) over WiFi | works on the real board |
+| **[Workbench](docs/WORKBENCH.md)**: install, back up and restore over USB, console, scripts | works with the emulated board, flashing included. Not tried on a real board yet |
 | [Bluetooth mode](docs/BLUETOOTH.md) for the original Phantom app | plays with the app and its Stockfish on the real board: a game of 11 moves each, all pieces put back afterwards. Pawn promotion and the show of famous games: built, tested in emulation only |
 | WiFi setup from the phone, reset without a cable | works, see [REST.md](docs/REST.md#wifi-and-reset) |
 
@@ -153,6 +159,7 @@ Errors in its play belong [there](https://github.com/Markus-Apfelbeck/retro-soft
 |---|---|
 | [openphantom/](openphantom/README.md) | the firmware, its web page and its tests |
 | [sim/esp32sim/](sim/esp32sim/README.md) | the emulated board, and the comparison with the original firmware |
+| [workbench/](workbench/), [docs/WORKBENCH.md](docs/WORKBENCH.md) | the page to install, repair and test a board from the browser |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | what is missing, and the goals in numbers |
 | [docs/openapi.yaml](docs/openapi.yaml), [docs/REST.md](docs/REST.md) | the WiFi API: reference, and explanations |
 | [docs/BLUETOOTH-API.md](docs/BLUETOOTH-API.md) | the Bluetooth API: reference with examples |
@@ -176,7 +183,7 @@ only reads: it shows the firmware version and what a board offers
 | Item | Finding |
 |---|---|
 | Official firmware source | [phantomchessboard/Firmware](https://github.com/phantomchessboard/Firmware): one upload on 2025-07-24, version **0.1.6**, **no licence file** |
-| Current firmware | **0.3.x**. No source, but the vendor's update server openly lists every build; images 0.0.6 → 0.3.4 are downloadable and checksum-verified. Saved in [firmware/](firmware/) |
+| Current firmware | **0.3.x**. No source, but the vendor's update server openly lists every build; images 0.0.6 → 0.3.4 are downloadable and checksum-verified |
 | Official API document | None public. The Home Assistant project cites manufacturer protocol documents but does not redistribute them. The 0.3.x interface is now recovered from the stock 3.x firmware — see [docs/STOCK-FIRMWARE-FINDINGS.md](docs/STOCK-FIRMWARE-FINDINGS.md) |
 | Older official code | [2023 snapshot](https://github.com/PhantomChess/PhantomChess) and [2021 prototypes](https://github.com/phantomchessboard); superseded |
 | Python driver | [hopkira/phantom_chessboard](https://github.com/hopkira/phantom_chessboard) |

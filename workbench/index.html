@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src https: http: ws:; base-uri 'none'; form-action 'none'">
+<title>OpenPhantom Workbench</title>
+<meta name="description" content="Update, repair and test a Phantom chessboard from the browser, over USB, WiFi and Bluetooth.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Open<span>Phantom</span> Workbench</h1>
+  <div id="links" aria-live="polite"></div>
+  <button id="stop" class="stop" hidden>Stop the motors</button>
+  <div class="switch" role="group" aria-label="Mode"><button id="toSimple" aria-pressed="true">Simple</button><button id="toAdvanced" aria-pressed="false">Advanced</button></div>
+</header>
+<div id="toast" role="status" hidden></div>
+
+<main id="simple">
+  <section id="hero">
+    <div id="mini" aria-hidden="true"></div>
+    <div>
+      <h2 id="state">Connect your board</h2>
+      <p id="stateText">Plug the board into this computer with a USB-C cable that also carries data, and switch it on.</p>
+      <div class="btns" id="stateButtons"></div>
+      <p class="small" id="stateNote">When it is connected the board may restart. It then finds its zero point and centres the pieces, so keep your hands off for a minute and a half.</p>
+    </div>
+  </section>
+  <div class="cards">
+    <section><h3>Install or update OpenPhantom</h3><p id="oursText">Looking for the newest version…</p><button class="main" id="goOurs" disabled>Install OpenPhantom</button><p class="small">Settings, network and kept games stay.</p></section>
+    <section><h3>Back to the original firmware</h3><p>From the maker's own server, checked before it is written. The Phantom app works with it again.</p><label>Version <select id="origPick"></select></label><button id="goOrig" disabled>Install the original</button></section>
+    <section><h3>Save a backup</h3><p>Reads everything that is in the board, about four minutes, and gives you one file. Nothing is changed.</p><button id="goSave">Save a backup</button><p class="small">Keep the file to yourself: your WiFi password can be in it.</p></section>
+    <section><h3>Restore a backup</h3><p>Writes a saved file back, about three minutes. The board is then exactly as it was when you saved it.</p><button id="goRestore">Choose a backup</button><input type="file" id="restoreFile" accept=".bin" hidden></section>
+  </div>
+  <details id="helpBox"><summary>The board does not answer?</summary><ol><li>Close other programs that use the cable, and other tabs with this page.</li><li>Try another cable. Many only charge.</li><li>Unplug it, wait five seconds, plug it in again and connect once more.</li><li>If a firmware does not start any more: installing works all the same. The part of the chip that receives it cannot be damaged from here.</li></ol></details>
+</main>
+
+<main id="advanced" hidden>
+  <nav role="tablist" aria-label="Tools"></nav>
+  <section class="pane" id="p-board" role="tabpanel">
+    <div class="two">
+      <div><h2>Sensors</h2><div id="matrix" role="img" aria-label="Sensors"></div><p class="small">Filled: a piece is seen. The ring is the carriage.</p></div>
+      <div><h2>State</h2><dl id="facts"></dl><svg id="heap" role="img" aria-label="Free memory over time"></svg><p class="small" id="heapText"></p>
+      <h2>Quick commands</h2><div class="btns" id="quick"></div></div>
+    </div>
+    <h2>Messages of the board</h2><ol class="log" id="events" aria-live="off"></ol>
+  </section>
+  <section class="pane" id="p-console" role="tabpanel" hidden>
+    <h2>USB console</h2>
+    <div class="bar"><input id="filter" placeholder="Show only lines with…" aria-label="Filter"><label class="check"><input type="checkbox" id="follow" checked> Follow</label><button id="logSave">Save log</button><button id="logClear">Clear</button><button id="restart">Restart the board</button></div>
+    <ol class="log tall" id="console"></ol>
+    <form class="bar" id="consoleForm"><input id="line" autocomplete="off" spellcheck="false" placeholder="help" aria-label="Command" list="lines"><datalist id="lines"></datalist><button class="main">Send</button></form>
+  </section>
+  <section class="pane" id="p-api" role="tabpanel" hidden>
+    <h2>Web API</h2>
+    <div class="two narrow">
+      <div><input id="apiFind" placeholder="Find a request" aria-label="Find a request"><div id="apiList"></div></div>
+      <form id="apiForm">
+        <p id="apiTitle"></p>
+        <div class="bar"><select id="apiMethod" aria-label="Method"><option>GET<option>POST</select><input id="apiPath" spellcheck="false" aria-label="Path"></div>
+        <div id="apiSamples" class="btns"></div>
+        <textarea id="apiBody" rows="6" spellcheck="false" aria-label="Body, JSON"></textarea>
+        <div class="btns"><button class="main">Send</button><button type="button" id="apiToScript">Add to the script</button></div>
+        <p id="apiStatus" aria-live="polite"></p><pre id="apiAnswer"></pre>
+      </form>
+    </div>
+  </section>
+  <section class="pane" id="p-ble" role="tabpanel" hidden>
+    <h2>Bluetooth</h2>
+    <p>For the original firmware, and for OpenPhantom in Bluetooth mode. Close the Phantom app first: only one program can be connected.</p>
+    <div class="btns"><button class="main" id="bleOpen">Connect over Bluetooth</button><button id="bleMode">Put the board into Bluetooth mode</button><button id="bleWifi" hidden>Back to WiFi mode</button></div>
+    <form class="bar" id="bleForm"><select id="bleName" aria-label="Characteristic"></select><input id="bleText" spellcheck="false" aria-label="Text"><button id="bleRead" type="button">Read</button><button class="main">Write</button></form>
+    <div class="btns" id="bleSamples"></div>
+    <ol class="log tall" id="bleLog"></ol>
+  </section>
+  <section class="pane" id="p-scripts" role="tabpanel" hidden>
+    <div class="bar"><input id="scriptName" aria-label="Name of the script"><select id="scriptOpen" aria-label="Open a script"></select><button id="undo" aria-label="Undo">Undo</button><button id="scriptSave">Save</button><button id="scriptExport">Export</button><button id="scriptImport">Import</button><input type="file" id="scriptFile" accept=".json" hidden><button class="main" id="run">Run</button><button class="stop" id="halt" hidden>Stop the script</button></div>
+    <div id="workshop"><aside id="palette" aria-label="Blocks"></aside><div><div id="script" class="list" data-path=""></div></div><aside id="reportBox"><h2>Report</h2><p id="verdict">Not run yet.</p><ol class="log" id="report"></ol><button id="reportSave" hidden>Save the report</button></aside></div>
+  </section>
+  <section class="pane" id="p-memory" role="tabpanel" hidden>
+    <h2>Memory of the chip</h2>
+    <div class="btns"><button class="main" id="memLook">Look into the chip</button><label class="inline">Speed <select id="baud"><option>115200<option selected>230400<option>460800<option>921600</select></label></div>
+    <p id="memChip" class="small">Looking restarts the board. Nothing is written.</p>
+    <div class="scroll"><table id="memTable"></table></div>
+    <div class="two">
+      <form id="memRead"><h3>Read a part into a file</h3><label>From <input id="readAt" value="0x9000"></label><label>Bytes <input id="readSize" value="0x5000"></label><button>Read</button></form>
+      <form id="memWrite"><h3>Write a file</h3><label>To <input id="writeAt" value="0x10000"></label><label>File <input type="file" id="writeFile"></label><button>Write</button><p class="small">Below 0x8000 stands the start program. If that is wrong, the board starts nothing until a backup is restored.</p></form>
+    </div>
+    <h3>Which program starts</h3><div class="btns"><button id="slot0">Start the first one</button><button id="slot1">Start the second one</button></div>
+    <h3>Any version</h3><div class="bar"><select id="anyPick" aria-label="Version"></select><button id="anyGo">Install</button></div>
+    <h3>What the flasher says</h3><ol class="log" id="memLog"></ol>
+  </section>
+</main>
+
+<dialog id="ask"><h2 id="askTitle"></h2><div id="askText"></div><label class="check" id="askCheck"><input type="checkbox" id="askBox"> <span></span></label><div class="btns"><button id="askYes" class="main"></button><button id="askNo">Cancel</button></div></dialog>
+<dialog id="work" aria-live="polite"><h2 id="workTitle"></h2><ol id="workSteps"></ol><div class="meter"><i id="workBar"></i></div><p id="workText"></p><div class="btns"><button id="workClose" class="main" hidden>Close</button></div></dialog>
+<dialog id="wifi"><h2>Connect over WiFi</h2><p>Computer and board in the same network. The browser may ask whether this page may reach devices there.</p><label>Address <input id="wifiAddress" spellcheck="false"></label><div class="btns"><button class="main" id="wifiGo">Connect</button><button id="wifiNo">Cancel</button></div><p id="wifiProblem"></p></dialog>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

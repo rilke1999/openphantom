@@ -19,6 +19,8 @@ means what the stock 3.x firmware prints while it starts.
 | Battery | the first reading of our firmware was 93 %, external power and charging both on | measured |
 | Homing check | the stock log of our board shows `SENSOR INIT: 0 SENSOR END: 97`. In emulation it prints that only if the lane sensor beside rank 2 really sees magnet 3 | measured, emulation |
 | Sensor range | a carriage magnet is seen from somewhere between 6 and 9.5 mm away | measured |
+| Sensor range, pieces | one pawn on e4, pushed towards e3 by the magnet: seen 8 mm from the middle, no longer at 10 mm. It trails the magnet by 1 to 3 mm | measured, once |
+| Load while braking | in the last millimetres before a stop, at 9 mm/s, one motor's reading fell from 132 to 50, and once from 142 to 58, with nothing in the way | measured, twice |
 
 ## Homing on the real board
 

@@ -83,6 +83,7 @@ After `blocked` and `not_verified` the position is no longer trusted: home again
 - `POST /restart`: starts the board again; settings stay. Afterwards it homes and centres by itself, so it moves.
 - `POST /reset` `{"confirm": true}`: erases settings, network and password, restarts.
 
+- The same API works over the USB cable, without a network: `api GET /status` on the console, see [WORKBENCH.md](WORKBENCH.md#the-web-api-over-the-usb-cable).
 - `POST /radio` `{"mode": "bluetooth"}`: restarts in [Bluetooth mode](BLUETOOTH.md), without
   this API. The way back is described there.
 

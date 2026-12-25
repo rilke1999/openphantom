@@ -119,6 +119,30 @@ bool RestAdapter::foreignName(const String& host) const {
     return name && h != "localhost" && h != own && h != own + ".local";
 }
 
+// The workbench (docs/WORKBENCH.md) is a page from another address. A browser lets it use this API only if
+// we say so, and we say so to nobody else: any page on the internet could move the pieces otherwise.
+static const String& workbench(AsyncWebServerRequest* r) {
+    static const String none;
+    const String& from = r->header("Origin");
+    return from == WORKBENCH_ORIGIN || from.startsWith("http://localhost:") || from.startsWith("http://127.0.0.1:") ? from : none;
+}
+static void shareWith(AsyncWebServerRequest* r) {
+    const String& from = workbench(r);
+    if (!from.length()) return;
+    if (r->method() == HTTP_OPTIONS) {                            // the browser's question before a POST
+        AsyncWebServerResponse* yes = r->beginResponse(204);
+        yes->addHeader("Access-Control-Allow-Methods", "GET, POST");
+        yes->addHeader("Access-Control-Allow-Headers", "Content-Type");
+        yes->addHeader("Access-Control-Allow-Private-Network", "true");
+        yes->addHeader("Access-Control-Max-Age", "600");
+        r->send(yes);
+    }
+    AsyncWebServerResponse* a = r->getResponse();
+    if (!a) return;
+    a->addHeader("Access-Control-Allow-Origin", from.c_str());
+    a->addHeader("Vary", "Origin");
+}
+
 // Register a POST handler with a JSON object as body. Requiring the JSON content
 // type also keeps other web sites from sending commands through the browser.
 void RestAdapter::post(const char* path, BodyFn fn, size_t most) {
@@ -146,10 +170,13 @@ void RestAdapter::begin() {
     login_.begin();
     server_.addMiddleware([this](AsyncWebServerRequest* r, ArMiddlewareNext next) {
         // Commands always pass, so that "stop" works.
-        if (r->method() == HTTP_GET && (freeMemory() < LOW_MEMORY || largestMemory() < LOW_BLOCK)) replyBusy(r);
+        if (r->method() == HTTP_OPTIONS && workbench(r).length()) {}               // shareWith() answers
+        else if (r->method() == HTTP_GET && (freeMemory() < LOW_MEMORY || largestMemory() < LOW_BLOCK)) replyBusy(r);
         else if (net_.isAccessPoint() && foreignName(r->host())) r->redirect(String("http://") + WiFi.softAPIP().toString() + "/");
-        else if (login_.allowed(r)) next();
+        // The USB console asks from the inside. Whoever holds the cable can erase the password anyway.
+        else if (r->client()->remoteIP() == IPAddress(127, 0, 0, 1) || login_.allowed(r)) next();
         else login_.refuse(r);
+        shareWith(r);
     });
     server_.addHandler(&ws_);
     core_.onEvent([this](const char* json) { ws_.textAll(json); });

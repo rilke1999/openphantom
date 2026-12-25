@@ -43,7 +43,8 @@ public:
         if (reading < low_) low_ = reading;
         if (reading > high_) high_ = reading;
         if (d > most_) most_ = d;
-        return low(reading, steady) || (d > jump_ && (rule_ == Rule::Homing || reading * 2 < before * slower));
+        const int part = slower < 1 && mm_s < CRAWL_MM_S ? 3 : 2;            // how far it has to fall in a move: to less than a half or a third
+        return low(reading, steady) || (d > jump_ && (rule_ == Rule::Homing || reading * part < before * slower));
     }
     void restart() { last_ = -1; count_ = 0; lows_ = 0; }                   // the next reading has nothing to compare with
     // What was seen, for tuning
@@ -65,6 +66,9 @@ private:
     static constexpr int SETTLED = 8;            // readings that make an average
     float average_ = 0, lastSpeed_ = 0;
     int   count_ = 0, lows_ = 0;
+    // The last millimetres of braking: the readings swing more. The real board stopped there twice with nothing
+    // in the way, at 9 mm/s: 132, then 50, and 142, then 58.
+    static constexpr float CRAWL_MM_S = 15;
     static constexpr float START_MM = 4;         // the readings swing while the motor starts
     int jump_;
     Rule rule_;

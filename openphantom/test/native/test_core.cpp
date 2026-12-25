@@ -297,6 +297,9 @@ static void stallDetection() {
     auto brake = [](std::initializer_list<int> r) { StallDetector d(80, StallDetector::Rule::Move); float v = 176; int n = 0; for (int x : r) { n++; if (d.add(x, 10, false, v)) return n; v *= 0.5f; } return 0; };
     CHECK(brake({336, 215, 120, 30, 8}) == 0); CHECK(brake({336, 180, 75, 20}) == 0);
     CHECK(brake({336, 215, 4}) == 3); CHECK(brake({336, 20}) == 2);
+    // The real board, 2026-12-25: twice in the last millimetres of braking, with nothing in the way. An obstacle there still counts.
+    auto crawl = [](int before, int after) { StallDetector d(80, StallDetector::Rule::Move); d.add(before, 131, false, 12); d.add(before, 132, false, 10); return d.add(after, 132.7f, false, 9); };
+    CHECK(!crawl(132, 50)); CHECK(!crawl(142, 58)); CHECK(crawl(132, 30)); CHECK(crawl(142, 4));
     // Falls in two steps, then swings by less than 80: missed by the stock rule alone
     auto steady = [](std::initializer_list<int> r, bool same) { StallDetector d(80); int n = 0; for (int x : r) { n++; if (d.add(x, 10, same)) return n; } return 0; };
     CHECK(steady({158, 188, 178, 162, 152, 178, 168, 158, 182, 172, 158, 108, 60, 60, 138, 90}, true) == 14);
