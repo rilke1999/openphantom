@@ -15,7 +15,7 @@ Board: ESP32-D0WDQ6 rev 1.0, 4 MB flash, no PSRAM. Software: Arduino-ESP32 2.0.1
 > sent straight from program memory. Measured on the real board with version 0.4.1: one browser at a time never took it below 28 KB,
 > three loading the page in the same moment left 9.6 KB, and all of it came back afterwards. Each connection
 > had filled its send window. Since 0.4.2 only two packets of the page are under way for each browser: in emulation four page requests at once
-> leave 50 KB instead of 23 KB. Not yet measured on the real board.
+> leave 50 KB instead of 23 KB. On the real board the same requests that had left 9.6 KB now leave 26.7 KB.
 >
 > The new flash layout (step 2) is in use. **Decided:** two modes, and Bluetooth mode runs
 > without Simon, because the original app brings its own opponents; that frees another 64 KB.
