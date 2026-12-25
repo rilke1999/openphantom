@@ -69,6 +69,7 @@ void MotionCore::turn(Command& c) const {
     uint64_t squares = 0;
     for (int i = 0; i < 64; i++) if (c.squares >> i & 1) squares |= 1ULL << (63 - i);
     c.squares = squares;
+    for (Command::Trip& t : c.trips) { t.from = 63 - t.from; t.to = 63 - t.to; }
 }
 
 void MotionCore::execute(const Command& given) {
@@ -100,7 +101,7 @@ void MotionCore::execute(const Command& given) {
         case CmdType::Magnet:     setMagnet(c.magnet); break;
         case CmdType::SetSpeed:   settings_.set(Set::Speed, c.speed); break;
         case CmdType::AutoSetup:  ok = autoSetup(c.target); break;
-        case CmdType::Centre:     ok = centrePieces(c.squares, c.unseen); break;
+        case CmdType::Centre:     ok = centrePieces(c); break;
         case CmdType::King:       ok = kingInTrouble(c.fromFile, c.fromRank, c.mate, c.id); break;
         case CmdType::Stop:       setMagnet(0); abort_ = false; break;
         case CmdType::Jog:        ok = jog(c.x, c.y); break;
@@ -528,8 +529,10 @@ bool MotionCore::playMove(const Command& c) {
 
 // Pull every piece to the middle of its square, as the stock firmware does at
 // every start; also taken pieces in the lane. Also where the game expects a piece that no sensor sees: it stands
-// too far off the middle, and nothing else would ever bring it back.
-bool MotionCore::centrePieces(uint64_t expected, bool onlyUnseen) {
+// too far off the middle, and nothing else would ever bring it back. A piece that has just moved
+// and is not found there may have been put back where it came from, so that square comes next.
+bool MotionCore::centrePieces(const Command& c) {
+    uint64_t expected = c.squares; const bool onlyUnseen = c.unseen;
     if (!state_.homed) return fail("not_homed");
     setPhase("centring");
     const Matrix now = scanBoard();
@@ -548,6 +551,13 @@ bool MotionCore::centrePieces(uint64_t expected, bool onlyUnseen) {
         const int f = r % 2 ? 9 - i : i;                     // there and back
         if (!wanted(f, r) && (onlyUnseen || !now.cell[r][f])) continue;
         if (!pullTo(magnets::mm(f), magnets::mm(r), now.cell[r][f])) return false;
+    }
+    for (const Command::Trip& t : c.trips) {
+        if (t.from == t.to || !(expected >> t.to & 1) || (expected >> t.from & 1)) continue;
+        const Matrix m = scanBoard();
+        const int f = t.from % 8 + 1, r = t.from / 8 + 1;
+        if (m.cell[t.to / 8 + 1][t.to % 8 + 1] || m.cell[r][f]) continue;
+        if (!pullTo(magnets::mm(f), magnets::mm(r), false)) return false;
     }
     if (onlyUnseen) return true;
     // Taken pieces, once round the board. No magnet reaches the four corners.

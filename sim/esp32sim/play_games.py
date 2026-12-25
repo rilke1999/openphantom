@@ -879,6 +879,41 @@ def centre(a):
     b.hand("f3", "f3=N"); b.until(lambda: b.get("/game")["moves"] > b.moves, 5, "g1f3 put right")
     b.track("g1f3"); b.off = {}; b.matches(); b.events(ignore=True); b.check("g1f3 put right by hand")
 
+def put_back(b, m, dx, dy, how):
+    """The last move m, or the one before it, is taken back by hand, to the edge of the square, where no
+    sensor sees the piece. Centring has to bring it to the middle. If its side is to move, that is a move."""
+    home, sq, p = m[:2], m[2:4], b.pos.b[number(m[2:4])]
+    count, moves = sum(q != "." for q in b.pos.b), b.pos.white == p.isupper()
+    b.hand(sq); b.pause(0.4); b.hand(f"{home}={p}/{dx}/{dy}"); b.pause(2)
+    if b.get("/status")["pieces_detected"] != count - 1: b.wrong(f"{p} beside {home} is seen, so this tests nothing")
+    t = b.now
+    if how == "home": b.home()
+    else: b.post("/centre"); b.rest(200)
+    b.note(f"{p} beside {home}, {how}: {b.now - t:.0f} s"); b.events(ignore=True)
+    x0, y0 = (number(home) % 8 - 3.5) * 50, (number(home) // 8 - 3.5) * 50
+    if b.turned: x0, y0 = -x0, -y0
+    off = min(math.hypot(x - x0, y - y0) for q, x, y in b.look() if q == p)
+    seen = b.get("/status")["pieces_detected"]
+    if off > MIDDLE_MM or seen != count: b.wrong(f"{how}: {p} is {off:.1f} mm from the middle of {home}, {seen} of {count} pieces seen")
+    if moves and off <= MIDDLE_MM: b.until(lambda: b.get("/game")["moves"] > b.moves, 5, f"{sq}{home}"); b.track(sq + home)
+    else: b.hand(home); b.pause(0.4); b.hand(f"{sq}={p}")
+    b.pause(1); b.matches(); b.check(f"{how}, {p} was beside {home}")
+
+def putback(a):
+    """a piece put back badly after its move, so that no sensor sees it: centring looks where it came from"""
+    b = Board(a, "putback"); yield b
+    b.play("g1f3", "hand"); put_back(b, "g1f3", 0, 21, "centre")
+    b.play("b8c6", "hand"); put_back(b, "g1f3", 15, 15, "centre")     # the other side has moved since
+
+def putbackhome(a):
+    """the same by the centring after homing, all pieces or only the unseen ones, and with White at the far end"""
+    b = Board(a, "putbackhome"); yield b
+    b.play("g1f3", "hand"); b.play("b8c6", "hand")
+    for how in 1, 2: b.post("/config", centre_home=how); put_back(b, "b8c6", -15, -15, "home")
+    b.post("/config", centre_home=1, turned=1); b.turned = True
+    b.post("/game/new", tidy=False); b.anew(); b.refill(); b.pause(1); b.matches()
+    b.play("b1c3", "hand"); put_back(b, "b1c3", 0, -21, "home")
+
 def obstacle(a):
     """something in the way of the carriage, empty and with a piece; homing against it; going on"""
     b = Board(a, "obstacle"); yield b
@@ -898,7 +933,7 @@ def obstacle(a):
     b.setup("4k3/8/8/8/R7/8/8/4K3 w - - 0 1"); blocked("with a piece", "a4h4", 40)
     b.play("e8e7"); b.play("h4a4")
 
-SCENARIOS = {f.__name__: f for f in (game, captures, castling, pawns, sides, turn, turnstop, beside, tidy, hurry, startpos, takeback, fetch, correct, replay, afresh, sign, signhand, blind, king, clock, checkclock, hint, coach, endgame, stop, unhomed, quick, centre, obstacle)}
+SCENARIOS = {f.__name__: f for f in (game, captures, castling, pawns, sides, turn, turnstop, beside, tidy, hurry, startpos, takeback, fetch, correct, replay, afresh, sign, signhand, blind, king, clock, checkclock, hint, coach, endgame, stop, unhomed, quick, centre, putback, putbackhome, obstacle)}
 
 
 def run(a, key):

@@ -45,6 +45,7 @@ struct Command {
     uint64_t squares;                             // Centre: pieces the game expects, bit 0 = a1
     bool    mate;                                 // King: shake it more, and take it off the board
     bool    unseen;                               // Centre: only those no sensor sees
+    struct Trip { int8_t from, to; } trips[2];    // Centre: the last moves, a1 = 0; from == to: none. See centrePieces()
     uint32_t id;                                  // to match results over the API
 };
 
@@ -98,7 +99,7 @@ private:
     bool jog(float dx, float dy);
     void driverInfo();
     bool playMove(const Command& c);
-    bool centrePieces(uint64_t expected, bool onlyUnseen);
+    bool centrePieces(const Command& c);
     bool pullTo(float px, float py, bool seen);
     bool pullAlongLane(int f, int r);
     bool kingInTrouble(int f, int r, bool mate, uint32_t id);

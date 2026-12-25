@@ -71,7 +71,7 @@ public:
     GameArchive& archive() { return archive_; }        // the finished games
     RecordPtr record() { return snapshot(true); }      // the running one, or the one just finished
 
-    uint64_t pieces();                                 // squares with a piece, bit 0 = a1
+    Command centring();                                // for the motors: every piece to the middle of its square
     void gameJson(JsonObject o);
     void movesJson(JsonObject o);
     static String moveList(const pgn::Record& g);      // "e2e4 e7e5"

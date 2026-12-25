@@ -109,7 +109,7 @@ void GameController::taskTrampoline(void* p) {
             { Lock l(g->lock_); g->repeat_ = g->mayRepeat_; }
             const int how = g->settings_.get(Set::CentreAfterHome);
             if (how && !g->noCentre_.exchange(false)) {
-                Command c{}; c.type = CmdType::Centre; c.squares = g->pieces(); c.unseen = how == 1;
+                Command c = g->centring(); c.unseen = how == 1;
                 g->core_.enqueue(c);
             }
         } else if (g->repeat_) g->repeatMove();
@@ -1107,7 +1107,16 @@ const char* GameController::engineSet(const char* name, int32_t v, bool dryRun) 
 // ---------------------------------------------------------------------------
 // JSON
 // ---------------------------------------------------------------------------
-uint64_t GameController::pieces() { Lock l(lock_); return sort_ == Sort::No ? onBoard() : sortNow_.squares(); }
+Command GameController::centring() {
+    Command c{}; c.type = CmdType::Centre;
+    Lock l(lock_);
+    c.squares = sort_ == Sort::No ? onBoard() : sortNow_.squares();
+    for (int i = 0; sort_ == Sort::No && i < 2 && i < game_.count; i++) {      // the last move of each side
+        const Move m = pgn::unpack(game_.moves[game_.count - 1 - i]);
+        c.trips[i] = { (int8_t)m.from, (int8_t)m.to };
+    }
+    return c;
+}
 
 void GameController::gameJson(JsonObject o) {
     Lock l(lock_);

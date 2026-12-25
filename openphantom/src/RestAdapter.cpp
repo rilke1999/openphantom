@@ -191,7 +191,7 @@ void RestAdapter::begin() {
 
     // Motion
     post("/api/v1/home",      [this](AsyncWebServerRequest* r, JsonObjectConst) { game_.wake(); Command c{}; c.type = CmdType::Home; submit(r, c); });
-    post("/api/v1/centre", [this](AsyncWebServerRequest* r, JsonObjectConst) { Command c{}; c.type = CmdType::Centre; c.squares = game_.pieces(); submit(r, c); });
+    post("/api/v1/centre", [this](AsyncWebServerRequest* r, JsonObjectConst) { Command c = game_.centring(); submit(r, c); });
     post("/api/v1/stop",      [this](AsyncWebServerRequest* r, JsonObjectConst) { game_.pause(); Command c{}; c.type = CmdType::Stop; submit(r, c); });
     post("/api/v1/setup",     [this](AsyncWebServerRequest* r, JsonObjectConst b) {
         Command c{}; c.type = CmdType::AutoSetup;

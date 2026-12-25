@@ -56,7 +56,7 @@ Commands always get through.
 | POST | Body | Does |
 |---|---|---|
 | `/home` | | run gently to the bottom and the right stop, then check the position with a magnet and a sensor. The board does this by itself after switching on, as soon as it has joined the WiFi, at the earliest after 7 s; the setting `home_start` = 0 turns that off. Not after a crash or a voltage dip, and not on untested board versions |
-| `/centre` | | pull every piece to the middle of its square, also those the game expects and no sensor sees (unless more than 12 are missing). After each homing the setting `centre_home` does it by itself: 0 never, 1 only for pieces no sensor sees, and only if nothing stands where it should not, 2 (default) for all, which takes about a minute |
+| `/centre` | | pull every piece to the middle of its square, also those the game expects and no sensor sees (unless more than 12 are missing). If the last piece either side has moved is not found on its square, it is looked for where it came from. After each homing the setting `centre_home` does it by itself: 0 never, 1 only for pieces no sensor sees, and only if nothing stands where it should not, 2 (default) for all, which takes about a minute |
 | `/move` | `{from, to, speed?}` | carry one piece to a free square, around the others. Places in the lane: `"+3"` beside h3, `"-5"` beside a5, `"c+"` behind c8, `"f-"` below f1 |
 | `/goto` | `{x, y, speed?}` | move the carriage without a piece |
 | `/setup` | `{target?}` | `startpos` while the pieces stand as in the game: every piece goes to its own square, and the game ends. Otherwise, and for a FEN, it only fills the squares: sensors cannot tell pieces apart |

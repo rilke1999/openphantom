@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: OpenPhantom WiFi API
-  version: 0.3.0
+  version: 0.3.1
   summary: Control a Phantom chessboard that runs OpenPhantom over HTTP and WebSocket.
   license:
     name: MIT
@@ -124,7 +124,7 @@ paths:
       tags: [Motion]
       operationId: centre
       summary: Pull every piece to the middle of its square
-      description: Also looks for pieces that the game expects and no sensor sees, unless more than 12 are missing. About a minute for 32 pieces. Needs a homed board.
+      description: Also looks for pieces that the game expects and no sensor sees, unless more than 12 are missing. If the last piece either side has moved is not found on its square, it is looked for where it came from. About a minute for 32 pieces. Needs a homed board.
       requestBody: {$ref: '#/components/requestBodies/Empty'}
       responses: *motion
   /move:
