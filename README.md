@@ -68,7 +68,7 @@ take the pawns home afterwards.
 | Hint, review, warning after a blunder, take back | works on the real board, tried once |
 | A piece on a wrong square: the motors make no move until it is put right | new in 0.4.1, tested in emulation only |
 | Simon thinks on your time: if you play what he expects, he answers at once | new in 0.4.2, tested in emulation only |
-| For programs: a move sent twice is played once, and one program can [have the board for itself](docs/REST.md#game-and-engine) while others watch | new in 0.5.0, tested in emulation only |
+| For programs: a move sent twice is played once, and one program can [have the board for itself](docs/REST.md#game-and-engine) while others watch | new in 0.5.0. On the real board only the refusals were tried, no move yet |
 | Moves by hand: recognising them, a wrong one, putting it back | works on the real board, with the motors in the place of a hand |
 | Replaying a game, your own PGN too, with pause and single steps | works on the real board, tried twice |
 | Setting up a position, fetching the queen for a promoted pawn | works on the real board, tried once: 28 pieces to the edge and back |
