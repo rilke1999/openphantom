@@ -522,6 +522,16 @@ bool MotionCore::clearToLane(int f, int r, SpeedClass s, bool game, uint32_t id)
 bool MotionCore::playMove(const Command& c) {
     if (!state_.homed) return fail("not_homed");
     const SpeedClass s = c.speed ? c.speed : speed();
+    // It may have waited behind another movement, and somebody may have touched the pieces meanwhile
+    auto strange = [&] {
+        const Matrix now = scanBoard();
+        for (int i = 0; i < 64; i++) if (now.cell[i / 8 + 1][i % 8 + 1] && !(c.squares >> i & 1)) return true;
+        return false;
+    };
+    if (c.squares && strange()) {
+        vTaskDelay(pdMS_TO_TICKS(200));                // not just a hand passing by
+        if (strange()) return fail("board_differs");
+    }
     if (c.capFile && !clearToLane(c.capFile, c.capRank, s, true, c.id)) return false;
     if (!carry(c.fromFile, c.fromRank, c.toFile, c.toRank, s, true)) return false;
     return !c.rookFromFile || carry(c.rookFromFile, c.fromRank, c.rookToFile, c.fromRank, s, true);

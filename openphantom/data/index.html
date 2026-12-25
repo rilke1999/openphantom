@@ -526,7 +526,7 @@ function drawPlayer(){
  d.ondragover=e=>{e.preventDefault();d.className='over';};d.ondragleave=()=>d.className='';
  d.ondrop=e=>{e.preventDefault();d.className='';readFile(e.dataTransfer.files[0]);};}
 // The motors put every piece back on its own square, the taken ones too, if they stand as in the game
-const canTidy=()=>st.homed&&!st.safe_mode&&game.board_matches;
+const canTidy=()=>st.homed&&!st.safe_mode&&(matrix?!extra.length&&miss.length<3:game.board_matches);
 const tidyUp=()=>post('/game/new',{clock:game.clock?game.clock.name:''});
 async function resign(){
  const t=simon()?'Resign this game?':side(game.turn==='white')+' resigns?';
@@ -535,7 +535,7 @@ async function resign(){
 }
 // Which piece is which the board only knows as long as they stand as in the game
 const BLIND='The pieces do not stand as in the game, so the board cannot know which is which. It only fills the squares: a knight may end up where a pawn belongs. Check them afterwards.';
-async function asShown(){if(kept)closeKept();if(game.board_matches)return toast('The pieces already stand as shown.');if(await sure(BLIND,'Fill the squares'))post('/setup',{target:game.fen});}
+async function asShown(){if(kept)closeKept();if(game.board_matches&&!miss.length&&!extra.length)return toast('The pieces already stand as shown.');if(await sure(BLIND,'Fill the squares'))post('/setup',{target:game.fen});}
 async function restart(){if(await sure('The board starts again, looks for its zero point and centres the pieces. Keep your hands off meanwhile.','Restart')&&await post('/restart'))toast('The board restarts.');}
 // Kept in this browser only
 function setDebug(on){
@@ -611,7 +611,7 @@ function drawClocks(){
  }
 }
 setInterval(drawClocks,200);
-let swapNote='',miss=[],extra=[],diff='/',diffShown=false,diffTimer;
+let swapNote='',miss=[],extra=[],diff='/',diffShown=false,diffTimer,fitted;
 // Made once, so that focus and clicks survive an update
 const cells=Array.from({length:64},(_,i)=>{
  const b=el('button',{tabIndex:i===52?0:-1,onclick:()=>click(b.dataset.sq),onfocus:()=>{cells.forEach(c=>c.tabIndex=-1);b.tabIndex=0;}},el('b'),el('i'));
@@ -636,6 +636,7 @@ function drawBoard(){
   b.setAttribute('aria-label',s+(c?' '+side(c<'a')+' '+NAME[c.toLowerCase()]:' empty')+(c===king?', in check':'')+(to.includes(s)?', possible':'')+(wrong?c?', not seen by the board':', unexpected piece':''));
   b.setAttribute('aria-pressed',s===sel);
  });
+ if(live&&!miss.length&&!extra.length)fitted=game.fen;      // the pieces have stood right in this position
  if(eng)players(p);drawClocks();
 }
 function click(s){
@@ -692,7 +693,7 @@ function notes(){
  if(diffShown){
   if(count>8||(miss.length>1&&extra.length>1))add('Set up the pieces as shown: '+count+' squares differ.'+(can?' The board can do it, but cannot tell pieces apart.':''),0,can&&'Let the board do it',()=>post('/setup',{target:game.fen}));
   else if(!extra.length)add('The board does not see the piece'+on+'. Put it in the middle of its square, or finish your move.',0,can&&'Centre pieces',()=>post('/centre'));
-  else add((game.board_matches?'Not a legal move. ':'')+'There should be '+(miss.length?'a piece'+on+' and none':'no piece')+' on '+extra.join(', ')+'.');
+  else add((fitted===game.fen?'Not a legal move. ':'')+'There should be '+(miss.length?'a piece'+on+' and none':'no piece')+' on '+extra.join(', ')+'.');
  }
  if(game.fen&&game.result!=='ongoing'&&idle&&canTidy()&&game.moves&&!game.show)add('The game is over.',0,'Tidy up, new game',tidyUp);
  if(game.fen&&game.result!=='ongoing'&&!$('reviewbtn').hidden&&look===null&&!kept)add('Simon can go through the game and mark the mistakes.',0,'Review the game',review);

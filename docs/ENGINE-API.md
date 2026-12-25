@@ -128,7 +128,7 @@ const char *op_engine_name(void);
 
 ## Simon: the extended interface
 
-The engine is [Simon](https://github.com/Markus-Apfelbeck/retro-software/tree/main/simon) 0.5, a copy is in [lib/simon](../openphantom/lib/simon/README.md).
+The engine is [Simon](https://github.com/Markus-Apfelbeck/retro-software/tree/main/simon) 0.6, a copy is in [lib/simon](../openphantom/lib/simon/README.md).
 
 Measured by us before each change of version, on a desktop, with the 64 KB of memory it has here. Both sides open from the
 same positions, once with each colour:

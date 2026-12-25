@@ -47,6 +47,7 @@ for p in ("/home", "/centre", "/setup"): error("safe " + p, p, {}, 409, "safe_mo
 error("safe move", "/move", {"from": "e2", "to": "e4"}, 409, "safe_mode")
 error("bad square", "/move", {"from": "z9", "to": "e4"}, 400, "bad_square")
 error("bad goto", "/goto", {"x": 99, "y": 0}, 400, "out_of_range")
+error("goto beyond the frame", "/goto", {"x": 0, "y": 0}, 400, "out_of_range")
 error("setup fen", "/setup", {"target": "nonsense"}, 400, "bad_fen")
 check("stop", call("/stop", {})[0], 202)
 check("not found", call("/nothing")[0], 404)

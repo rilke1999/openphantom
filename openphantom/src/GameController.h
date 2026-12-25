@@ -203,7 +203,8 @@ private:
     bool timeUp();                                     // holds lock_
     int  kingSquare() const;                           // of the side to move
     uint64_t onBoard() const;                          // pieces that should stand there; holds lock_
-    bool boardFits() const;                            // holds lock_
+    bool boardFits(uint64_t seen) const;               // holds lock_
+    bool boardFits() const { return boardFits(seen_); }
     void resetHistory();
     void startRecord(uint8_t flags);
     bool goesOn() const { return game_.flags & pgn::Record::CONTINUED; }

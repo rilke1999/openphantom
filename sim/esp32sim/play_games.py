@@ -334,6 +334,8 @@ class Board:
         if by != "hand":
             for sq in number(m), number(m[2:]), taken, *(rook or ()): self.off.pop(sq, None)
             if taken is not None: self.tray.append(self.pos.b[taken])
+            if (new := (m[4:].upper() if self.pos.white else m[4:])) and new in self.tray:      # the motors exchange the pawn
+                self.tray.remove(new); self.tray.append("P" if self.pos.white else "p")
         if taken is not None or self.pos.b[number(m)] in "Pp": self.quiet, self.keys = -1, []
         self.pos, self.moves, self.quiet = self.pos.apply(m), self.moves + 1, self.quiet + 1
         # With an en passant to take it is another position than the same pieces later
@@ -368,7 +370,7 @@ class Board:
         """All motors at rest, the board recognised: check it."""
         def ready():
             s, g = self.get("/status"), self.get("/game")
-            return not s["busy"] and not s["queue_len"] and (g["board_matches"] or s.get("last_error") or g["result"] != "ongoing")
+            return not s["busy"] and not s["queue_len"] and "sorting" not in g and (g["board_matches"] or s.get("last_error") or g["result"] != "ongoing")
         self.until(ready, 90, what)
         if self.get("/game")["result"] != "ongoing": self.pause(2); self.rest(); self.pause(1)      # the mated king leaves
         for m in moves: self.swap(m)
@@ -568,7 +570,7 @@ def fetch(a):
     b = Board(a, "fetch"); yield b
     b.setup("3qk3/P7/8/8/8/8/7p/3QK3 w - - 0 1")
     b.play("d1d8"); b.play("e8d8")                                 # both queens are in the lane now
-    b.person("a7a8q", "api"); b.tray.remove("Q"); b.tray.append("P"); tidied(b, "a7a8q, the motors bring the queen")
+    b.person("a7a8q", "api"); tidied(b, "a7a8q, the motors bring the queen")
     b.play("d8d7"); b.play("a8b8"); b.post("/config", promote=1)
     b.hand("h2"); b.pause(0.4); b.hand("h1=p"); b.until(lambda: b.get("/game")["moves"] > b.moves, 5, "h2h1"); b.track("h2h1q", "hand"); b.tray.remove("q"); b.tray.append("p"); b.pause(1); tidied(b, "h2h1q by hand, the motors bring the queen")
     b.post("/config", promote=0)
@@ -579,6 +581,36 @@ def correct(a):
     b.post("/config", correct=1); b.play("e2e4")
     b.hand("e7"); b.pause(0.5); b.hand("d4=p"); b.off[number("d4")] = (0, 0)      # e7 to d4
     b.pause(1.5); b.rest(); b.off = {}; b.matches(); b.check("the wrong move is put back"); b.play("e7e5", "hand"); b.post("/config", correct=0)
+
+def misplaced(a):
+    """a piece on a wrong square: the board says so, and neither the page nor Simon moves until it is put right"""
+    b = Board(a, "misplaced"); yield b
+    b.play("e2e4"); b.play("e7e5", "hand")
+    def wrong(squares):
+        b.until(lambda: b.get("/game").get("differs") == squares, 3, f"differs to be {squares}")
+        if b.get("/game")["board_matches"]: b.wrong("board_matches is true")
+    def refused(m, error):
+        r = b.api("/game/move", {"move": m})
+        if r.get("error") != error: b.wrong(f"{m}: answer {r}, expected {error}")
+        b.pause(1)
+        if b.get("/game")["moves"] != b.moves: b.wrong(f"{m} counts although the pieces stand wrong")
+    b.hand("a2", "a5=P"); wrong({"missing": ["a2"], "extra": ["a5"]}); refused("g1f3", "board_differs"); refused("a2a3", "no_piece")
+    b.hand("a5", "a2=P"); b.off.pop(number("a2"), None); b.matches(); b.play("g1f3")
+    b.hand("h7"); wrong({"missing": ["h7"], "extra": []}); b.person("b8c6", "api"); b.rest()      # one in the hand is no obstacle
+    b.hand("h7=p"); b.settle("b8c6 with a pawn in the hand")
+    b.post("/game/move", move="f1c4", physical=False); b.track("f1c4", "hand"); b.pause(1); refused("g8f6", "board_differs")
+    b.hand("f1", "c4=B"); b.matches(); b.play("g8f6")
+    # The same while a move waits for the one before it: it is not made
+    b.post("/game/move", move="b1c3"); b.track("b1c3"); carrying(b); b.hand("a7", "a4=p"); b.pause(0.2)
+    b.post("/game/move", move="d7d6"); b.track("d7d6", "hand"); s = b.rest()
+    if s.get("last_error") != "board_differs": b.wrong(f"a move that waited: error {s.get('last_error')}")
+    b.hand("a4", "a7=p"); b.pause(0.5); b.hand("d7", "d6=p"); b.matches(); b.play("c3b1"); b.play("d6d5")
+    # Somebody moves a piece while Simon is thinking
+    b.engine("black", level=20, millis=4000)
+    b.person("f3g1", "hand"); b.until(lambda: b.get("/game")["engine_thinking"], 5, "Simon to think"); b.hand("h2", "h5=P")
+    b.until(lambda: not b.get("/game")["engine_thinking"], 30, "the end of his thinking"); b.pause(3)
+    if b.get("/game")["moves"] != b.moves: b.wrong("Simon moves although a piece stands wrong")
+    b.hand("h5", "h2=P"); m = b.reply(); b.settle(f"Simon {m}, now that the board is right", m)
 
 SHORT = """[White "Anna"]
 [Black "Ben"]
@@ -933,7 +965,7 @@ def obstacle(a):
     b.setup("4k3/8/8/8/R7/8/8/4K3 w - - 0 1"); blocked("with a piece", "a4h4", 40)
     b.play("e8e7"); b.play("h4a4")
 
-SCENARIOS = {f.__name__: f for f in (game, captures, castling, pawns, sides, turn, turnstop, beside, tidy, hurry, startpos, takeback, fetch, correct, replay, afresh, sign, signhand, blind, king, clock, checkclock, hint, coach, endgame, stop, unhomed, quick, centre, putback, putbackhome, obstacle)}
+SCENARIOS = {f.__name__: f for f in (game, captures, castling, pawns, sides, turn, turnstop, beside, tidy, hurry, startpos, takeback, fetch, correct, misplaced, replay, afresh, sign, signhand, blind, king, clock, checkclock, hint, coach, endgame, stop, unhomed, quick, centre, putback, putbackhome, obstacle)}
 
 
 def run(a, key):

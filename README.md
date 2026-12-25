@@ -66,6 +66,7 @@ take the pawns home afterwards.
 | **Simon**, a chess engine on the board | works on the real board: a complete game with 27 moves, 16 captures, castling and checkmate, all 32 pieces put back afterwards in two minutes |
 | Chess clock, time running out, draw, resigning, kept games | works on the real board, each tried once or twice |
 | Hint, review, warning after a blunder, take back | works on the real board, tried once |
+| A piece on a wrong square: the motors make no move until it is put right | new in 0.4.1, tested in emulation only |
 | Moves by hand: recognising them, a wrong one, putting it back | works on the real board, with the motors in the place of a hand |
 | Replaying a game, your own PGN too, with pause and single steps | works on the real board, tried twice |
 | Setting up a position, fetching the queen for a promoted pawn | works on the real board, tried once: 28 pieces to the edge and back |
@@ -165,7 +166,7 @@ Errors in its play belong [there](https://github.com/Markus-Apfelbeck/retro-soft
 | [docs/BLUETOOTH-API.md](docs/BLUETOOTH-API.md) | the Bluetooth API: reference with examples |
 | [docs/BLUETOOTH.md](docs/BLUETOOTH.md) | OpenPhantom's Bluetooth mode, and how to change modes |
 | [docs/API.md](docs/API.md), [docs/BLE-BEHAVIOUR.md](docs/BLE-BEHAVIOUR.md) | the original's Bluetooth protocol, and how the original behaves |
-| [Simon](https://github.com/Markus-Apfelbeck/retro-software/tree/main/simon) | the chess engine, an open project of its own: source, documents and strength measurements. OpenPhantom contains version 0.5, see [openphantom/lib/simon](openphantom/lib/simon/README.md) |
+| [Simon](https://github.com/Markus-Apfelbeck/retro-software/tree/main/simon) | the chess engine, an open project of its own: source, documents and strength measurements. OpenPhantom contains version 0.6, see [openphantom/lib/simon](openphantom/lib/simon/README.md) |
 | [docs/ENGINE-API.md](docs/ENGINE-API.md) | plug in your own chess engine |
 | [docs/HARDWARE-FINDINGS.md](docs/HARDWARE-FINDINGS.md) | pins, sensors, motors, mainboard versions |
 | [docs/STOCK-FIRMWARE-FINDINGS.md](docs/STOCK-FIRMWARE-FINDINGS.md) | findings from the stock 3.x firmware |

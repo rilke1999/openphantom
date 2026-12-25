@@ -9,7 +9,7 @@ export const BLOCKS = {
   newgame: ["New game", "Pieces", "The motors put every piece back", [["fen", "Position (empty: the usual one)", ""]], { moves: 1 }],
   home: ["Home", "Pieces", "Find the zero point", [], { moves: 1 }],
   centre: ["Centre all pieces", "Pieces", "About a minute", [], { moves: 1 }],
-  goto: ["Drive the carriage", "Pieces", "Without a piece", [["x", "File 0 to 9", "4.5"], ["y", "Rank 0 to 9", "4.5"]], { moves: 1 }],
+  goto: ["Drive the carriage", "Pieces", "Without a piece", [["x", "File 0.4 to 8.6", "4.5"], ["y", "Rank 0.6 to 8.4", "4.5"]], { moves: 1 }],
   rest: ["Wait until it rests", "Wait", "No motor runs, nothing is planned", [["seconds", "At most, s", "120"]]],
   wait: ["Wait", "Wait", "A fixed time", [["seconds", "Seconds", "1"]]],
   until: ["Wait until", "Wait", "Asks again and again", [...VAL, ["seconds", "At most, s", "30"]]],
@@ -87,7 +87,7 @@ export async function run(list, board, { signal, on = () => {}, sleep = ms => ne
     newgame: async a => { await post("/game/new", a.fen.trim() ? { fen: a.fen.trim() } : {}); return rest(600000); },
     home: async () => { await post("/home", {}); return rest(200000); },
     centre: async () => { await post("/centre", {}); return rest(200000); },
-    goto: async a => { const x = Number(a.x), y = Number(a.y); if (!(x >= 0 && x <= 9 && y >= 0 && y <= 9)) throw new Error("File and rank go from 0 to 9"); await post("/goto", { x, y }); return rest(60000); },
+    goto: async a => { const x = Number(a.x), y = Number(a.y); if (!(x >= 0.4 && x <= 8.6 && y >= 0.6 && y <= 8.4)) throw new Error("The carriage reaches files 0.4 to 8.6 and ranks 0.6 to 8.4"); await post("/goto", { x, y }); return rest(60000); },
     rest: a => rest(seconds(a.seconds)), wait: async a => { await pause(seconds(a.seconds)); return `${a.seconds} s`; },
     until: async a => { const end = now() + seconds(a.seconds); for (;;) { const [ok, text] = await compare(a); if (ok) return text; if (now() > end) throw new Error(`${text}, not ${a.op === "is" ? "" : a.op + " "}${a.value}, after ${a.seconds} s`); await pause(400); } },
     event: async a => {

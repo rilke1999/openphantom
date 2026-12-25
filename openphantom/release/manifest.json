@@ -1,6 +1,25 @@
 {
  "releases": [
   {
+   "version": "0.4.1",
+   "date": "2026-12-25",
+   "what": "Simon 0.6: levels in even steps. The motors make no move while a piece stands on a wrong square, and the page and the API name that square.",
+   "files": [
+    {
+     "path": "0.4.1/partitions.bin",
+     "at": 32768,
+     "size": 3072,
+     "sha256": "0a8b5720e7b77ff11f1462458c3a509dee79224e5279898f26d6a2e3ae0517b7"
+    },
+    {
+     "path": "0.4.1/firmware.bin",
+     "at": 65536,
+     "size": 1451696,
+     "sha256": "20ac11bed3c4a18aa869928cd207a927bc51f3ed8a2b9f64c9c59cdd539a9c40"
+    }
+   ]
+  },
+  {
    "version": "0.4.0",
    "date": "2026-12-25",
    "what": "Web API over USB, for the workbench. Fewer stops by a false collision while braking.",

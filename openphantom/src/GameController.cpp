@@ -430,6 +430,12 @@ void GameController::correctMove() {
     core_.enqueue(c);
 }
 
+static uint64_t squares(const Matrix& m) {
+    uint64_t occ = 0;
+    for (int s = 0; s < 64; s++) if (m.cell[chess::rankOf(s) + 1][chess::fileOf(s) + 1]) occ |= 1ULL << s;
+    return occ;
+}
+
 const char* GameController::play(const char* text, bool physical) {
     Move m;
     Lock l(lock_);
@@ -455,6 +461,7 @@ const char* GameController::play(const char* text, bool physical) {
             auto there = [&](int s) { return b.cell[chess::rankOf(s) + 1][chess::fileOf(s) + 1]; };
             if (!there(m.from)) return "no_piece";
             if (there(m.to) && board_.captureSquare(m) != m.to) return "occupied";
+            if (!boardFits(squares(b))) return "board_differs";        // else the motors would work among pieces that the game does not know
         }
     }
 #endif
@@ -529,7 +536,7 @@ void GameController::commit(const Move& m, const char* by, bool physical) {
         c.rookFromFile = chess::fileOf(r.from) + 1; c.rookToFile = chess::fileOf(r.to) + 1;
     }
 
-    lastPlay_ = c; before_ = board_.occupancy(); mayRepeat_ = checkPlay_ = physical && !OPENPHANTOM_SAFE_MODE; repeat_ = false;
+    c.squares = before_ = board_.occupancy(); lastPlay_ = c; mayRepeat_ = checkPlay_ = physical && !OPENPHANTOM_SAFE_MODE; repeat_ = false;
     paused_ = false;
 
     if (!begun()) startMs_ = millis();
@@ -620,8 +627,7 @@ void GameController::noteTaken() {
 void GameController::watchBoard() {
     const Matrix m = core_.board();
     const MotionState now = core_.state();
-    uint64_t occ = 0;
-    for (int s = 0; s < 64; s++) if (m.cell[chess::rankOf(s) + 1][chess::fileOf(s) + 1]) occ |= 1ULL << s;
+    const uint64_t occ = squares(m);
     char clock[24] = "";
     {
         Lock l(lock_);
@@ -658,12 +664,12 @@ void GameController::watchBoard() {
     newGame(nullptr, clock);
 }
 
-// Good enough for Simon to go on: no piece where none should be, the last move has arrived,
+// Good enough for the motors to make a move: no piece where none should be, the last move has arrived,
 // and at most two others stand too far off the middle to be seen.
-bool GameController::boardFits() const {
-    const uint64_t want = onBoard(), missing = want & ~seen_;
+bool GameController::boardFits(uint64_t seen) const {
+    const uint64_t want = onBoard(), missing = want & ~seen;
     const int to = last_[0] ? chess::parseSquare(String(last_).substring(2, 4).c_str()) : -1;
-    return !(seen_ & ~want) && __builtin_popcountll(missing) <= 2 && !(to >= 0 && missing >> to & 1);
+    return !(seen & ~want) && __builtin_popcountll(missing) <= 2 && !(to >= 0 && missing >> to & 1);
 }
 
 // ---------------------------------------------------------------------------
@@ -1062,6 +1068,8 @@ void GameController::think(bool hint) {
             hopeless_ = lost ? hopeless_ + 1 : 0;
             if (hopeless_ >= 3 && own("resign")) { end(chess::Result::Resigned, board_.whiteToMove() ? 'b' : 'w', "resigned"); return; }
         }
+        // Somebody may have touched the pieces while he was thinking. Then he waits, and thinks again once they are right.
+        if (!OPENPHANTOM_SAFE_MODE && !boardFits(squares(core_.board()))) return;
         if (board_.legal(m)) { commit(m, "engine", true); drawOk_ = told && info.accept_draw; return; }
     }
     if (hint) { core_.publish("{\"type\":\"engine\",\"event\":\"error\",\"error\":\"no_hint\"}"); return; }
@@ -1150,7 +1158,18 @@ void GameController::gameJson(JsonObject o) {
         if (hint_.mate) h["mate_in"] = hint_.mate; else h["score_cp"] = hint_.score;
         for (int i = 0; i < hint_.reasons; i++) h["why"].add(String(hint_.why[i]));
     }
-    o["board_matches"] = result_ == chess::Result::Ongoing && !show_.on ? detector_.synced() : seen_ == onBoard();
+    // Now, not once: a piece in the hand or on a wrong square counts
+    const uint64_t want = onBoard();
+    const MotionState now = core_.state();
+    o["board_matches"] = seen_ == want && (result_ != chess::Result::Ongoing || show_.on || detector_.synced());
+    if (seen_ != want && !now.busy && !now.queued && sort_ == Sort::No && !testing()) {
+        JsonObject d = o["differs"].to<JsonObject>();
+        for (const bool extra : { false, true }) {
+            JsonArray list = d[extra ? "extra" : "missing"].to<JsonArray>();
+            const uint64_t which = extra ? seen_ & ~want : want & ~seen_;
+            for (int s = 0; s < 64; s++) if (which >> s & 1) { char name[3]; chess::squareName(s, name); list.add(String(name)); }
+        }
+    }
     o["turned"] = settings_.get(Set::Turned) != 0;     // White sits at the far end
     if (sort_ != Sort::No) o["sorting"] = sort_ == Sort::Stopped ? "stopped" : sortWaits_ ? "waiting" : "running";
     if (sort_ == Sort::Runs && sortWaits_) {

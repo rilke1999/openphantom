@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "RestAdapter.h"
 #include "BoardPins.h"
+#include "Magnets.h"
 #include "Memory.h"
 #include <AsyncJson.h>
 #include <WebResponseImpl.h>
@@ -239,7 +240,8 @@ void RestAdapter::begin() {
     });
     post("/api/v1/goto",      [this](AsyncWebServerRequest* r, JsonObjectConst b) {
         Command c{}; c.type = CmdType::GotoXY; c.x = b["x"] | -1.0f; c.y = b["y"] | -1.0f;
-        if (!(c.x >= 0 && c.x <= BOARD_N - 1 && c.y >= 0 && c.y <= BOARD_N - 1)) { replyError(r, 400, "out_of_range"); return; }
+        // As far as the carriage goes
+        if (!(fabsf(magnets::mm(c.x)) <= CARRIAGE_X_MM && fabsf(magnets::mm(c.y)) <= CARRIAGE_Y_MM)) { replyError(r, 400, "out_of_range"); return; }
         if (!speedOf(b["speed"], c.speed)) { replyError(r, 400, "bad_speed"); return; }
         submit(r, c);
     });

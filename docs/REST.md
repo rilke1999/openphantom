@@ -58,7 +58,7 @@ Commands always get through.
 | `/home` | | run gently to the bottom and the right stop, then check the position with a magnet and a sensor. The board does this by itself after switching on, as soon as it has joined the WiFi, at the earliest after 7 s; the setting `home_start` = 0 turns that off. Not after a crash or a voltage dip, and not on untested board versions |
 | `/centre` | | pull every piece to the middle of its square, also those the game expects and no sensor sees (unless more than 12 are missing). If the last piece either side has moved is not found on its square, it is looked for where it came from. After each homing the setting `centre_home` does it by itself: 0 never, 1 only for pieces no sensor sees, and only if nothing stands where it should not, 2 (default) for all, which takes about a minute |
 | `/move` | `{from, to, speed?}` | carry one piece to a free square, around the others. Places in the lane: `"+3"` beside h3, `"-5"` beside a5, `"c+"` behind c8, `"f-"` below f1 |
-| `/goto` | `{x, y, speed?}` | move the carriage without a piece |
+| `/goto` | `{x, y, speed?}` | move the carriage without a piece; x from 0.4 to 8.6, y from 0.6 to 8.4 |
 | `/setup` | `{target?}` | `startpos` while the pieces stand as in the game: every piece goes to its own square, and the game ends. Otherwise, and for a FEN, it only fills the squares: sensors cannot tell pieces apart |
 | `/magnet` | `{on}` | |
 | `/speed` | `{speed}` | used when a command names none; stored |
@@ -67,7 +67,7 @@ Commands always get through.
 Failures: `not_homed`, `driver_silent`, `no_end_stop`, `no_piece`, `occupied`,
 `no_path`, `lane_full`, `not_verified`,
 `magnet_not_seen` (homing stopped at something that is not the end stop),
-`blocked` (ran into something), `driver_fault` (short circuit or overheating), `pieces_missing`, `stopped`, `timeout`.
+`blocked` (ran into something), `board_differs` (a move that waited in the queue, and a piece stood on a wrong square when its turn came), `driver_fault` (short circuit or overheating), `pieces_missing`, `stopped`, `timeout`.
 After `blocked` and `not_verified` the position is no longer trusted: home again.
 
 `speed` is a number or a name: 1 `silent`, 2 `slow`, 3 `medium`, 4 `fast`,
@@ -114,6 +114,8 @@ memory and whether the router answers.
 ## Game and engine
 
 - `GET /game`: fen, turn, check, result, last move, `board_matches`.
+- **`board_matches`** says whether the real pieces stand as in the game at this moment. It is also false while a piece is in a hand and for half
+  a second after each move. `differs` then names the squares, for example `{"missing": ["d2"], "extra": ["d5"]}`.
 - A new game begins by itself, with the same clock, when all pieces have stood in the starting
   position for 3 seconds.
 - **Taken pieces:** `GET /game` has `lane`, the ones whose place the board knows, for example `{"+3": "N"}`: a white
@@ -158,7 +160,12 @@ memory and whether the router answers.
   `physical: false` only
   records the move. Promotions default to a queen (`e7e8n` for others).
   A move that the motors cannot begin is refused and does not count: `not_homed`, `no_piece`,
-  `occupied`, `busy`.
+  `occupied`, `busy`, and `board_differs` while a piece stands on a wrong square or the last move has not been made on the board. One or two
+  pieces that no sensor sees do not matter.
+- **When the motors fail on the way:** the answer to `/game/move` only says that the move counts and has been given to the motors. The event
+  `motion` with its `id` says how it ended. With `ok: false` the game has the move and the board has not: wait until somebody has put the piece right
+  (`board_matches`), or take the move back with `POST /game/takeback` `{"moves": 1, "tidy": false}`. After `/home` the board makes an interrupted move
+  once more by itself, if the pieces still stand as before it.
 - `POST /sensor_test` `{"on": true}`: the game ignores the board and Simon waits, so that somebody can try the sensors with a
   piece. Ends with `false`, or by itself after 15 minutes. Read `/board` or the events meanwhile.
 - `POST /game/change_sides`: the motors carry every piece to the other end of the board, one at
