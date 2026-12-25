@@ -6,7 +6,7 @@ export const sleep = ms => new Promise(r => setTimeout(r, ms));
 const tell = (t, name, detail) => t.dispatchEvent(new CustomEvent(name, { detail }));
 
 export class UsbLink extends EventTarget {
-  port = null; name = "USB"; firmware = null; #reader = null; #loop = null; #left = ""; #answers = new Map(); #queue = Promise.resolve(); #number = 0; #writes = Promise.resolve();
+  port = null; name = "USB"; firmware = null; #reader = null; #loop = null; #left = ""; #asked = []; #count = 0; #shift = null; #queue = Promise.resolve(); #writes = Promise.resolve();
   static available() { return !!(window.testSerial || navigator.serial); }
   get open() { return !!this.#reader; }
 
@@ -19,6 +19,7 @@ export class UsbLink extends EventTarget {
   async start() {
     if (this.open) return;
     if (!this.port) await this.choose();
+    this.#asked = []; this.#count = 0; this.#shift = null; this.#left = "";
     await this.port.open({ baudRate: 115200, bufferSize: 16384 });
     await this.port.setSignals({ dataTerminalReady: false, requestToSend: false });
     this.#reader = this.port.readable.getReader();
@@ -50,15 +51,18 @@ export class UsbLink extends EventTarget {
   #line(l) {
     const a = /^~(\d+) (.*)$/.exec(l);                 // an answer of the `api` command, see docs/WORKBENCH.md
     if (a) return this.#answer(+a[1], a[2]);
-    const v = /OpenPhantom (\d[\w.-]*) starting/.exec(l); if (v) { this.firmware = v[1]; tell(this, "change"); }
+    const v = /OpenPhantom (\d[\w.-]*) starting/.exec(l); if (v) { this.firmware = v[1]; this.#asked = []; this.#count = 0; this.#shift = 0; tell(this, "change"); }      // it counts from 1 again
     if (l.startsWith("> {")) { try { tell(this, "message", JSON.parse(l.slice(2))); } catch { /* cut short */ } }
     if (l.trim()) tell(this, "line", l);
   }
+  // The board numbers its answers, and we count our questions. So an answer that comes after we have given up is not taken for
+  // the next one. If the board has not restarted, how far the two counts are apart shows at the first answer.
   #answer(n, rest) {
-    const w = this.#answers.get("next"); if (!w) return;
-    if (w.n == null) { w.n = n; w.status = parseInt(rest); w.body = ""; return; }
-    if (n !== w.n) return;
-    if (rest === "end") w.done({ status: w.status, body: w.body.replace(/\\(.)/g, (_, c) => c === "n" ? "\n" : c) }); else w.body += rest;
+    if (this.#shift === null && this.#asked.length) this.#shift = n - this.#asked[0].number;
+    const w = this.#asked.find(a => a.number === n - this.#shift); if (!w) return;
+    this.#asked = this.#asked.filter(a => a.number >= w.number);
+    if (w.status === undefined) { w.status = parseInt(rest); w.body = ""; return; }
+    if (rest === "end") { this.#asked = this.#asked.filter(a => a !== w); w.done({ status: w.status, body: w.body.replace(/\\(.)/g, (_, c) => c === "n" ? "\n" : c) }); } else w.body += rest;
   }
   // The board reads its console every 20 ms and has room for 256 bytes, so a long line goes in pieces
   send(line) {
@@ -70,12 +74,13 @@ export class UsbLink extends EventTarget {
     return this.#writes = this.#writes.catch(() => {}).then(work);
   }
   // The whole REST API through the cable: firmware 0.4.0 and later
-  api(method, path, body, wait = 12000) {
+  // While the motors run the board takes up to eight seconds for an answer.
+  api(method, path, body, wait = 20000) {
     const work = async () => {
-      let timer;
-      const answer = new Promise((done, fail) => { this.#answers.set("next", { n: null, done }); timer = setTimeout(() => fail(new Error("No answer over USB. The API over USB needs OpenPhantom 0.4.0 or newer, in WiFi mode")), wait); });
+      let timer; const w = { number: ++this.#count };
+      const answer = new Promise((done, fail) => { w.done = done; this.#asked.push(w); timer = setTimeout(() => fail(new Error("No answer over USB. The API over USB needs OpenPhantom 0.4.0 or newer, in WiFi mode")), wait); });
       try { await this.send(`api ${method} ${path}${body === undefined ? "" : " " + JSON.stringify(body)}`); return await answer; }
-      finally { clearTimeout(timer); this.#answers.delete("next"); }
+      finally { clearTimeout(timer); }
     };
     return this.#queue = this.#queue.catch(() => {}).then(work);
   }

@@ -95,8 +95,12 @@ export class Flasher {
     const quiet = { clean() {}, writeLine: x => this.say(x), write: () => {} };
     this.transport = new Transport(this.usb.port, false); this.transport.trace = () => {};
     this.loader = new ESPLoader({ transport: this.transport, serialOptions: { bufferSize: 65536 }, baudrate: this.baud, romBaudrate: 115200, terminal: quiet });
+    // A real chip answers the first call late, and then every one that came meanwhile, eight times each. The library
+    // goes on after the first answer and stumbles over the rest. So wait until it is quiet.
+    const sync = this.loader.sync.bind(this.loader);
+    this.loader.sync = async () => { const r = await sync(); await this.transport.drainInput(150, 1500); return r; };
     try { this.chip = await this.loader.main(); }
-    catch (e) { await this.close(false); throw new Error(`The board does not answer. Unplug the cable, plug it in again and try once more. (${e.message || e})`); }
+    catch (e) { await this.close(); throw new Error(`The board does not answer. Unplug the cable, plug it in again and try once more. (${e.message || e})`); }
     if (!/ESP32/.test(this.chip) || /ESP32-/.test(this.chip.replace(/ESP32-(D0|U4|PICO|WROOM|WROVER|D2)/, ""))) { await this.close(); throw new Error(`This is a ${this.chip}, not the board's ESP32`); }
     this.size = { 0x15: 2, 0x16: 4, 0x17: 8, 0x18: 16 }[await this.loader.readFlashId() >> 16 & 255] * 0x100000 || 0;
     this.loader.FLASH_READ_TIMEOUT = 4000;                // the library waits 100 s for a lost byte
@@ -108,10 +112,10 @@ export class Flasher {
     await this.transport.disconnect().catch(() => {}); await sleep(200); await this.#enter();
   }
   async close(restart = true) {
-    // Not with the library's "hard_reset": that only lets go of the reset line, without having pulled it
-    try { if (restart) { await this.transport.setSignals(false, true); await sleep(120); await this.transport.setSignals(false, false); } } catch { /* unplugged */ }
     try { await this.transport.disconnect(); } catch { /* the same */ }
-    await sleep(100); await this.usb.start().catch(() => {});             // so that the page sees what starts now
+    // First listen, then restart, or the board's first words are lost. Not with the library's "hard_reset": that only lets go
+    // of the reset line, without having pulled it.
+    await sleep(100); try { await this.usb.start(); if (restart) await this.usb.restart(); } catch { /* the same */ }
   }
   // files: [{at, data}]. Each is compared with what the chip has read back.
   async write(files, progress = () => {}) {

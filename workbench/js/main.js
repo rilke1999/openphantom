@@ -39,11 +39,11 @@ export const board = {
 };
 const post = async (path, body = {}) => { const r = await board.api("POST", path, body); if (r.status >= 300) { let t = r.body; try { const d = JSON.parse(t); t = d.detail || d.error; } catch { /* as it is */ } throw new Error(`The board says: ${t}`); } return r; };
 const lookUsb = async () => {                          // which firmware is there?
-  usbApi = null; const t0 = Date.now(); show();
-  while (usb.open && Date.now() - t0 < 9000) {
-    if (Date.now() - t0 > 1500) try { const r = await usb.api("GET", "/status", undefined, 1500); if (r.status === 200) { status = JSON.parse(r.body); usb.firmware = status.firmware; usbApi = true; break; } if (r.status === 0) break; } catch { /* still starting, or too old for it */ }
-    await sleep(300);
-  }
+  usbApi = null; show();
+  for (let i = 0; i < 12 && usb.open && !usb.firmware; i++) await sleep(250);                       // it says its name if it has just started
+  if (usb.firmware && newer("0.4.0", usb.firmware)) { usbApi = false; show(); return; }            // too old for the API over USB
+  if (usb.firmware) await sleep(1500);
+  try { const r = await usb.api("GET", "/status", undefined, usb.firmware ? 20000 : 10000); if (r.status === 200) { status = JSON.parse(r.body); usb.firmware = status.firmware; usbApi = true; } } catch { /* the original does not know this command */ }
   if (!usbApi) usbApi = false; show();
 };
 const openUsb = guard(async () => { if (!UsbLink.available()) throw new Error("This browser cannot use USB. Take Chrome, Edge or Opera on a computer"); await usb.start(); await lookUsb(); });

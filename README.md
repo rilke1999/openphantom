@@ -72,10 +72,10 @@ take the pawns home afterwards.
 | Changing sides | works on the real board, tried once. A rook stuck at the edge on the way and had to be freed |
 | King in check and mated | done by the motors in that game, but nobody watched it |
 | Stop, and going on after it | works on the real board, tried twice |
-| A false collision while braking | stopped version 0.3.1 twice in about 250 movements. 0.4.0 judges the end of braking more strictly, but has not been on a real board yet |
+| A false collision while braking | stopped version 0.3.1 twice in about 250 movements. 0.4.0 judges the end of braking more strictly; it runs on the real board, but has not made many movements yet |
 | Choosing the mode with pawns on the middle squares | tested in emulation only |
 | Web page and [REST API](docs/REST.md) over WiFi | works on the real board |
-| **[Workbench](docs/WORKBENCH.md)**: install, back up and restore over USB, console, scripts | works with the emulated board, flashing included. Not tried on a real board yet |
+| **[Workbench](docs/WORKBENCH.md)**: install, back up and restore over USB, console, scripts | its code has installed 0.4.0 on the real board and used the API over the cable. Back up, restore, the way back and the page itself: tried with the emulated board only, not yet with a real board in Chrome |
 | [Bluetooth mode](docs/BLUETOOTH.md) for the original Phantom app | plays with the app and its Stockfish on the real board: a game of 11 moves each, all pieces put back afterwards. Pawn promotion and the show of famous games: built, tested in emulation only |
 | WiFi setup from the phone, reset without a cable | works, see [REST.md](docs/REST.md#wifi-and-reset) |
 

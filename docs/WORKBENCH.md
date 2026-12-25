@@ -79,6 +79,7 @@ The answer comes in lines that begin with `~` and a number, so that a program ca
 ~7 end
 ```
 
+While the motors run, an answer can take up to eight seconds.
 One request at a time, up to 6,000 characters. The board has room for 256 characters and reads them every 20 ms, so send longer lines in pieces
 of 64 with 12 ms between them. A password set for the web page does not count here: whoever holds the cable can erase it anyway.
 

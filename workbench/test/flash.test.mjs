@@ -14,12 +14,14 @@ class Chip {                                            // a Web Serial port tha
   async power(download) {
     await this.off(); const rom = fs.readdirSync(path.join(sim, "roms")).find(f => /^esp32_rev.*_rom.elf$/.test(f));
     this.run = spawn(path.join(sim, "target/release/esp32sim"), ["--chip", "esp32", "--flash-file", image, "--boot", "rom", "--rom", path.join(sim, "roms", rom), "--console", "none", "--uart-tcp", `127.0.0.1:${port}`, "--board", "phantom", "--adc-raw", "36=1900", "--max-seconds", "3600", "--no-dump", "--realtime", "--wifi-sta", "ssid=OpenPhantom-setup", ...(download ? ["--strap", "3"] : this.extra)], { stdio: "ignore" });
-    for (let i = 0; i < 100 && !this.socket; i++) { await sleep(60); await new Promise(r => { const s = net.connect(port, "127.0.0.1", () => { this.socket = s; r(); }); s.setNoDelay(true); s.on("error", r); s.on("data", b => { if (b.length > 400 && this.from.includes(++this.came)) { this.lost++; b = b.subarray(1); } this.text = (this.text + b.toString("latin1")).slice(-200000); this.sink?.enqueue(new Uint8Array(b)); }); }); }
+    for (let i = 0; i < 100 && !this.socket; i++) { await sleep(60); await new Promise(r => { const s = net.connect(port, "127.0.0.1", () => { this.socket = s; r(); }); s.setNoDelay(true); s.on("error", r); s.on("data", b => { const wait = this.late - Date.now(); if (wait > 0 || this.line) { this.line = (this.line || sleep(wait)).then(async () => { for (let i = 0; i < b.length; i += 9) { this.sink?.enqueue(new Uint8Array(b.subarray(i, i + 9))); await sleep(2); } }); return; }
+        if (b.length > 400 && this.from.includes(++this.came)) { this.lost++; b = b.subarray(1); } this.text = (this.text + b.toString("latin1")).slice(-200000); this.sink?.enqueue(new Uint8Array(b)); }); }); }
   }
+  late = 0; hesitates = false;                          // a real chip answers the first calls late and all at once
   async off() { this.socket?.destroy(); this.socket = null; if (this.run) { const gone = new Promise(r => this.run.once("exit", r)); this.run.kill("SIGINT"); await gone; this.run = null; } }
   async open() { this.readable = new ReadableStream({ start: c => { this.sink = c; }, cancel: () => { this.sink = null; } }); this.writable = new WritableStream({ write: b => { if (b.length > 1000 && this.to.includes(++this.went)) { this.lost++; b = b.subarray(1); } return new Promise((r, x) => this.socket ? this.socket.write(b, e => e ? x(e) : r()) : r()); } }); }
   async close() { assert.ok(!this.readable.locked && !this.writable.locked, "port closed while in use"); this.sink = null; this.readable = this.writable = null; }
-  async setSignals(s) { const was = this.#s.requestToSend && !this.#s.dataTerminalReady; Object.assign(this.#s, { ...(s.dataTerminalReady === undefined ? {} : { dataTerminalReady: s.dataTerminalReady }), ...(s.requestToSend === undefined ? {} : { requestToSend: s.requestToSend }) }); if (was && !(this.#s.requestToSend && !this.#s.dataTerminalReady)) await this.power(this.#s.dataTerminalReady && !this.#s.requestToSend); }
+  async setSignals(s) { const was = this.#s.requestToSend && !this.#s.dataTerminalReady; Object.assign(this.#s, { ...(s.dataTerminalReady === undefined ? {} : { dataTerminalReady: s.dataTerminalReady }), ...(s.requestToSend === undefined ? {} : { requestToSend: s.requestToSend }) }); if (was && !(this.#s.requestToSend && !this.#s.dataTerminalReady)) { const d = this.#s.dataTerminalReady && !this.#s.requestToSend; await this.power(d); this.late = d && this.hesitates ? Date.now() + 450 : 0; this.line = null; } }
 }
 const chip = new Chip(), usb = new UsbLink(); usb.port = chip; const say = process.env.VERBOSE ? x => console.log("   ", x) : () => {};
 const only = process.env.ONLY && new RegExp(process.env.ONLY); const step = async (name, f) => { if (only && !only.test(name)) return; const t = Date.now(); await f(); console.log(`ok  ${name} (${((Date.now() - t) / 1000).toFixed(1)} s)`); };
@@ -40,6 +42,13 @@ try {
     // The emulator needs the names of the original's Bluetooth functions, as in sim/esp32sim/run-stock.sh
     const names = path.join(dir, "names.elf"); execFileSync("python3", [path.join(root, "sim/esp32sim/stock_symbols.py"), names]); chip.extra = ["--elf", names, "--ble"]; await boots(/Driver 1 \| Micro/); await sleep(3000); assert.ok(!/OpenPhantom|Guru|panic/i.test(chip.text), chip.text.slice(-1500)); chip.extra = []; });
   await step("restore the backup", async () => { const b = new Uint8Array(fs.readFileSync(path.join(dir, "saved.bin"))); await flash(x => x.write([{ at: 0, data: b }])); const back = await flash(x => x.read(0x10000, 0x40000)); assert.deepEqual(back, backup.slice(0x10000, 0x50000)); });
+  // A real board once could not be reached because of this, before flash.js waited for quiet. The emulator does not show the
+  // fault: this passes without the wait too.
+  await step("a chip that answers late, as a real one does", async () => { chip.hesitates = true; try { assert.equal(F.whose(await flash(x => x.layout())), "original"); } finally { chip.hesitates = false; } });
+  await step("an answer that comes too late is not taken for the next", async () => {
+    const u = new UsbLink(); let feed; u.port = { async open() { this.readable = new ReadableStream({ start: c => { feed = t => c.enqueue(new TextEncoder().encode(t)); } }); this.writable = new WritableStream({ write() {} }); }, async setSignals() {}, async close() {} };
+    await u.start(); await assert.rejects(u.api("GET", "/a", undefined, 50)); const b = u.api("GET", "/b"); await sleep(20); feed("~41 200\n~41 first\n~41 end\n"); feed("~42 201\n~42 sec\n> {\"type\":\"x\"}\n~42 ond\n~42 end\n"); assert.deepEqual(await b, { status: 201, body: "second" });
+    feed("\nOpenPhantom 9.9.9 starting\n"); await sleep(20); assert.equal(u.firmware, "9.9.9"); const c = u.api("GET", "/c"); await sleep(20); feed("~1 200\n~1 a\\nb\n~1 end\n"); assert.deepEqual(await c, { status: 200, body: "a\nb" }); });
   await step("lost bytes: read and written all the same", async () => {
     const x = new F.Flasher(usb, { say }); await x.open();
     try {
