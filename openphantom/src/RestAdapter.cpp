@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "RestAdapter.h"
 #include "BoardPins.h"
+#include "Lock.h"
 #include "Magnets.h"
 #include "Memory.h"
 #include <AsyncJson.h>
@@ -27,6 +28,17 @@ static void replyError(AsyncWebServerRequest* r, int code, const char* error, co
     JsonDocument d; d["error"] = error; d["code"] = code;
     if (detail) d["detail"] = detail;
     reply(r, code, d);
+}
+// "ply" in a request: how many half-moves the client believes have been made. at = -1 without it
+static bool halfMove(AsyncWebServerRequest* r, JsonVariantConst v, int& at) {
+    at = v.isNull() ? -1 : v.is<int>() ? v.as<int>() : -2;
+    if (at < 0 && !v.isNull()) { replyError(r, 400, "out_of_range", "ply"); return false; }
+    return true;
+}
+static void refuse(AsyncWebServerRequest* r, const char* error, int ply) {
+    if (strcmp(error, "stale_move")) { replyError(r, strcmp(error, "bad_move") ? 409 : 400, error); return; }
+    JsonDocument d; d["error"] = error; d["code"] = 409; d["ply"] = ply;
+    reply(r, 409, d);
 }
 // The page, sent straight from the program memory. The library's own responses copy it to
 // a buffer and from there into the network's queue: 9 KB for each browser that loads it.
@@ -149,14 +161,84 @@ static void shareWith(AsyncWebServerRequest* r) {
 
 // Register a POST handler with a JSON object as body. Requiring the JSON content
 // type also keeps other web sites from sending commands through the browser.
-void RestAdapter::post(const char* path, BodyFn fn, size_t most) {
-    auto* h = new AsyncCallbackJsonWebHandler(path, [fn](AsyncWebServerRequest* r, JsonVariant& j) {
+void RestAdapter::post(const char* path, BodyFn fn, size_t most, For whom) {
+    auto* h = new AsyncCallbackJsonWebHandler(path, [this, fn, whom](AsyncWebServerRequest* r, JsonVariant& j) {
         if (!j.is<JsonObject>()) { replyError(r, 400, "body_must_be_an_object"); return; }
+        if (whom == For::Holder) {
+            if (!mayCommand(r, j["lease"].as<const char*>())) return;
+            j.remove("lease");                         // nobody behind this knows it
+        }
         fn(r, j.as<JsonObjectConst>());
     });
     h->setMethod(HTTP_POST);
     h->setMaxContentLength(most);
     server_.addHandler(h);
+}
+
+// ---------------------------------------------------------------------------
+// The lease: one client plays, the others watch (Lease.h)
+// ---------------------------------------------------------------------------
+bool RestAdapter::mayCommand(AsyncWebServerRequest* r, const char* token) {
+    if (r->client()->remoteIP() == IPAddress(127, 0, 0, 1)) return true;       // the USB console: that person sits at the board
+    JsonDocument d;
+    {
+        Lock l(leaseLock_);
+        const uint32_t now = millis();
+        if (lease_.lets(token, now)) return true;
+        leaseHeld(d, now);
+    }
+    reply(r, 409, d);
+    return false;
+}
+void RestAdapter::leaseHeld(JsonDocument& d, uint32_t now) {
+    d.clear();
+    d["error"] = "lease_held"; d["code"] = 409;
+    d["holder"] = String(lease_.name()); d["expires_in_s"] = lease_.left(now);
+}
+
+void RestAdapter::leaseJson(JsonDocument& d) {
+    Lock l(leaseLock_);
+    const uint32_t now = millis();
+    if (!lease_.held(now)) { d["lease"] = nullptr; return; }
+    d["lease"]["holder"] = String(lease_.name()); d["lease"]["expires_in_s"] = lease_.left(now);
+}
+
+void RestAdapter::leaseEvent(const char* state, const char* holder) {
+    JsonDocument d; d["type"] = "lease"; d["state"] = state; d["holder"] = holder;
+    char buf[200]; serializeJson(d, buf); ws_.textAll(buf);
+}
+
+// {name, ttl_s?, take?} takes the board, {lease, name, ttl_s?} keeps it, {lease, release: true} gives it back.
+void RestAdapter::postLease(AsyncWebServerRequest* r, JsonObjectConst b) {
+    const char* token = b["lease"].as<const char*>();
+    const int seconds = b["ttl_s"].isNull() ? Lease::USUAL_S : b["ttl_s"] | 0;
+    if (seconds < Lease::MIN_S || seconds > Lease::MAX_S) { replyError(r, 400, "out_of_range", "ttl_s"); return; }
+    char fresh[Lease::TOKEN + 1]; snprintf(fresh, sizeof fresh, "%08lx%08lx", (unsigned long)esp_random(), (unsigned long)esp_random());
+    const bool release = b["release"] | false;
+    const char* event = nullptr;
+    int code = 200;
+    char holder[Lease::NAME + 1] = "";
+    JsonDocument d; d["ok"] = true;
+    {
+        Lock l(leaseLock_);
+        const uint32_t now = millis();
+        if (release) {
+            if (lease_.held(now)) event = "released";
+            if (!lease_.release(token, now)) code = 409;
+        } else switch (lease_.ask(b["name"].as<const char*>(), token, b["take"] | false, seconds, now, fresh)) {
+            case Lease::Got::Taken:     event = "taken"; break;
+            case Lease::Got::TakenOver: event = "taken_over"; break;
+            case Lease::Got::Renewed:   break;          // nothing new for those who watch
+            case Lease::Got::Held:      code = 409; break;
+            case Lease::Got::NoName:    code = 400; break;
+        }
+        strlcpy(holder, lease_.name(), sizeof holder);
+        if (code == 409) leaseHeld(d, now);
+        else if (!release) { d["lease"] = String(lease_.token()); d["holder"] = String(holder); d["ttl_s"] = lease_.seconds(); }
+    }
+    if (code == 400) { replyError(r, 400, "bad_name"); return; }
+    if (code == 200 && event) leaseEvent(event, holder);
+    reply(r, code, d);
 }
 
 void RestAdapter::submit(AsyncWebServerRequest* r, Command& c) {
@@ -193,7 +275,7 @@ void RestAdapter::begin() {
         if (d["error"].is<const char*>()) replyError(r, 503, "busy"); else reply(r, 200, d);
     });
     server_.on("/api/v1/game/review", HTTP_GET, [this](AsyncWebServerRequest* r) { JsonDocument d; game_.reviewJson(d.to<JsonObject>()); reply(r, 200, d); });
-    server_.on("/api/v1/game",   HTTP_GET, [this](AsyncWebServerRequest* r) { JsonDocument d; game_.gameJson(d.to<JsonObject>()); reply(r, 200, d); });
+    server_.on("/api/v1/game",   HTTP_GET, [this](AsyncWebServerRequest* r) { JsonDocument d; game_.gameJson(d.to<JsonObject>()); leaseJson(d); reply(r, 200, d); });
     server_.on("/api/v1/games",  HTTP_GET, [this](AsyncWebServerRequest* r) { getGames(r); });      // and all below it
     server_.on("/api/v1/engine", HTTP_GET, [this](AsyncWebServerRequest* r) {
         JsonDocument d; JsonObject o = d.to<JsonObject>(); game_.engineJson(o);
@@ -218,12 +300,12 @@ void RestAdapter::begin() {
         for (const auto& n : net_.networks()) { JsonObject o = a.add<JsonObject>(); o["ssid"] = n.ssid; o["signal"] = n.signal; o["open"] = n.open; }
         reply(r, 200, d);
     });
-    post("/api/v1/networks", [this](AsyncWebServerRequest* r, JsonObjectConst) { net_.search(); replyOk(r); });
+    post("/api/v1/networks", [this](AsyncWebServerRequest* r, JsonObjectConst) { net_.search(); replyOk(r); }, 2048, For::All);
 
     // Motion
     post("/api/v1/home",      [this](AsyncWebServerRequest* r, JsonObjectConst) { game_.wake(); Command c{}; c.type = CmdType::Home; submit(r, c); });
     post("/api/v1/centre", [this](AsyncWebServerRequest* r, JsonObjectConst) { Command c = game_.centring(); submit(r, c); });
-    post("/api/v1/stop",      [this](AsyncWebServerRequest* r, JsonObjectConst) { game_.pause(); Command c{}; c.type = CmdType::Stop; submit(r, c); });
+    post("/api/v1/stop",      [this](AsyncWebServerRequest* r, JsonObjectConst) { game_.pause(); Command c{}; c.type = CmdType::Stop; submit(r, c); }, 2048, For::All);      // whoever sees a hand under the carriage
     post("/api/v1/setup",     [this](AsyncWebServerRequest* r, JsonObjectConst b) {
         Command c{}; c.type = CmdType::AutoSetup;
         const char* t = b["target"] | "startpos";
@@ -262,7 +344,9 @@ void RestAdapter::begin() {
     post("/api/v1/radio",  [this](AsyncWebServerRequest* r, JsonObjectConst b) { postRadio(r, b); });
     post("/api/v1/wifi",   [this](AsyncWebServerRequest* r, JsonObjectConst b) { postWifi(r, b); });
 
-    post("/api/v1/time",   [this](AsyncWebServerRequest* r, JsonObjectConst b) { postTime(r, b); });
+    post("/api/v1/time",   [this](AsyncWebServerRequest* r, JsonObjectConst b) { postTime(r, b); }, 2048, For::All);
+
+    post("/api/v1/lease",  [this](AsyncWebServerRequest* r, JsonObjectConst b) { postLease(r, b); }, 2048, For::All);
 
     // Game and engine
     post("/api/v1/game/new", [this](AsyncWebServerRequest* r, JsonObjectConst b) {
@@ -288,8 +372,10 @@ void RestAdapter::begin() {
     post("/api/v1/game/takeback", [this](AsyncWebServerRequest* r, JsonObjectConst b) {
         const int n = b["moves"] | 0;
         if (n < 0 || (!b["moves"].isNull() && n < 1)) { replyError(r, 400, "out_of_range", "moves"); return; }
-        const char* e = game_.takeback(n, b["tidy"] | true);
-        if (e) replyError(r, 409, e); else replyOk(r);
+        int at;
+        if (!halfMove(r, b["ply"], at)) return;
+        const char* e = game_.takeback(n, b["tidy"] | true, at);
+        if (e) refuse(r, e, game_.ply()); else replyOk(r);
     });
     // A game to be replayed: before "/show", whose handler would take everything below it
     post("/api/v1/show/pgn", [this](AsyncWebServerRequest* r, JsonObjectConst b) {
@@ -316,11 +402,14 @@ void RestAdapter::begin() {
         if (e) replyError(r, 409, e); else replyOk(r);
     });
     post("/api/v1/game/move", [this](AsyncWebServerRequest* r, JsonObjectConst b) {
-        uint32_t id;
-        const char* e = game_.play(b["move"] | "", b["physical"] | true, id);
-        if (e) { replyError(r, strcmp(e, "bad_move") ? 409 : 400, e); return; }
-        JsonDocument d; d["ok"] = true;
-        if (id) d["id"] = id;
+        GameController::Played done;
+        int at;
+        if (!halfMove(r, b["ply"], at)) return;
+        const char* e = game_.play(b["move"] | "", b["physical"] | true, at, done);
+        if (e) { refuse(r, e, done.ply); return; }
+        JsonDocument d; d["ok"] = true; d["ply"] = done.ply;
+        if (done.repeated) d["repeated"] = true;
+        if (done.id) d["id"] = done.id;
         reply(r, 200, d);
     });
     post("/api/v1/engine", [this](AsyncWebServerRequest* r, JsonObjectConst b) { postEngine(r, b); });
@@ -348,8 +437,15 @@ void RestAdapter::tick() {
     // A sign of life, so that a page notices when the board has gone
     if (millis() - aliveAt_ >= ALIVE_MS) {
         aliveAt_ = millis();
-        if (ws_.count()) ws_.textAll("{\"type\":\"alive\"}");
+        // With the half-move, so that a client notices when it has missed one
+        if (ws_.count()) { char buf[48]; snprintf(buf, sizeof buf, "{\"type\":\"alive\",\"ply\":%d}", game_.ply()); ws_.textAll(buf); }
     }
+    char gone[Lease::NAME + 1] = "";
+    {
+        Lock l(leaseLock_);
+        if (lease_.ranOut(millis())) strlcpy(gone, lease_.name(), sizeof gone);
+    }
+    if (gone[0]) leaseEvent("expired", gone);
     if (restartAt_ && (int32_t)(millis() - restartAt_) >= 0) {
         if (eraseFirst_) { settings_.forget(); net_.forget(); }      // this drops the WiFi connection
         net_.leave();
@@ -384,6 +480,8 @@ void RestAdapter::getStatus(AsyncWebServerRequest* r) {
     if (net_.error()) d["wifi_error"] = net_.error();
     d["password_set"] = login_.required();
     d["heap_free"] = freeMemory(); d["heap_low"] = lowestMemory();
+    for (const char* f : { "ply", "lease", "alive" }) d["features"].add(f);     // so that a client need not compare versions
+    leaseJson(d);
     reply(r, 200, d);
 }
 

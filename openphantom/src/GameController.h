@@ -39,10 +39,14 @@ public:
     // Back to the starting position with every piece on its own square. False if the board does not know
     // which piece is which, because they do not stand as in the game, or if there is nothing to do.
     bool setUpStart();
-    const char* play(const char* move, bool physical, uint32_t& id);  // "e2e4" or notation, "Nf3"; id: of the movement, 0 = none
+    // "e2e4" or notation, "Nf3". at: how many half-moves the caller believes have been made, -1 = does not say. A move that
+    // is in the game already at that place is not played again (a client that has lost the answer repeats it), a late one is refused.
+    struct Played { int ply = 0; uint32_t id = 0; bool repeated = false; };       // which half-move it is; id: of the movement, 0 = none
+    const char* play(const char* move, bool physical, int at, Played& done);
+    int ply() const { return ply_; }                   // half-moves made in this game; any task
     // The last moves never happened, and the motors put the pieces back, the taken ones too.
     // 0 = until the person is to move again; tidy = false: a person puts them back.
-    const char* takeback(int halfMoves, bool tidy);
+    const char* takeback(int halfMoves, bool tidy, int at = -1);       // at: as in play()
     // The show: the board plays famous games by itself (FamousGames.h). Everything in it is optional.
     struct ShowOrder { const char* action = nullptr; const uint8_t* list = nullptr; int count = 0, position = 0, repeat = -1, seconds = -1, autoplay = -1; };
     const char* show(const ShowOrder& o);
@@ -88,6 +92,8 @@ private:
 
     chess::Board  board_;
     pgn::Record   game_{};                             // its start and moves lead to board_
+    std::atomic<int> ply_{0};                          // like game_.count, but goes on when the record is full
+    struct Moved { int ply; uint32_t id; } moved_[4] = {};   // the movements of the last half-moves
     uint32_t      startMs_ = 0;                        // of the game
     uint64_t      keys_[101];                          // positions since the last pawn move or capture
     int           nkeys_ = 0;

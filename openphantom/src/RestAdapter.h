@@ -8,6 +8,7 @@
 #pragma once
 #include "ConfigPortal.h"
 #include "GameController.h"
+#include "Lease.h"
 #include "Login.h"
 #include "MotionCore.h"
 #include "Settings.h"
@@ -36,8 +37,18 @@ private:
     std::atomic<bool> eraseFirst_{false};
     std::atomic<int>  pages_{0};           // being sent now, PGN files included
 
+    // Who has the board: asked by the web server's task, runs out in loop()
+    Lease             lease_;
+    SemaphoreHandle_t leaseLock_ = xSemaphoreCreateMutex();
+    void postLease(AsyncWebServerRequest* r, JsonObjectConst b);
+    bool mayCommand(AsyncWebServerRequest* r, const char* token);      // else it has been answered
+    void leaseJson(JsonDocument& d);
+    void leaseHeld(JsonDocument& d, uint32_t now);     // the refusal; holds leaseLock_
+    void leaseEvent(const char* state, const char* holder);
+
     using BodyFn = std::function<void(AsyncWebServerRequest*, JsonObjectConst)>;
-    void post(const char* path, BodyFn fn, size_t most = 2048);
+    enum class For : uint8_t { Holder, All };          // All: even while somebody else has the board
+    void post(const char* path, BodyFn fn, size_t most = 2048, For whom = For::Holder);
     void submit(AsyncWebServerRequest* r, Command& c);
 
     void getStatus(AsyncWebServerRequest* r);

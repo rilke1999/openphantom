@@ -253,6 +253,39 @@ check("all of them", (code, n, text.endswith("0-1\n\n"), max(map(len, text.split
 call("/engine", {k: old[k] for k in ("enabled", "side", "max_millis")})
 call("/engine", {"settings": {"level": next(x["value"] for x in old["settings"] if x["name"] == "level")}}); call("/game/new", {})
 
+# The number of the half-move: a repeated one is not played again, a late one is refused
+check("features", s["features"], ["ply", "lease", "alive"])
+call("/engine", {"enabled": False}); call("/game/new", {}); check("new game", call("/game")[1]["ply"], 0)
+def move(**b): c, j = call("/game/move", b); return c, j.get("error"), j.get("ply"), j.get("repeated", False)
+check("first", move(move="e4", ply=0), (200, None, 1, False)); check("again", move(move="e4", ply=0), (200, None, 1, True)); check("again, other notation", move(move="e2e4", ply=0), (200, None, 1, True))
+check("another one, late", move(move="d4", ply=0), (409, "stale_move", 1, False)); check("too early", move(move="e5", ply=2), (409, "stale_move", 1, False))
+check("without a number", move(move="e5"), (200, None, 2, False)); check("again, after an answer", move(move="e4", ply=0), (200, None, 1, True))
+check("the game is as it was", (call("/game")[1]["ply"], call("/game/moves")[1]["ply"], call("/game/moves")[1]["moves"]), (2, 2, "e2e4 e7e5"))
+check("not legal", move(move="e2e4", ply=2), (409, "illegal_move", None, False))
+for bad in (-1, "2", 1.5, True): error(f"ply {bad!r}", "/game/move", {"move": "d4", "ply": bad}, 400, "out_of_range")
+check("take back, late", (call("/game/takeback", {"moves": 1, "ply": 1})[1].get("ply"), call("/game")[1]["ply"]), (2, 2))
+check("take back", (call("/game/takeback", {"moves": 1, "ply": 2})[0], call("/game")[1]["ply"]), (200, 1)); check("and on", move(move="c5", ply=1), (200, None, 2, False))
+call("/game/new", {})
+for m in ("f3", "e5", "g4"): call("/game/move", {"move": m})
+check("mate", move(move="Qh4", ply=3), (200, None, 4, False)); check("mate again", move(move="Qh4#", ply=3), (200, None, 4, True)); call("/game/new", {})
+
+# The lease: one plays, the others watch
+check("nobody has the board", (call("/status")[1]["lease"], call("/game")[1]["lease"]), (None, None))
+for b, e in ({}, "bad_name"), ({"name": "x" * 41}, "bad_name"), ({"name": "a\nb"}, "bad_name"), ({"name": "A", "ttl_s": 4}, "out_of_range"), ({"name": "A", "ttl_s": 121}, "out_of_range"), ({"name": "A", "ttl_s": "x"}, "out_of_range"):
+    error(f"lease {b}", "/lease", b, 400, e)
+c, a = call("/lease", {"name": 'Jörg "1"', "ttl_s": 20}); check("taken", (c, a["holder"], a["ttl_s"], len(a["lease"])), (200, 'Jörg "1"', 20, 16)); A = a["lease"]
+g = call("/game")[1]["lease"]; check("everybody sees who", (g["holder"], 0 < g["expires_in_s"] <= 20, A in json.dumps(call("/status")[1])), ('Jörg "1"', True, False))
+for p, b in ("/game/move", {"move": "e4"}), ("/game/move", {"move": "e4", "lease": "wrong"}), ("/game/new", {}), ("/engine", {}), ("/config", {"speed": 3}), ("/home", {}), ("/lease", {"name": "B"}), ("/lease", {"lease": "wrong", "release": True}), ("/restart", {}):
+    c, j = call(p, b); check(f"held {p} {b}", (c, j.get("error"), j.get("holder")), (409, "lease_held", 'Jörg "1"'))
+check("stop is for all", call("/stop", {})[0], 202); check("time too", call("/time", {"unix": int(time.time())})[0], 200); check("asking too", call("/game/moves")[0], 200)
+speed = next(x["value"] for x in call("/config")[1]["settings"] if x["name"] == "speed")
+check("the holder plays", (call("/game/move", {"move": "e4", "lease": A})[0], call("/config", {"speed": speed, "lease": A})[0]), (200, 200))
+check("renewed", {k: v for k, v in call("/lease", {"lease": A, "ttl_s": 60})[1].items() if k != "ok"}, {"lease": A, "holder": 'Jörg "1"', "ttl_s": 60})
+c, b = call("/lease", {"name": "B", "take": True, "ttl_s": 5}); check("taken over", (c, b["holder"], b["lease"] != A), (200, "B", True)); error("the first one is out", "/game/move", {"move": "e5", "lease": A}, 409, "lease_held")
+time.sleep(5.5); check("ran out", (call("/game")[1]["lease"], call("/game/move", {"move": "e5"})[0]), (None, 200))
+check("late, but nobody came", call("/lease", {"lease": b["lease"]})[1]["lease"], b["lease"]); check("given back", (call("/lease", {"lease": b["lease"], "release": True})[1], call("/status")[1]["lease"]), ({"ok": True}, None))
+check("given back twice", call("/lease", {"lease": b["lease"], "release": True})[0], 200); call("/game/new", {})
+
 e = call("/status")[1]
 print(f"{checks} checks, {fails} failed; engine {old['name']}, heap free {e['heap_free']}, lowest {e['heap_low']}")
 sys.exit(bool(fails))

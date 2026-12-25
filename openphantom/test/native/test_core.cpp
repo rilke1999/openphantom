@@ -9,6 +9,7 @@
 #include "ChessBoard.h"
 #include "PathPlanner.h"
 #include "Pgn.h"
+#include "Lease.h"
 #include "simon.h"
 #include <string>
 #include <vector>
@@ -547,11 +548,51 @@ static void notation() {
     r.moves[0] = pgn::pack(mv("a1a8"), false); CHECK(textOf(r, 50).find("Rxa8") == std::string::npos);
 }
 
+// A move sent twice is found in the game, in whatever notation, and only at its own place
+static void repeatedMoves() {
+    Board b; pgn::Record r{};
+    r.start(b, 0);
+    for (const char* t : { "e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "g8f6", "e1g1", "f6e4" }) { const Move m = mv(t); r.add(m, b.whiteToMove(), false, 0); b.apply(m); }
+    CHECK(pgn::isMove(r, 0, "e2e4")); CHECK(pgn::isMove(r, 0, "e4")); CHECK(!pgn::isMove(r, 0, "d4")); CHECK(!pgn::isMove(r, 0, "e2e3"));
+    CHECK(pgn::isMove(r, 2, "Nf3")); CHECK(pgn::isMove(r, 2, "Sf3")); CHECK(!pgn::isMove(r, 2, "Nc3")); CHECK(!pgn::isMove(r, 1, "e4"));
+    CHECK(pgn::isMove(r, 6, "0-0")); CHECK(pgn::isMove(r, 6, "e1g1")); CHECK(pgn::isMove(r, 7, "Nxe4"));
+    for (int i : { -1, 8, 400 }) CHECK(!pgn::isMove(r, i, "e4"));
+    for (const char* t : { "", "x", "Kxz", "e9e4", "e2" }) CHECK(!pgn::isMove(r, 0, t));
+    // Promotion: without a letter a queen
+    Board p; CHECK(p.setFen("8/P6k/8/8/8/8/8/K7 w - - 0 1"));
+    pgn::Record q{}; q.start(p, 0); q.add(mv("a7a8q"), true, false, 0);
+    CHECK(pgn::isMove(q, 0, "a7a8")); CHECK(pgn::isMove(q, 0, "a8=Q")); CHECK(pgn::isMove(q, 0, "a7a8q")); CHECK(!pgn::isMove(q, 0, "a7a8n")); CHECK(!pgn::isMove(q, 0, "a8=N"));
+}
+
+static void leases() {
+    using Got = Lease::Got;
+    for (const uint32_t t0 : { 1000u, 0xFFFFF000u }) {                 // also when millis() starts again from 0
+        Lease l; const char *A = "aaaaaaaaaaaaaaaa", *B = "bbbbbbbbbbbbbbbb", *C = "cccccccccccccccc";
+        CHECK(!l.held(t0) && l.lets(nullptr, t0) && l.lets("x", t0) && !l.ranOut(t0));     // nobody: everybody may
+        CHECK(l.ask(nullptr, nullptr, false, 30, t0, A) == Got::NoName); CHECK(!l.held(t0));
+        CHECK(l.ask("One", nullptr, false, 30, t0, A) == Got::Taken); CHECK(l.left(t0) == 30 && !strcmp(l.name(), "One") && !strcmp(l.token(), A));
+        CHECK(l.lets(A, t0) && !l.lets(nullptr, t0) && !l.lets("", t0) && !l.lets(B, t0));
+        CHECK(l.ask("Two", nullptr, false, 30, t0 + 1, B) == Got::Held); CHECK(!strcmp(l.name(), "One"));
+        CHECK(l.ask(nullptr, A, false, 10, t0 + 20000, B) == Got::Renewed); CHECK(l.left(t0 + 20000) == 10 && !strcmp(l.token(), A));
+        CHECK(l.left(t0 + 29999) == 1 && l.held(t0 + 29999) && !l.held(t0 + 30000));
+        CHECK(!l.ranOut(t0 + 29999) && l.ranOut(t0 + 30000) && !l.ranOut(t0 + 30001));     // said once
+        CHECK(l.ask(nullptr, A, false, 30, t0 + 31000, C) == Got::Taken); CHECK(!strcmp(l.token(), A));       // late, but nobody else had it
+        CHECK(l.ask("Two", nullptr, true, 30, t0 + 32000, B) == Got::TakenOver); CHECK(!strcmp(l.name(), "Two") && l.lets(B, t0 + 32000) && !l.lets(A, t0 + 32000));
+        CHECK(l.ask("One", A, false, 30, t0 + 33000, C) == Got::Held); CHECK(!l.release(A, t0 + 33000)); CHECK(!l.release(nullptr, t0 + 33000)); CHECK(l.held(t0 + 33000));
+        CHECK(l.release(B, t0 + 34000)); CHECK(!l.held(t0 + 34000) && !l.ranOut(t0 + 99000)); CHECK(l.release(B, t0 + 34000));
+        CHECK(l.ask(nullptr, B, false, 30, t0 + 35000, C) == Got::NoName);                 // given back is given back
+        CHECK(l.ask("One", A, false, 30, t0 + 35000, C) == Got::Taken); CHECK(!strcmp(l.token(), C));
+    }
+    CHECK(!Lease::goodName("")); CHECK(!Lease::goodName(nullptr)); CHECK(!Lease::goodName("a\nb")); CHECK(Lease::goodName("J\xC3\xB6rg's page"));
+    CHECK(Lease::goodName(std::string(40, 'x').c_str())); CHECK(!Lease::goodName(std::string(41, 'x').c_str()));
+}
+
 int main() {
     boardVersions();
     stallDetection();
     lineMoving();
     batteryMeter();
+    leases(); repeatedMoves();
     login(); rules(); notation(); detector(); wrongMoves(); corners(); readNotation(); readGames(); planner(); engine();
     printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

@@ -46,6 +46,7 @@ struct Command {
     bool    mate;                                 // King: shake it more, and take it off the board
     bool    unseen;                               // Centre: only those no sensor sees
     struct Trip { int8_t from, to; } trips[2];    // Centre: the last moves, a1 = 0; from == to: none. See centrePieces()
+    int     ply;                                  // Play: which half-move of the game it is, from 1; 0 = none
     uint32_t id;                                  // to match results over the API
 };
 

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: OpenPhantom WiFi API
-  version: 0.4.2
+  version: 0.5.0
   summary: Control a Phantom chessboard that runs OpenPhantom over HTTP and WebSocket.
   license:
     name: MIT
@@ -305,10 +305,18 @@ paths:
                   type: string
                   description: Coordinates (`e2e4`, `e7e8n`) or notation with English or German letters (`Nf3`, `Sf3`, `exd5`, `0-0`, `e8=Q`). Without a letter a pawn becomes a queen
                 physical: {type: boolean, default: true, description: '`false` only records the move'}
+                ply:
+                  type: integer
+                  minimum: 0
+                  description: |
+                    The half-moves made so far, as the client knows them (`ply` in `GET /game`). A move that the game already has at this place is
+                    not played again: the answer is `repeated`. So a client that has heard nothing can simply send it once more. Any other
+                    move is refused with `stale_move` if the game stands somewhere else.
             examples:
               notation: {value: {move: Nf3}}
               coordinates: {value: {move: e2e4}}
               recordOnly: {value: {move: e2e4, physical: false}}
+              numbered: {summary: The first move of the game, value: {move: e2e4, ply: 0}}
       responses:
         '200':
           description: 'The move counts. If the motors make it, the `motion` event with this `id` tells how that ended'
@@ -316,14 +324,16 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [ok]
+                required: [ok, ply]
                 properties:
                   ok: {type: boolean, const: true}
-                  id: {type: integer}
-              example: {ok: true, id: 1073741831}
+                  ply: {type: integer, description: 'Which half-move of the game it is, from 1'}
+                  repeated: {type: boolean, const: true, description: 'It was in the game already, nothing has been done'}
+                  id: {type: integer, description: 'Also for a repeated one, if it is one of the last four'}
+              example: {ok: true, ply: 1, id: 1073741831}
         '400': {$ref: '#/components/responses/BadRequest'}
         '409':
-          description: '`illegal_move`, `ambiguous_move`, `engine_turn`, `game_over`, `busy`, `not_homed`, `no_piece`, `occupied`, `board_differs`, `show_runs` or `sensor_test`'
+          description: '`stale_move`, `lease_held`, `illegal_move`, `ambiguous_move`, `engine_turn`, `game_over`, `busy`, `not_homed`, `no_piece`, `occupied`, `board_differs`, `show_runs` or `sensor_test`'
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -343,6 +353,7 @@ paths:
               properties:
                 moves: {type: integer, minimum: 1, description: 'Half-moves. Without it: until the person is to move again'}
                 tidy: {type: boolean, default: true, description: '`false`: a person puts the pieces back'}
+                ply: {type: integer, minimum: 0, description: 'The half-moves made so far, as the client knows them. Refused with `stale_move` if the game stands somewhere else'}
             examples:
               last: {value: {}}
               three: {value: {moves: 3}}
@@ -350,7 +361,7 @@ paths:
         '200': {$ref: '#/components/responses/Ok'}
         '400': {$ref: '#/components/responses/BadRequest'}
         '409':
-          description: '`no_moves`, `game_over`, `busy`, `not_homed`, `board_differs`, `show_runs` or `sensor_test`'
+          description: '`stale_move`, `lease_held`, `no_moves`, `game_over`, `busy`, `not_homed`, `board_differs`, `show_runs` or `sensor_test`'
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -367,12 +378,13 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [fen, moves, legal]
+                required: [fen, moves, legal, ply]
                 properties:
+                  ply: {type: integer, description: Half-moves so far}
                   fen: {type: string, description: Where the game began}
                   moves: {type: string}
                   legal: {type: string, description: Empty when the game is over}
-              example: {fen: '7k/8/8/8/8/8/R7/K7 w - - 0 1', moves: a2a7, legal: h8g8}
+              example: {fen: '7k/8/8/8/8/8/R7/K7 w - - 0 1', moves: a2a7, legal: h8g8, ply: 1}
         '503': {$ref: '#/components/responses/Busy'}
   /game/hint:
     post:
@@ -743,6 +755,53 @@ paths:
         '200': {$ref: '#/components/responses/Ok'}
         '400': {$ref: '#/components/responses/BadRequest'}
 
+  /lease:
+    post:
+      tags: [Game]
+      operationId: lease
+      summary: Have the board for yourself, while the others watch
+      description: |
+        For a program that plays a whole game. While it has the board, every other `POST` needs its `lease` in the body; without it, or with
+        another one, the answer is `409 lease_held`. Open to everybody all the same: every `GET`, the event stream, `/stop`, `/time`, `POST /networks`,
+        the USB console, and a hand on the pieces. While nobody has the board, everything is as without this call.
+
+        It is a courtesy between the programs of one owner, not a protection; that is the password. It ends by its time, `ttl_s`, unless it is
+        renewed or given back, and with a restart. A closed event stream does not end it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: {type: string, minLength: 1, maxLength: 40, description: 'Shown to people: who has the board. At most 40 bytes. Not needed to renew'}
+                ttl_s: {type: integer, minimum: 5, maximum: 120, default: 30, description: Seconds}
+                lease: {type: string, description: 'To renew it: the one from the first answer'}
+                take: {type: boolean, default: false, description: Take the board from whoever has it. Only if a person wants that}
+                release: {type: boolean, default: false, description: Give it back}
+            examples:
+              take: {summary: Another program may have it, value: {name: My chess page, ttl_s: 30, take: true}}
+      responses:
+        '200':
+          description: 'You have the board. After giving it back only `ok`'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok: {type: boolean, const: true}
+                  lease: {type: string, description: 'Goes into the body of every command. If it is another one than you sent, somebody else had the board meanwhile'}
+                  holder: {type: string}
+                  ttl_s: {type: integer}
+              example: {ok: true, lease: 5f0c21d97ab3e846, holder: My chess page, ttl_s: 30}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '409':
+          description: Somebody else has the board
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              example: {error: lease_held, code: 409, holder: My chess page, expires_in_s: 17}
   /config:
     get:
       tags: [Settings]
@@ -1042,6 +1101,9 @@ components:
         error: {$ref: '#/components/schemas/ErrorCode'}
         code: {type: integer, description: The HTTP status}
         detail: {type: string}
+        ply: {type: integer, description: 'With `stale_move`: where the game stands'}
+        holder: {type: string, description: 'With `lease_held`: who has the board'}
+        expires_in_s: {type: integer, description: 'With `lease_held`: when it ends unless it is renewed'}
     ErrorCode:
       type: string
       enum:
@@ -1054,6 +1116,7 @@ components:
         - bad_list
         - bad_mode
         - bad_move
+        - bad_name
         - bad_page_password
         - bad_password
         - bad_pgn
@@ -1073,6 +1136,7 @@ components:
         - engine_turn
         - game_over
         - illegal_move
+        - lease_held
         - no_engine
         - no_moves
         - no_pgn
@@ -1090,6 +1154,7 @@ components:
         - sensor_test
         - show_off
         - show_runs
+        - stale_move
         - unknown_setting
     MotionError:
       type: string
@@ -1157,7 +1222,7 @@ components:
     Status:
       type: object
       required: [firmware, safe_mode, board_version, board_tested, state, homed, busy, x, y, queue_len, uptime_s, drivers_answered, pieces_detected,
-                 battery_pct, external_power, charging, charged, setup_ap, hostname, ip, password_set, heap_free, heap_low]
+                 battery_pct, external_power, charging, charged, setup_ap, hostname, ip, password_set, heap_free, heap_low, features, lease]
       properties:
         firmware: {type: string}
         safe_mode: {type: boolean, description: This build never moves the motors}
@@ -1187,6 +1252,18 @@ components:
         password_set: {type: boolean}
         heap_free: {type: integer, description: Bytes}
         heap_low: {type: integer, description: Lowest free memory since the start}
+        features:
+          type: array
+          items: {type: string}
+          description: 'What this firmware has beyond version 0.4.1: `ply` the number of the half-move, `lease` the call `/lease`, `alive` the sign of life'
+        lease: {$ref: '#/components/schemas/Lease'}
+    Lease:
+      type: [object, 'null']
+      description: Who has the board for itself, see `/lease`. null = nobody, everybody may play
+      required: [holder, expires_in_s]
+      properties:
+        holder: {type: string}
+        expires_in_s: {type: integer}
     PlayerName: {type: string, description: 'At most 23 bytes are kept, without quotes and backslashes. Empty = unknown, `Human` in the PGN'}
     Clock:
       type: object
@@ -1200,14 +1277,16 @@ components:
         running: {type: boolean}
     Game:
       type: object
-      required: [fen, turn, check, result, moves, board_matches, turned, lane, engine_thinking]
+      required: [fen, turn, check, result, moves, ply, lease, board_matches, turned, lane, engine_thinking]
       properties:
         fen: {type: string}
         turn: {$ref: '#/components/schemas/Side'}
         check: {type: boolean}
         result: {$ref: '#/components/schemas/Result'}
         winner: {$ref: '#/components/schemas/Side'}
-        moves: {type: integer, description: Half-moves so far}
+        moves: {type: integer, description: 'Half-moves in the record. Like `ply`, but starts again after 400'}
+        ply: {type: integer, description: 'Half-moves made in this game; 0 before the first one, fewer after a take back'}
+        lease: {$ref: '#/components/schemas/Lease'}
         last_move: {type: string, description: 'Coordinates, like `e2e4`'}
         last_by: {type: string, enum: [hand, api, engine, show]}
         opening: {type: string, description: 'Its name, once Simon has recognised it'}
@@ -1408,12 +1487,14 @@ components:
             phase: {type: string, const: finished}
             id: {type: integer, description: 'From the answer to the command, or from the `game` event `move`; the other commands of the board itself have large ones or 0'}
             ok: {type: boolean}
+            ply: {type: integer, description: 'If it was a move of the game: which half-move'}
             error: {$ref: '#/components/schemas/MotionError'}
         - title: game move
-          required: [type, event, move, by]
+          required: [type, event, move, by, ply]
           properties:
             type: {type: string, const: game}
             event: {type: string, const: move}
+            ply: {type: integer, description: 'Which half-move of the game it is, from 1'}
             move: {type: string}
             by: {type: string, enum: [hand, api, engine, show]}
             id: {type: integer, description: 'If the motors make the move: the `id` of the `motion` event that follows'}
@@ -1427,15 +1508,25 @@ components:
           required: [type, event]
           properties:
             type: {type: string, const: game}
+            ply: {type: integer, const: 0, description: Only with `new`}
             event: {type: string, enum: [new, wrong_move, time_up, resigned, draw, players, blunder, repeat, sorted, sort_waits, sort_stopped]}
         - title: sign of life
           description: Every 5 seconds, up to 20 while the motors run. If nothing at all comes for 25 seconds, the board has gone
-          required: [type]
+          required: [type, ply]
           properties:
             type: {type: string, const: alive}
-        - title: moves taken back
-          required: [type, event, moves]
+            ply: {type: integer, description: 'Half-moves made in this game. Another number than you know: you have missed something, read `/game`'}
+        - title: lease
+          description: 'Another client has the board now (`taken`, `taken_over` from somebody), or nobody any more (`released`, `expired`). Renewing it sends nothing'
+          required: [type, state, holder]
           properties:
+            type: {type: string, const: lease}
+            state: {type: string, enum: [taken, taken_over, released, expired]}
+            holder: {type: string}
+        - title: moves taken back
+          required: [type, event, moves, ply]
+          properties:
+            ply: {type: integer, description: Half-moves that are left}
             type: {type: string, const: game}
             event: {type: string, const: takeback}
             moves: {type: integer, description: Half-moves}

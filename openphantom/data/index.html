@@ -263,20 +263,38 @@ const toast=(m,bad)=>{const t=$('toast');log(m);t.className=bad?'bad':'';t.textC
 const ERR={draw_declined:'Simon plays on: he thinks he stands better',not_over:'The game is not over yet',no_hint:'Simon found no hint',no_engine:'Simon is not available',show_runs:'A game is being replayed. End it first',bad_pgn:'This game cannot be read',not_paused:'Pause it first',bad_clock:'This time does not work: 0.1 to 600 minutes',no_moves:'There is no move to take back',bad_move:'No piece can make this move',ambiguous_move:'Two pieces can go there. Say which one, like Nbd7',sensor_test:'The sensor test is running. Close it in the settings',board_differs:'The pieces do not stand as shown here. Put them right first',occupied:'Another piece stands there',not_homed:'Home the board first',driver_silent:'The motors do not answer. Is the board switched on? USB is not enough',
  no_end_stop:'The end stop was not found. Home the board again',magnet_not_seen:'The carriage ran into something. Clear it, then home the board',no_piece:'The board does not see the piece. Put it in the middle of its square',lane_full:'No room for captured pieces. Take some away',
  no_path:'No way through between the pieces. Make the move by hand',not_verified:'The piece did not arrive. Put it on its square, then home the board',blocked:'The carriage ran into something. Clear it, then home the board',driver_fault:'A motor is too hot or short-circuited. Switch the board off',
- engine_turn:"It is Simon's turn",game_over:'The game is over. Start a new one',bad_fen:'This position is not possible: the side that is not to move may not be in check, and a FEN has to be complete',bad_page_password:'The password needs 8 to 63 plain characters',bad_password:'A WiFi password has 8 to 63 characters',busy:'The board is busy. Try again in a moment',queue_full:'The board is busy. Try again in a moment',
+ engine_turn:"It is Simon's turn",stale_move:'The game has gone on meanwhile. Look at it again',lease_held:'Another program has the board',game_over:'The game is over. Start a new one',bad_fen:'This position is not possible: the side that is not to move may not be in check, and a FEN has to be complete',bad_page_password:'The password needs 8 to 63 plain characters',bad_password:'A WiFi password has 8 to 63 characters',busy:'The board is busy. Try again in a moment',queue_full:'The board is busy. Try again in a moment',
  network_not_found:'Network not found. Only 2.4 GHz works',wifi_password_refused:'The password was probably wrong',not_joined:'The router did not let it in'};
 const say=e=>(ERR[e]||cap(e.replace(/_/g,' ')))+'.';
 const ask=(p,o)=>fetch(BASE+p,{signal:AbortSignal.timeout(5000),...o});
 async function get(p,n=3){const r=await ask(p);if(r.status===503&&n){await sleep(700);return get(p,n-1);}if(!r.ok)throw Error(r.status);return r.json();}
-async function post(p,b={}){
- let ok=false;
+const send=(p,b,o)=>ask(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b),...o});
+async function post(p,b={},again){
+ let ok=false,holder='';
  try{
-  const r=await ask(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+  const r=await send(p,hold?{...b,lease:hold}:b);
   if(r.status===401)needLogin();
-  else{const j=await r.json();ok=!j.error;if(!ok)toast(say(j.error),true);}
- }catch(e){toast('The board did not answer. Try again.',true);}
+  else{const j=await r.json();ok=!j.error;if(j.error==='lease_held'&&!again)holder=j.holder;else if(!ok)toast(say(j.error),true);}
+ }catch(e){
+  if(p==='/game/move'&&!again)return post(p,b,true);     // it names its half-move, so it cannot be played twice
+  toast('The board did not answer. Try again.',true);
+ }
+ if(holder){hold='';return await sure('"'+holder+'" has the board now. Take it over? The other one can only watch then.','Take the board')&&await takeBoard()&&post(p,b,true);}
  refresh();return ok;
 }
+// Another program may have the board for itself (docs/REST.md, "One plays, the others watch"). This page takes it only
+// if the person says so, and keeps it from then on, until it is given back or closed
+let hold='',heldAt=0;
+const LEASE={name:'Web page',ttl_s:60};
+async function lease(b){
+ heldAt=Date.now();
+ try{const j=await(await send('/lease',{...LEASE,...b})).json();hold=j.lease||'';return j;}catch(e){return {};}      // no answer: it runs on for a while
+ finally{refresh(GAME);}
+}
+async function takeBoard(){const j=await lease({take:true});if(!j.lease)toast(j.error?say(j.error):'The board did not answer. Try again.',true);return !!j.lease;}
+async function keepBoard(){const j=await lease({lease:hold});if(j.error==='lease_held')toast('"'+j.holder+'" has taken the board.',true);}
+async function giveBack(){await lease({lease:hold,release:true});}
+addEventListener('pagehide',()=>{if(hold)send('/lease',{lease:hold,release:true},{keepalive:true}).catch(()=>{});hold='';});
 async function stop(){for(let i=0;i<3;i++)if(await post('/stop'))return toast('Stop sent');toast('Stop failed. Use the power switch!',true);}
 // Events say when to ask the board: one request at a time, none while hidden.
 const STATUS=1,GAME=2,BOARD=4,ENGINE=8,ALL=15;
@@ -340,7 +358,7 @@ const simon=()=>eng&&eng.enabled?eng.side:'',mine=()=>!simon()&&how.me&&how[othe
 const nm=w=>!simon()&&game[w?'white':'black']||side(w);
 const flip=()=>turned!==(simon()?simon()==='white':mine()?mine()==='black':!!game.turned);
 async function playMove(move){
- const c=game.turn,ok=await post('/game/move',{move});
+ const c=game.turn,ok=await post('/game/move',{move,ply:game.ply});
  if(ok&&!simon()){how.me=how.me&&how.me!==c?'':c;keepHow();}
  return ok;
 }
@@ -678,6 +696,8 @@ function notes(){
  if(game.paused&&idle&&can&&simon()===game.turn&&game.result==='ongoing')add('Simon waits because of Stop.',0,'Go on',()=>post('/engine').then(()=>refresh(GAME)));
  if(kept)add('A kept game'+(look&&MARK[rev.v[look-1]]?'. '+(san[look-1]||'')+': '+MARK[rev.v[look-1]][1].toLowerCase()+', better was '+named(rec.at[look-1],rev.better[look-1]):'')+'. The real pieces stay where they are.',0,'Close it',closeKept);
  else if(look!==null)add(look?'This is the position after '+(1+((look-1+odd())>>1))+((look-1+odd())%2?'... ':'. ')+(san[look-1]||pretty(rec.m[look-1]))+(MARK[rev.v[look-1]]?': '+MARK[rev.v[look-1]][1].toLowerCase()+'. Better was '+named(rec.at[look-1],rev.better[look-1])+'.':'.')+' The real pieces stay where they are.':'This is where the game began. The real pieces stay where they are.',0,'Back to the game',()=>lookAt(1e6));
+ if(hold)add('This page has the board. Others can only watch.',0,'Give it back',giveBack);
+ else if(game.lease)add('"'+game.lease.holder+'" has the board, and this page only watches. Stop works all the same.',0,'Take the board',takeBoard);
  const h=game.hint;
  if(game.blunder&&!kept)add('That was a blunder. Better was '+named(live.rec.at.at(-2)||{},game.blunder.better)+'. Simon waits a moment.',1,'Take it back',()=>post('/game/takeback'),'Play on',()=>post('/game/play_on'));
  if(h&&h.san&&look===null)add('Simon would play '+h.san+(h.why?': '+h.why.join(', '):'')+'. '+(h.mate_in>0?'Mate in '+h.mate_in+'.':h.mate_in<0?'It only delays the mate.':worthText(h.score_cp)),0,'Play it',()=>playMove(h.move));
@@ -954,6 +974,8 @@ async function removePassword(){if(await sure('Remove the password?','Remove')&&
 async function resetAll(){if(await sure('Erase all settings, the network and the password?','Erase')&&await post('/reset',{confirm:true}))toast('Erased. The board restarts.');}
 function onEvent(m){
  if(m.type==='board'){matrix=m.matrix;draw();}
+ else if(m.type==='alive'){if(hold&&Date.now()-heldAt>15000)keepBoard();if(m.ply!==game.ply)refresh(GAME);}
+ else if(m.type==='lease'){log('The board: '+m.state.replace('_',' ')+', '+m.holder);if(hold&&m.state==='taken_over')keepBoard();else refresh(GAME);}
  else if(m.type==='motion'){if(m.ok)log('Movement finished');else toast(say(m.error),true);refresh();}
  else if(m.type==='home'){log(m.result==='ok'?'Homed':'Homing');refresh(STATUS);}
  else if(m.type==='game'){

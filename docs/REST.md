@@ -162,6 +162,25 @@ memory and whether the router answers.
   A move that the motors cannot begin is refused and does not count: `not_homed`, `no_piece`,
   `occupied`, `busy`, and `board_differs` while a piece stands on a wrong square or the last move has not been made on the board. One or two
   pieces that no sensor sees do not matter.
+- **The number of the half-move, `ply`:** 0 before the first move, one more with each, fewer after a take back. `GET /game`, the `game` and `motion`
+  events and every sign of life have it. Send it along, and nothing is ever played twice: `{"move": "e2e4", "ply": 0}` means "the game stands at 0". If the
+  game has exactly this move there already, the answer is `200` with `"repeated": true`, and nothing moves, also when Simon has replied meanwhile. So a
+  client whose answer got lost sends the same again. Otherwise it is refused: `409 {"error": "stale_move", "ply": 3}`, where the game stands. `/game/takeback` takes
+  `ply` too, but knows no repetition: after a lost answer `stale_move` with the smaller number means that it has worked. A new game
+  starts again at 0, so a client that must not mix up two games takes the board for itself:
+- **One plays, the others watch.** As a rule the last command wins, whoever sent it. A program that plays a whole game can have the board for itself:
+
+  ```
+  POST /lease {"name": "My chess page", "ttl_s": 30}      -> {"ok": true, "lease": "5f0c21d97ab3e846", ...}
+  POST /game/move {"move": "e2e4", "lease": "5f0c21d97ab3e846"}
+  POST /lease {"lease": "5f0c21d97ab3e846"}               renew it, say every 10 seconds
+  POST /lease {"lease": "5f0c21d97ab3e846", "release": true}
+  ```
+
+  All other commands are then answered with `409 {"error": "lease_held", "holder": "My chess page", "expires_in_s": 17}`. Everybody may still ask, listen to the events
+  and send `/stop`, and the pieces belong to the person in front of them. `GET /game` and `/status` say who has the board, the event `lease` says when that changes.
+  `"take": true` takes it from somebody else; the board's own page asks the person first. It ends by its time, from 5 to 120 seconds, and with a restart.
+  This keeps well-meaning programs apart and is no protection: that is the [password](#password).
 - **When the motors fail on the way:** the answer to `/game/move` only says that the move counts and has been given to the motors. It has an `id`, and so
   has the `game` event; the `motion` event with this `id` says how it ended. With `ok: false` the game has the move and the board has not: wait until somebody has put the piece right
   (`board_matches`), or take the move back with `POST /game/takeback` `{"moves": 1, "tidy": false}`. After `/home` the board makes an interrupted move
@@ -232,6 +251,6 @@ curl -OJ http://openphantom.local/api/v1/games/all.pgn
 ## Events
 
 WebSocket `/api/v1/events`, one JSON object per message: `board`, `motion`,
-`alive` (a sign of life every 5 seconds, up to 20 while the motors run), `again` (a piece was left behind, the board centres it and tries once more), `clock` (it has begun to run, or stands still), `home`, `seek` and `home_check` (steps of homing), `hit` (the load readings that
+`alive` (a sign of life every 5 seconds, up to 20 while the motors run, with the `ply`), `lease` (who has the board), `again` (a piece was left behind, the board centres it and tries once more), `clock` (it has begun to run, or stands still), `home`, `seek` and `home_check` (steps of homing), `hit` (the load readings that
 stopped a movement, also at every end stop), `game`, `engine`, `show`, `error` in
 `type`. All of them are described in [openapi.yaml](openapi.yaml), schema `Event`.

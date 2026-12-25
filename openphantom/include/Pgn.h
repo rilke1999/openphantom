@@ -190,6 +190,19 @@ inline int readSan(const chess::Board& b, const char* text, chess::Move& m) {
     return found;
 }
 
+// Is half-move number i of the record, counted from 0, the one in the text? In either notation, like above.
+inline bool isMove(const Record& r, int i, const char* text) {
+    if (i < 0 || i >= r.count) return false;
+    chess::Board b;
+    if (!b.setFen(r.fen)) return false;
+    for (int k = 0; k < i; k++) b.apply(unpack(r.moves[k]));
+    chess::Move m;
+    if (!chess::parseMove(text, m) && readSan(b, text, m) != 1) return false;
+    if (b.needsPromotion(m) && !m.promo) m.promo = 'q';
+    const chess::Move was = unpack(r.moves[i]);
+    return m.from == was.from && m.to == was.to && m.promo == was.promo;
+}
+
 // Reads the first game of a PGN: moves, players, start position. Comments, variations, numbers and
 // signs are skipped. False if a move makes no sense; then `bad` says where, "12. Nxd4".
 struct Reader {

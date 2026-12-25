@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "MotionCore.h"
+#include "Lock.h"
 #include "BoardPins.h"
 #include "ChessBoard.h"
 #include <ArduinoJson.h>
@@ -8,14 +9,6 @@ static constexpr uint32_t SCAN_EVERY_MS = 100;    // sensor polling while idle
 static constexpr float    MAX_TRAVEL_MM = 450;    // a seek longer than this missed the stop
 // Acceleration per second as a multiple of the speed, as in the stock firmware
 static constexpr float    GAIN_SETUP = 2.0f, GAIN_GAME = 3.1f, GAIN_HOMING = 2.17f;
-
-namespace {
-struct Lock {
-    explicit Lock(SemaphoreHandle_t h) : h_(h) { xSemaphoreTake(h_, portMAX_DELAY); }
-    ~Lock() { xSemaphoreGive(h_); }
-    SemaphoreHandle_t h_;
-};
-}
 
 MotionCore::MotionCore(Settings& s) : settings_(s) {
     lock_  = xSemaphoreCreateMutex();
@@ -121,6 +114,7 @@ void MotionCore::execute(const Command& given) {
     }
     JsonDocument d;
     d["type"] = "motion"; d["phase"] = "finished"; d["id"] = c.id; d["ok"] = ok;
+    if (c.type == CmdType::Play && c.ply) d["ply"] = c.ply;
     if (error_) d["error"] = error_;
     char buf[160]; serializeJson(d, buf); publish(buf);
 }

@@ -101,12 +101,17 @@ for path, methods in spec["paths"].items():
         answer = call("post", path, body)
         judge("post", path, op, f"{path} {name}", *answer)
         check(answer[0] == 409 if path in LOCKED else answer[0] in (200, 202), f"{path} example {name}: {answer[0]} {answer[2][:80]}")
+        if path == "/lease":                           # one has the board: what the others get to see, and that it ends
+            got = json.loads(answer[2])["lease"]
+            judge("post", "/game/move", spec["paths"]["/game/move"]["post"], "/game/move of another client", *call("post", "/game/move", {"move": "e4"}))
+            for p in "/status", "/game": judge("get", p, spec["paths"][p]["get"], p + " with a lease", *call("get", p))
+            for b in {}, {"lease": got, "ttl_s": 5}, {"lease": got, "release": True}, {}: judge("post", path, op, f"{path} {list(b)}", *call("post", path, b))
         if path == "/show": time.sleep(2.5); judge("get", path, methods["get"], "/show running", *call("get", "/show")); judge("get", "/game", spec["paths"]["/game"]["get"], "/game in the show", *call("get", "/game"))
 call("post", "/sensor_test", {"on": False}); call("post", "/show", {"action": "stop"})
 # A little game, so that the answers have something in them
 call("post", "/engine", {"enabled": False}); call("post", "/game/new", {"clock": "1+1"})
 for m in "e4", "d5", "exd5", "Qxd5", "Nc3": check(call("post", "/game/move", {"move": m})[0] == 200, f"move {m}")
-for path, body in ("/game/move", {"move": "Kxz"}), ("/game/move", {"move": "Qh7"}), ("/move", {"from": "z9", "to": "e4"}), ("/config", {"nothing": 1}), ("/show", {"action": "dance"}), \
+for path, body in ("/game/move", {"move": "Kxz"}), ("/game/move", {"move": "e4", "ply": 0}), ("/game/move", {"move": "d4", "ply": 0}), ("/game/takeback", {"ply": 0}), ("/game/move", {"move": "Qh7"}), ("/move", {"from": "z9", "to": "e4"}), ("/config", {"nothing": 1}), ("/show", {"action": "dance"}), \
                   ("/engine", {"side": "red"}), ("/game/takeback", {"moves": 99}), ("/games", None), ("/show/pgn", {"pgn": "1. e5"}), ("/time", {"unix": 5}), ("/sound", {"sound": "drum"}):
     if body is not None: judge("post", path, spec["paths"][path]["post"], f"{path} {body}", *call("post", path, body))
 judge("get", "/games", spec["paths"]["/games"]["get"], "/games?before=x", *call("get", "/games?before=x"))

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "GameController.h"
+#include "Lock.h"
 #include "BoardPins.h"
 #include <esp_heap_caps.h>
 #include <simon_book_data.h>
@@ -9,11 +10,6 @@
 using chess::Move;
 
 namespace {
-struct Lock {
-    explicit Lock(SemaphoreHandle_t h) : h_(h) { xSemaphoreTake(h_, portMAX_DELAY); }
-    ~Lock() { xSemaphoreGive(h_); }
-    SemaphoreHandle_t h_;
-};
 // 64 KB and no more: with 108 KB, two pages requested at once used up the rest, and
 // the board could not be reached for minutes (docs/HARDWARE-FINDINGS.md).
 constexpr size_t ARENA_TARGET = 64 * 1024;     // docs/ENGINE-API.md
@@ -152,7 +148,8 @@ void GameController::startRecord(uint8_t flags) {
 }
 
 void GameController::resetHistory() {
-    startRecord(0); startMs_ = millis(); keepClock();
+    startRecord(0); startMs_ = millis(); keepClock(); ply_ = 0;
+    for (auto& m : moved_) m = {};
     nkeys_ = 1; keys_[0] = board_.key();
     result_ = board_.result(); winner_ = result_ != chess::Result::Checkmate ? 0 : board_.whiteToMove() ? 'b' : 'w';
     last_[0] = lastBy_[0] = 0; opening_ = nullptr;
@@ -239,12 +236,13 @@ const char* GameController::startGame(const chess::Board& b, const simon_time_pr
     if (engineReady_) engineError_ = nullptr;
     resetHistory();
     changed(); drawOk_ = false; hopeless_ = 0; warning_ = Warning();
-    core_.publish("{\"type\":\"game\",\"event\":\"new\"}");
+    core_.publish("{\"type\":\"game\",\"event\":\"new\",\"ply\":0}");
     return nullptr;
 }
 
-const char* GameController::takeback(int n, bool tidy) {
+const char* GameController::takeback(int n, bool tidy, int at) {
     Lock l(lock_);
+    if (at >= 0 && at != ply_) return "stale_move";
     if (show_.on) return "show_runs";
     if (testing()) return "sensor_test";
     if (result_ != chess::Result::Ongoing) return "game_over";      // it is in the archive already
@@ -262,7 +260,8 @@ const char* GameController::undo(int n, bool tidy) {
     } else tidy = false;
     const pieces::Position p = standing();
     // Play the game again up to there
-    game_.count -= n;
+    game_.count -= n; ply_ = ply_ - n;
+    for (auto& m : moved_) if (m.ply > ply_) m = {};
     board_.setFen(game_.fen);
     nkeys_ = 1; keys_[0] = board_.key();
     last_[0] = lastBy_[0] = 0;
@@ -280,7 +279,7 @@ const char* GameController::undo(int n, bool tidy) {
     mayRepeat_ = repeat_ = checkPlay_ = paused_ = false;
     detector_.reset(); changed(); drawOk_ = false; hopeless_ = 0; warning_ = Warning();
     if (tidy) sortTo(p, p, false);
-    char buf[64]; snprintf(buf, sizeof buf, "{\"type\":\"game\",\"event\":\"takeback\",\"moves\":%d}", n);
+    char buf[80]; snprintf(buf, sizeof buf, "{\"type\":\"game\",\"event\":\"takeback\",\"moves\":%d,\"ply\":%d}", n, ply());
     core_.publish(buf);
     return nullptr;
 }
@@ -437,10 +436,19 @@ static uint64_t squares(const Matrix& m) {
     return occ;
 }
 
-const char* GameController::play(const char* text, bool physical, uint32_t& id) {
-    id = 0;
+const char* GameController::play(const char* text, bool physical, int at, Played& done) {
+    done = Played();
     Move m;
     Lock l(lock_);
+    done.ply = ply_;
+    if (at >= 0 && at != ply_) {
+        // Made already, and only the answer was lost? Others may have followed: Simon answers fast
+        if (!pgn::isMove(game_, at - (ply_ - game_.count), text)) return "stale_move";
+        done.ply = at + 1; done.repeated = true;
+        const auto& last = moved_[done.ply & 3];
+        if (last.ply == done.ply) done.id = last.id;
+        return nullptr;
+    }
     if (!chess::parseMove(text, m)) {
         const int n = pgn::readSan(board_, text, m);
         if (n != 1) return n ? "ambiguous_move" : "bad_move";
@@ -468,7 +476,9 @@ const char* GameController::play(const char* text, bool physical, uint32_t& id) 
     }
 #endif
     commit(m, "api", physical);
-    if (physical && !OPENPHANTOM_SAFE_MODE) id = lastPlay_.id;
+    if (ply_ == done.ply) return "game_over";           // the time was up this very moment
+    done.ply = ply_;
+    if (physical && !OPENPHANTOM_SAFE_MODE) done.id = lastPlay_.id;
     return nullptr;
 }
 
@@ -539,6 +549,7 @@ void GameController::commit(const Move& m, const char* by, bool physical) {
         c.rookFromFile = chess::fileOf(r.from) + 1; c.rookToFile = chess::fileOf(r.to) + 1;
     }
 
+    c.ply = ply_ + 1;
     c.squares = before_ = board_.occupancy(); lastPlay_ = c; mayRepeat_ = checkPlay_ = physical && !OPENPHANTOM_SAFE_MODE; repeat_ = false;
     paused_ = false;
 
@@ -550,6 +561,7 @@ void GameController::commit(const Move& m, const char* by, bool physical) {
         startRecord(pgn::Record::CONTINUED); keepClock();
     }
     game_.add(m, board_.whiteToMove(), !strcmp(by, "engine"), level());
+    ply_++;
     board_.apply(m);
     if (board_.halfmoves() == 0) nkeys_ = 0;
     if (nkeys_ < 101) keys_[nkeys_++] = board_.key();
@@ -567,10 +579,10 @@ void GameController::commit(const Move& m, const char* by, bool physical) {
     changed(); drawOk_ = false;
 
     JsonDocument d;
-    d["type"] = "game"; d["event"] = "move"; d["move"] = last_; d["by"] = by;
+    d["type"] = "game"; d["event"] = "move"; d["move"] = last_; d["by"] = by; d["ply"] = ply();
 #if !OPENPHANTOM_SAFE_MODE
     lastPlay_.id = c.id = nextId_++;
-    if (physical) d["id"] = c.id;                      // of the `motion` event that follows
+    if (physical) { d["id"] = c.id; moved_[c.ply & 3] = { c.ply, c.id }; }         // of the `motion` event that follows
 #endif
     if (cap >= 0) d["capture"] = true;
     // The motors exchange the pawn if the board knows such a piece in the lane; else a person has to
@@ -766,6 +778,7 @@ void GameController::repeatMove() {
         else if (seen_ != before_) return;
         for (OnTheWay& t : onTheWay_) if (t.id == c.id) t.id = nextId_;
         lastPlay_.id = c.id = nextId_++;
+        moved_[c.ply & 3] = { c.ply, c.id };
         checkPlay_ = true;
         stopClock();
     }
@@ -1185,7 +1198,7 @@ void GameController::gameJson(JsonObject o) {
     o["turn"] = board_.whiteToMove() ? "white" : "black";
     o["check"] = board_.inCheck();
     o["result"] = chess::resultName(result_);
-    o["moves"] = game_.count;
+    o["moves"] = game_.count; o["ply"] = ply();
     if (winner_) o["winner"] = winner_ == 'w' ? "white" : "black";
     if (timing_) {
         JsonObject c = o["clock"].to<JsonObject>();
@@ -1257,7 +1270,7 @@ String GameController::moveList(const pgn::Record& g) {
 void GameController::movesJson(JsonObject o) {
     const RecordPtr g = snapshot(true);
     chess::Board b; bool over;
-    { Lock l(lock_); b = board_; over = result_ != chess::Result::Ongoing; }
+    { Lock l(lock_); b = board_; over = result_ != chess::Result::Ongoing; o["ply"] = ply(); }
     if (!g) { o["error"] = "no_memory"; return; }
     o["fen"] = g->fen;
     o["moves"] = moveList(*g);

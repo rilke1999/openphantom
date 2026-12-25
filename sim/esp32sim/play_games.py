@@ -601,6 +601,31 @@ def ahead(a):
     b.note(f"he thought for {took[True]} ms after the expected move, {took[False]} ms after another one")
     if sum(took[False]) < 2 * sum(took[True]): b.wrong("he is not sooner after the move he expects")
 
+def twice(a):
+    """the answer to a move gets lost, and it is sent again; another page comes too late; then one has the board and the others watch"""
+    b = Board(a, "twice"); yield b
+    def want(what, got, **fields):
+        if any(got.get(k) != v for k, v in fields.items()): b.wrong(f"{what}: {got}, expected {fields}")
+    def quiet(): return b.rnd.choice([m for m in b.pos.moves() if b.pos.parts(m) == (None, None) and not m[4:]])
+    first = b.post("/game/move", move="e2e4", ply=0); want("the first move", first, ply=1, repeated=None)
+    want("again while the motors run", b.post("/game/move", move="e2e4", ply=0), ply=1, repeated=True, id=first.get("id"))
+    want("another move, too late", b.api("/game/move", {"move": "d2d4", "ply": 0}), error="stale_move", ply=1)
+    b.track("e2e4"); b.settle("e2e4 sent twice", "e2e4")
+    b.engine("black"); m = b.reply(); b.settle(f"Simon {m}", m)
+    for sends in 1, 2:                       # at once, and when everything has long been over
+        m, n = quiet(), b.moves
+        first = b.post("/game/move", move=m, ply=n); b.track(m); m2 = b.reply()
+        if sends == 2: b.settle(f"{m}, Simon {m2}", m, m2)
+        want("again after Simon's answer", b.post("/game/move", move=m, ply=n), ply=n + 1, repeated=True, id=first.get("id"))
+        b.settle(f"{m} again after Simon's {m2}", *(() if sends == 2 else (m, m2)))
+        if b.get("/game")["ply"] != n + 2: b.wrong(f"the game stands at {b.get('/game')['ply']}, expected {n + 2}")
+    # The lease
+    key = b.post("/lease", name="Arena", ttl_s=120)["lease"]; m = quiet()
+    for path, body in ("/game/move", {"move": m}), ("/home", {}), ("/game/new", {}): want(f"{path} of another page", b.api(path, body), error="lease_held", holder="Arena")
+    b.post("/game/move", move=m, ply=b.moves, lease=key); b.track(m); m2 = b.reply(); b.settle(f"the holder {m}, Simon {m2}", m, m2)
+    m = quiet(); b.person(m, "hand"); m2 = b.reply(); b.settle(f"a hand is never refused: {m}, Simon {m2}", m, m2)
+    b.post("/lease", lease=key, release=True); m = quiet(); b.person(m, "api"); m2 = b.reply(); b.settle(f"given back: {m}, Simon {m2}", m, m2)
+
 def misplaced(a):
     """a piece on a wrong square: the board says so, and neither the page nor Simon moves until it is put right"""
     b = Board(a, "misplaced"); yield b
@@ -984,7 +1009,7 @@ def obstacle(a):
     b.setup("4k3/8/8/8/R7/8/8/4K3 w - - 0 1"); blocked("with a piece", "a4h4", 40)
     b.play("e8e7"); b.play("h4a4")
 
-SCENARIOS = {f.__name__: f for f in (game, captures, castling, pawns, sides, turn, turnstop, beside, tidy, hurry, startpos, takeback, fetch, correct, misplaced, ahead, replay, afresh, sign, signhand, blind, king, clock, checkclock, hint, coach, endgame, stop, unhomed, quick, centre, putback, putbackhome, obstacle)}
+SCENARIOS = {f.__name__: f for f in (game, captures, castling, pawns, sides, turn, turnstop, beside, tidy, hurry, startpos, takeback, fetch, correct, misplaced, twice, ahead, replay, afresh, sign, signhand, blind, king, clock, checkclock, hint, coach, endgame, stop, unhomed, quick, centre, putback, putbackhome, obstacle)}
 
 
 def run(a, key):
