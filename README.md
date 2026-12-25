@@ -67,6 +67,7 @@ take the pawns home afterwards.
 | Chess clock, time running out, draw, resigning, kept games | works on the real board, each tried once or twice |
 | Hint, review, warning after a blunder, take back | works on the real board, tried once |
 | A piece on a wrong square: the motors make no move until it is put right | new in 0.4.1, tested in emulation only |
+| Simon thinks on your time: if you play what he expects, he answers at once | new in 0.4.2, tested in emulation only |
 | Moves by hand: recognising them, a wrong one, putting it back | works on the real board, with the motors in the place of a hand |
 | Replaying a game, your own PGN too, with pause and single steps | works on the real board, tried twice |
 | Setting up a position, fetching the queen for a promoted pawn | works on the real board, tried once: 28 pieces to the edge and back |

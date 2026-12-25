@@ -12,7 +12,10 @@ Board: ESP32-D0WDQ6 rev 1.0, 4 MB flash, no PSRAM. Software: Arduino-ESP32 2.0.1
 > **On the real board** it was less good than emulated. Four clients without pause, 12 s each,
 > before the last change: only the page 6.8 KB left, only `/config` 33 KB, only `/status` 35 KB.
 > The page was the reason: each browser cost 9 KB of copies and up to 20 KB in all. It is now
-> sent straight from program memory. That change is not yet measured on the real board.
+> sent straight from program memory. Measured on the real board with version 0.4.1: one browser at a time never took it below 28 KB,
+> three loading the page in the same moment left 9.6 KB, and all of it came back afterwards. Each connection
+> had filled its send window. Since 0.4.2 only two packets of the page are under way for each browser: in emulation four page requests at once
+> leave 50 KB instead of 23 KB. Not yet measured on the real board.
 >
 > The new flash layout (step 2) is in use. **Decided:** two modes, and Bluetooth mode runs
 > without Simon, because the original app brings its own opponents; that frees another 64 KB.

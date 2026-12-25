@@ -73,7 +73,8 @@ obstacle in the way while centring at speed 3 it sent all its steps, about 7 mm
 against the obstacle, and went on with a wrong position. Ours watches the load in
 every move at speeds 1 to 3 and stops with `blocked`. There a jump counts only
 if the load falls to less than half, as the readings swing more at speed. In emulation it pushed for
-less than 1 mm. It starts watching afresh at each corner, where the load changes
+about 1 mm without a piece. With a piece it was up to 9 mm, because a slipping motor also gives high readings in between; since 0.4.2
+the average of the last five readings of both motors counts too, and it was 1.3 to 2.8 mm in eight runs. It starts watching afresh at each corner, where the load changes
 because the motors change speed.
 
 **Neither can feel anything at speeds 4 and 5:** StallGuard4 works only in

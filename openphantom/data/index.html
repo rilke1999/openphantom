@@ -971,13 +971,17 @@ function onEvent(m){
  else if(m.type==='engine'){log('Simon: '+(m.error||m.event));refresh(GAME|ENGINE);}
  else if(m.type==='error')toast(say(m.error),true);
 }
+// The board says something every 5 s, later while its motors run. Silence: it has gone, and the browser would not notice for minutes
+let heard=0;
+setInterval(()=>{if(ws&&ws.close&&!document.hidden&&Date.now()-heard>25000){const s=ws,f=s.onclose;s.onclose=s.onmessage=s.onopen=null;s.close();f();}},5000);
 async function openWs(){
  if(ws||locked||document.hidden)return;
  const again=()=>{ws=null;setTimeout(openWs,wait);wait=Math.min(wait*2,30000);};
+ heard=Date.now();
  try{
   ws=true;
   ws=new WebSocket(BASE.replace('http','ws')+'/events?ticket='+(await get('/ticket')).ticket);
-  ws.onmessage=e=>{wait=2000;onEvent(JSON.parse(e.data));};
+  ws.onmessage=e=>{wait=2000;heard=Date.now();onEvent(JSON.parse(e.data));};
   ws.onopen=()=>{
    refresh(ALL);
    // The board has no clock; its games need a date

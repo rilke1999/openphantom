@@ -179,7 +179,7 @@ linemover::Leg MotionCore::leg(float dx, float dy) const {
 // Something in the way: a stop, a hand, a cable. The drivers keep the current
 // constant, so a collision does not show as current but as load, and only in
 // StealthChop. A short circuit or overheating is reported in every mode.
-bool MotionCore::hitSomething(const long from[2]) {
+bool MotionCore::hitSomething(const long from[2], StallDetector::Rule rule) {
     if (tmc_.fault()) return true;
     const HardwareTMC::Load l = tmc_.load();
     if (tier_.spreadcycle) return false;
@@ -196,6 +196,7 @@ bool MotionCore::hitSomething(const long from[2]) {
         // move on our board stopped with one motor at 8 mm/s. The other one feels a collision.
         if (moved[i] * 4 < moved[1 - i]) { stall_[i].restart(); continue; }
         hit |= stall_[i].add(reading[i], moved[i], !line_.braking(), line_.speed());
+        hit |= rule == StallDetector::Rule::Move && dip_.add(stall_[i].share());
     }
     return hit;
 }
@@ -210,6 +211,7 @@ MotionCore::End MotionCore::run(StallDetector::Rule rule) {
     float mm_s = 0;
     bool forward[2] = { true, true }, hit = false, late = false;
     for (StallDetector& d : stall_) d = StallDetector(settings_.get(Set::StallJump), rule);
+    dip_.restart();
     loadSeq_ = tmc_.load().seq;
     power();
     blind_ = false; heardMs_ = millis();
@@ -220,6 +222,7 @@ MotionCore::End MotionCore::run(StallDetector::Rule rule) {
             // At a corner the motors change speed at once, and the load with it:
             // that is no collision, so watch afresh.
             for (int i = 0; i < 2; i++) { stall_[i].restart(); from[i] = pos_[i]; }
+            dip_.restart();
             for (int i = 0; i < 2; i++) { forward[i] = line_.forward(i); digitalWrite(DIR[i], forward[i] != invert[i]); }
         }
         const int step = line_.tick(micros());
@@ -228,7 +231,7 @@ MotionCore::End MotionCore::run(StallDetector::Rule rule) {
             delayMicroseconds(1);
             for (int i = 0; i < 2; i++) if (step >> i & 1) digitalWrite(STEP[i], LOW);
         }
-        hit = hitSomething(from);
+        hit = hitSomething(from, rule);
         late = millis() - t0 > 60000;
         if (hit || late || abort_) { mm_s = line_.speed(); line_.stop(); break; }
     }

@@ -582,6 +582,25 @@ def correct(a):
     b.hand("e7"); b.pause(0.5); b.hand("d4=p"); b.off[number("d4")] = (0, 0)      # e7 to d4
     b.pause(1.5); b.rest(); b.off = {}; b.matches(); b.check("the wrong move is put back"); b.play("e7e5", "hand"); b.post("/config", correct=0)
 
+def ahead(a):
+    """Simon thinks on the person's time: with the move he expects he answers sooner, with another one as well as ever"""
+    b = Board(a, "ahead"); yield b
+    b.setup("r1bqk2r/pp2bppp/2n1pn2/3p4/3P4/2N2N2/PP2BPPP/R1BQ1RK1 w kq - 4 9", "black"); b.engine("black", level=20, millis=4000); b.post("/engine", settings={"book": 0})
+    took = {True: [], False: []}
+    for i in range(7):
+        expects = i and b.until(lambda: b.get("/engine").get("expects"), 5, "Simon to think ahead")
+        if i: b.pause(5)
+        expected = i % 2 == 1
+        m = expects if expected else b.rnd.choice([m for m in b.pos.moves() if m != expects and b.pos.parts(m) == (None, None) and not m[4:]])
+        r = b.post("/game/move", move=m)
+        if not r.get("id"): b.wrong(f"the answer to a move names no movement: {r}")
+        b.until(lambda: b.get("/game")["moves"] > b.moves, 5, m); b.track(m); m2 = b.reply(); e = b.get("/engine")
+        b.settle(f"{m}{' as expected' if expected else ''}, Simon {m2} after {e['last_search']['millis']} ms, depth {e['last_search']['depth']}", m, m2)
+        if "error" in e: b.wrong(f"Simon: {e['error']}")
+        if i: took[expected].append(e["last_search"]["millis"])
+    b.note(f"he thought for {took[True]} ms after the expected move, {took[False]} ms after another one")
+    if sum(took[False]) < 2 * sum(took[True]): b.wrong("he is not sooner after the move he expects")
+
 def misplaced(a):
     """a piece on a wrong square: the board says so, and neither the page nor Simon moves until it is put right"""
     b = Board(a, "misplaced"); yield b
@@ -965,7 +984,7 @@ def obstacle(a):
     b.setup("4k3/8/8/8/R7/8/8/4K3 w - - 0 1"); blocked("with a piece", "a4h4", 40)
     b.play("e8e7"); b.play("h4a4")
 
-SCENARIOS = {f.__name__: f for f in (game, captures, castling, pawns, sides, turn, turnstop, beside, tidy, hurry, startpos, takeback, fetch, correct, misplaced, replay, afresh, sign, signhand, blind, king, clock, checkclock, hint, coach, endgame, stop, unhomed, quick, centre, putback, putbackhome, obstacle)}
+SCENARIOS = {f.__name__: f for f in (game, captures, castling, pawns, sides, turn, turnstop, beside, tidy, hurry, startpos, takeback, fetch, correct, misplaced, ahead, replay, afresh, sign, signhand, blind, king, clock, checkclock, hint, coach, endgame, stop, unhomed, quick, centre, putback, putbackhome, obstacle)}
 
 
 def run(a, key):

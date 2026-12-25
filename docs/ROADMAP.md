@@ -43,7 +43,7 @@ obstacle stops the motors within 5 mm. All 32 pieces visible after centring, 20 
 ## Stage 2: whole games without help
 
 - Recognise moves by hand even if some other piece stands badly.
-- Feel an obstacle sooner while a piece is carried: in the emulator the carriage pushes up to 9 mm against it, 5 mm are the goal.
+- Try on a real board how soon an obstacle is felt while a piece is carried. In the emulator it is 1.3 to 2.8 mm since version 0.4.2, up to 9 mm before.
 - Change sides without sticking at the edge: once a rook stayed behind there on the real board.
 - Point out illegal and unclear moves on the page, and how to put them right.
 - Promotion, en passant, take back, resigning and draws, also against Simon.

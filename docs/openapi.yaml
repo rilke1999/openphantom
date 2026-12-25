@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: OpenPhantom WiFi API
-  version: 0.4.1
+  version: 0.4.2
   summary: Control a Phantom chessboard that runs OpenPhantom over HTTP and WebSocket.
   license:
     name: MIT
@@ -310,7 +310,17 @@ paths:
               coordinates: {value: {move: e2e4}}
               recordOnly: {value: {move: e2e4, physical: false}}
       responses:
-        '200': {$ref: '#/components/responses/Ok'}
+        '200':
+          description: 'The move counts. If the motors make it, the `motion` event with this `id` tells how that ended'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok: {type: boolean, const: true}
+                  id: {type: integer}
+              example: {ok: true, id: 1073741831}
         '400': {$ref: '#/components/responses/BadRequest'}
         '409':
           description: '`illegal_move`, `ambiguous_move`, `engine_turn`, `game_over`, `busy`, `not_homed`, `no_piece`, `occupied`, `board_differs`, `show_runs` or `sensor_test`'
@@ -1329,6 +1339,7 @@ components:
               name: {type: string, examples: [blitz-5]}
               title: {type: string}
         thinking: {type: boolean}
+        expects: {type: string, description: "While the person is to move and he thinks ahead: the move he expects, like `e2e4`"}
         last_search:
           type: object
           required: [positions, millis, depth, score_cp, from_book]
@@ -1395,7 +1406,7 @@ components:
           properties:
             type: {type: string, const: motion}
             phase: {type: string, const: finished}
-            id: {type: integer, description: From the answer to the command; the board's own commands have large or 0}
+            id: {type: integer, description: 'From the answer to the command, or from the `game` event `move`; the other commands of the board itself have large ones or 0'}
             ok: {type: boolean}
             error: {$ref: '#/components/schemas/MotionError'}
         - title: game move
@@ -1405,6 +1416,7 @@ components:
             event: {type: string, const: move}
             move: {type: string}
             by: {type: string, enum: [hand, api, engine, show]}
+            id: {type: integer, description: 'If the motors make the move: the `id` of the `motion` event that follows'}
             capture: {type: boolean}
             swap_piece: {type: string, description: 'A pawn was promoted and the board knows no such piece in the lane: a person has to exchange it'}
             result: {$ref: '#/components/schemas/Result'}
@@ -1416,6 +1428,11 @@ components:
           properties:
             type: {type: string, const: game}
             event: {type: string, enum: [new, wrong_move, time_up, resigned, draw, players, blunder, repeat, sorted, sort_waits, sort_stopped]}
+        - title: sign of life
+          description: Every 5 seconds, up to 20 while the motors run. If nothing at all comes for 25 seconds, the board has gone
+          required: [type]
+          properties:
+            type: {type: string, const: alive}
         - title: moves taken back
           required: [type, event, moves]
           properties:

@@ -31,6 +31,7 @@ private:
     AsyncWebServer  server_;
     AsyncWebSocket  ws_;
     std::atomic<uint32_t> nextId_{1};
+    uint32_t        aliveAt_ = 0;
     std::atomic<uint32_t> restartAt_{0};
     std::atomic<bool> eraseFirst_{false};
     std::atomic<int>  pages_{0};           // being sent now, PGN files included

@@ -164,7 +164,8 @@ With its opening book it adds about 47 KB to the firmware. The hint uses the
 coach (`simon_coach.h`): `simon_why` says what speaks for the move. The review of a finished game calls
 `simon_judge_*` for each move, with 20,000 positions for each of its two searches, so that a game always gets the same review. The warning after a blunder uses
 it too. Whether to resign the firmware decides itself by Simon's last three scores, because his own counter begins anew with every
-position that is set. Not used yet: thinking on the person's time. Its setting is therefore not shown.
+position that is set. While the person thinks, he thinks too (`simon_ponder`, setting `ponder`, for two minutes at most): about the answer to the move he expects. If it
+is played, he goes on with that search, so he answers sooner. Not together with the warning after a blunder, which asks him about the person's move first.
 
 ## Firmware side (for reference — not the engine's concern)
 

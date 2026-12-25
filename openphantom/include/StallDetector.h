@@ -46,7 +46,9 @@ public:
         const int part = slower < 1 && mm_s < CRAWL_MM_S ? 3 : 2;            // how far it has to fall in a move: to less than a half or a third
         return low(reading, steady) || (d > jump_ && (rule_ == Rule::Homing || reading * part < before * slower));
     }
-    void restart() { last_ = -1; count_ = 0; lows_ = 0; }                   // the next reading has nothing to compare with
+    // The last reading as a share of the average, or -1: braking, or no average yet. For LoadDip.
+    float share() const { return share_; }
+    void restart() { last_ = -1; count_ = 0; lows_ = 0; share_ = -1; }                   // the next reading has nothing to compare with
     // What was seen, for tuning
     int lowest() const { return low_; }
     int highest() const { return high_; }
@@ -56,6 +58,7 @@ public:
 
 private:
     bool low(int reading, bool steady) {
+        share_ = steady && count_ >= SETTLED && average_ > 0 ? reading / average_ : -1;
         if (!steady) { count_ = 0; lows_ = 0; return false; }
         if (count_ >= SETTLED && reading * 2 < average_) return ++lows_ >= 2;
         lows_ = 0;
@@ -64,7 +67,7 @@ private:
         return false;
     }
     static constexpr int SETTLED = 8;            // readings that make an average
-    float average_ = 0, lastSpeed_ = 0;
+    float average_ = 0, lastSpeed_ = 0, share_ = -1;
     int   count_ = 0, lows_ = 0;
     // The last millimetres of braking: the readings swing more. The real board stopped there twice with nothing
     // in the way, at 9 mm/s: 132, then 50, and 142, then 58.
@@ -73,4 +76,25 @@ private:
     int jump_;
     Rule rule_;
     int last_ = -1, previous_ = -1, low_ = 1023, high_ = 0, most_ = 0;
+};
+
+// Both motors together, in a move: against an obstacle the readings of a slipping motor jump between a fifth
+// and all of the usual, so two low ones in a row can take 9 mm to come. On average they are low at once.
+// In a simulation the way against the obstacle was half as long in the worst tenth of the cases, with no more
+// false alarms than from the rules above, however much the readings swing.
+class LoadDip {
+public:
+    bool add(float share) {                              // of either motor, see StallDetector::share()
+        if (share < 0) { n_ = 0; return false; }
+        sum_[n_++ % LAST] = share;
+        if (n_ < LAST) return false;
+        float all = 0; for (float s : sum_) all += s;
+        return all < ENOUGH * LAST;
+    }
+    void restart() { n_ = 0; }
+private:
+    static constexpr int LAST = 5;
+    static constexpr float ENOUGH = 0.72f;
+    float sum_[LAST] = {};
+    int n_ = 0;
 };

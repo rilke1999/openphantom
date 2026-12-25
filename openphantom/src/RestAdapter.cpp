@@ -12,7 +12,8 @@
 // Below this, no more pages and queries: running out of memory restarts the board.
 static constexpr size_t LOW_MEMORY = 28 * 1024;
 static constexpr size_t LOW_BLOCK  = 8 * 1024;  // the largest piece: a reply needs up to 4 KB in one
-static constexpr int    MAX_PAGES  = 3;         // sent at the same time, each needs up to 15 KB
+static constexpr int    MAX_PAGES  = 3;         // sent at the same time
+static constexpr uint32_t ALIVE_MS = 5000;      // between two signs of life; later while the motors run
 
 static void reply(AsyncWebServerRequest* r, int code, const JsonDocument& d) {
     // Straight into the buffer it is sent from: a String would need the memory twice.
@@ -53,8 +54,10 @@ public:
             headSent_ += n; queued += n;
             if (headSent_ == head_.length()) { head_ = String(); _state = RESPONSE_CONTENT; }
         }
-        if (_state == RESPONSE_CONTENT) {
-            const size_t n = c->add(data_ + _sentLength, _contentLength - _sentLength, 0);     // 0: do not copy
+        // Two packets under way are enough: everything the network takes would be 6 to 8 KB for each browser
+        const size_t most = 2 * c->getMss(), waiting = _writtenLength + queued - min(_ackedLength, _writtenLength + queued);
+        if (_state == RESPONSE_CONTENT && waiting < most) {
+            const size_t n = c->add(data_ + _sentLength, min(_contentLength - _sentLength, most - waiting), 0);     // 0: do not copy
             _sentLength += n; queued += n;
             if (_sentLength == _contentLength) _state = RESPONSE_END;
         }
@@ -313,8 +316,12 @@ void RestAdapter::begin() {
         if (e) replyError(r, 409, e); else replyOk(r);
     });
     post("/api/v1/game/move", [this](AsyncWebServerRequest* r, JsonObjectConst b) {
-        const char* e = game_.play(b["move"] | "", b["physical"] | true);
-        if (e) replyError(r, strcmp(e, "bad_move") ? 409 : 400, e); else replyOk(r);
+        uint32_t id;
+        const char* e = game_.play(b["move"] | "", b["physical"] | true, id);
+        if (e) { replyError(r, strcmp(e, "bad_move") ? 409 : 400, e); return; }
+        JsonDocument d; d["ok"] = true;
+        if (id) d["id"] = id;
+        reply(r, 200, d);
     });
     post("/api/v1/engine", [this](AsyncWebServerRequest* r, JsonObjectConst b) { postEngine(r, b); });
 
@@ -338,6 +345,11 @@ bool RestAdapter::tooMany(AsyncWebServerRequest* r, int most) {
 
 void RestAdapter::tick() {
     ws_.cleanupClients(4);
+    // A sign of life, so that a page notices when the board has gone
+    if (millis() - aliveAt_ >= ALIVE_MS) {
+        aliveAt_ = millis();
+        if (ws_.count()) ws_.textAll("{\"type\":\"alive\"}");
+    }
     if (restartAt_ && (int32_t)(millis() - restartAt_) >= 0) {
         if (eraseFirst_) { settings_.forget(); net_.forget(); }      // this drops the WiFi connection
         net_.leave();

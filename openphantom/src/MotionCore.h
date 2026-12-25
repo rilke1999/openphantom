@@ -116,7 +116,7 @@ private:
     End  seek(float dx, float dy, float mm_s);
     End  run(StallDetector::Rule rule = StallDetector::Rule::Move);                                // what line_ has been given
     linemover::Leg leg(float dx, float dy) const;
-    bool hitSomething(const long from[2]);     // called all the time while moving
+    bool hitSomething(const long from[2], StallDetector::Rule rule);     // called all the time while moving
     void setTier(const DriveTier& t);
     void power();                              // full current of the tier
     void rest();                               // low current, for standing still
@@ -150,6 +150,7 @@ private:
     DriveTier    tier_ = SPEEDS[SPEED_HOMING].setup;   // as set in the drivers
     bool         resting_ = true;
     StallDetector stall_[2] = { StallDetector(STALL_JUMP), StallDetector(STALL_JUMP) };
+    LoadDip dip_;
     uint32_t     loadSeq_ = 0, heardMs_ = 0;   // the last load reading, and when it came
     bool         blind_ = false;               // the readings have stopped
     uint32_t     lastActivityMs_ = 0, lastScanMs_ = 0, lastPowerMs_ = 0;

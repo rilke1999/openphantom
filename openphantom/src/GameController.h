@@ -39,7 +39,7 @@ public:
     // Back to the starting position with every piece on its own square. False if the board does not know
     // which piece is which, because they do not stand as in the game, or if there is nothing to do.
     bool setUpStart();
-    const char* play(const char* move, bool physical);  // "e2e4" or notation, "Nf3"
+    const char* play(const char* move, bool physical, uint32_t& id);  // "e2e4" or notation, "Nf3"; id: of the movement, 0 = none
     // The last moves never happened, and the motors put the pieces back, the taken ones too.
     // 0 = until the person is to move again; tidy = false: a person puts them back.
     const char* takeback(int halfMoves, bool tidy);
@@ -124,6 +124,10 @@ private:
     bool warned();
     int  hopeless_ = 0;                                // Simon's moves in a row that he made in a lost position
     int  tellGame(const char* fen, int halfMoves);      // to Simon, from hist; game task only
+    // Thinking on the person's time: what he expects the person to play, and his answer to it. Game task only.
+    struct Ponder { bool on = false; uint32_t gen = 0, since = 0, sum = 0; int n = 0; char guess[6] = ""; } ponder_;
+    bool ponder();                                     // for about 45 ms; false = there is nothing to think about
+    uint32_t gameSum(const char* fen, int halfMoves) const;     // of the game in hist and of his settings
     std::atomic<int> gameOver_{2};                     // how the game against Simon ended for the person, 2 = nothing to tell
     void tellSimon();
 

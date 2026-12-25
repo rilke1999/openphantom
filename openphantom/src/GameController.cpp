@@ -18,6 +18,7 @@ struct Lock {
 // the board could not be reached for minutes (docs/HARDWARE-FINDINGS.md).
 constexpr size_t ARENA_TARGET = 64 * 1024;     // docs/ENGINE-API.md
 constexpr size_t HEAP_RESERVE = 100 * 1024;    // for WiFi, web server and JSON
+constexpr uint32_t PONDER_MS = 120000;         // on the person's time at most: the board may run from its battery
 constexpr uint32_t HINT_MS = 2000;
 // For each of the two searches that judge a move: a number of positions, so that the same game always
 // gets the same review. About 0.3 s on the chip; the time is only a limit for the unforeseen
@@ -26,11 +27,10 @@ constexpr uint32_t JUDGE_NODES = 20000, JUDGE_MS = 2000;
 uint16_t hist[pgn::MAX_MOVES];                 // the game as the engine gets it; game task only
 uint32_t nowUs() { return (uint32_t)esp_timer_get_time(); }
 
-// Simon's settings that have no effect here: we do not let it think on the person's
-// time, and the time per move ends the search before any depth or number
-// of nodes would.
+// Simon's settings that have no effect here: the time per move ends the search before
+// any depth or number of nodes would.
 bool usable(const char* name) {
-    for (const char* n : {"ponder", "reserve", "depth", "nodes"}) if (!strcmp(n, name)) return false;
+    for (const char* n : {"reserve", "depth", "nodes"}) if (!strcmp(n, name)) return false;
     return true;
 }
 
@@ -124,6 +124,7 @@ void GameController::taskTrampoline(void* p) {
             bool go;
             { Lock l(g->lock_); go = g->mayThink(m); }
             if (go && !g->warned()) g->think();
+            else if (!go && g->ponder()) continue;       // has taken as long as the pause below
         }
         vTaskDelay(pdMS_TO_TICKS(50));
     }
@@ -436,7 +437,8 @@ static uint64_t squares(const Matrix& m) {
     return occ;
 }
 
-const char* GameController::play(const char* text, bool physical) {
+const char* GameController::play(const char* text, bool physical, uint32_t& id) {
+    id = 0;
     Move m;
     Lock l(lock_);
     if (!chess::parseMove(text, m)) {
@@ -466,6 +468,7 @@ const char* GameController::play(const char* text, bool physical) {
     }
 #endif
     commit(m, "api", physical);
+    if (physical && !OPENPHANTOM_SAFE_MODE) id = lastPlay_.id;
     return nullptr;
 }
 
@@ -565,6 +568,10 @@ void GameController::commit(const Move& m, const char* by, bool physical) {
 
     JsonDocument d;
     d["type"] = "game"; d["event"] = "move"; d["move"] = last_; d["by"] = by;
+#if !OPENPHANTOM_SAFE_MODE
+    lastPlay_.id = c.id = nextId_++;
+    if (physical) d["id"] = c.id;                      // of the `motion` event that follows
+#endif
     if (cap >= 0) d["capture"] = true;
     // The motors exchange the pawn if the board knows such a piece in the lane; else a person has to
     if (m.promo) {
@@ -576,7 +583,6 @@ void GameController::commit(const Move& m, const char* by, bool physical) {
     if (result_ != chess::Result::Ongoing) d["result"] = chess::resultName(result_);
     char buf[200]; serializeJson(d, buf); core_.publish(buf);
 #if !OPENPHANTOM_SAFE_MODE
-    lastPlay_.id = c.id = nextId_++;
     if (takes && byMotors) onTheWay_.push_back({ c.id, takes });
     // At once: while the carriage travels, the game task gets no time to see that the motors run
     if (physical) stopClock();
@@ -882,6 +888,7 @@ bool GameController::engineTurn() const {
 // Set up everything afresh. With the whole game replayed the engine also sees repetitions,
 // which a FEN cannot express.
 int GameController::tellGame(const char* fen, int n) {
+    ponder_.on = false;
     for (int i = 0; i < engineSettings_; i++) simon_set(def_[i]->name, val_[i]);
     int r = op_engine_set_position_fen(fen);
     for (int i = 0; i < n && r >= 0; i++) {
@@ -890,6 +897,43 @@ int GameController::tellGame(const char* fen, int n) {
         r = simon_make_move(&h);
     }
     return r;
+}
+
+uint32_t GameController::gameSum(const char* fen, int n) const {
+    uint32_t h = 2166136261u;
+    auto add = [&h](uint32_t v) { h = (h ^ v) * 16777619u; };
+    for (; *fen; fen++) add((uint8_t)*fen);
+    for (int i = 0; i < n; i++) add(hist[i]);
+    for (int i = 0; i < engineSettings_; i++) add((uint32_t)val_[i].load());
+    return h;
+}
+
+// If the person then plays what Simon expects, think() goes on with this search. Not together with the
+// coach, whose question to Simon about the person's move would wipe it out.
+bool GameController::ponder() {
+    char fen[sizeof game_.fen]; int n; uint32_t gen;
+    {
+        Lock l(lock_);
+        if (!engineReady_ || engineError_ || !settings_.get(Set::EngineOn) || show_.on || paused_ || result_ != chess::Result::Ongoing
+            || !game_.count || engineTurn() || review_.running || settings_.get(Set::Coach) || !own("ponder")) return false;
+        gen = gen_;
+        if (ponder_.gen == gen && (!ponder_.on || millis() - ponder_.since > PONDER_MS)) return false;
+        n = game_.count;
+        if (ponder_.gen != gen) { strlcpy(fen, game_.fen, sizeof fen); memcpy(hist, game_.moves, sizeof hist[0] * n); }
+    }
+    if (ponder_.gen != gen) {                          // another position
+        simon_limits_t lim = {};
+        lim.base.max_millis = (uint32_t)settings_.get(Set::EngineMillis); lim.base.skill = SIMON_SKILL_FROM_SETTINGS;
+        op_move_t guess = {};
+        const bool on = tellGame(fen, n) >= 0 && simon_ponder(&lim, &guess) == 1;      // not after a hint: then he has no guess
+        Lock l(lock_);
+        snprintf(ponder_.guess, sizeof ponder_.guess, "%.2s%.2s%c", guess.from, guess.to, guess.promo);
+        ponder_.on = on; ponder_.gen = gen; ponder_.since = millis(); ponder_.n = n; ponder_.sum = gameSum(fen, n);
+        if (!on) return false;
+    }
+    op_move_t none;
+    for (int i = 0; i < 4 && gen_ == gen; i++) { op_engine_step(10000, &none); vTaskDelay(1); }
+    return true;
 }
 
 const char* GameController::review(uint32_t id) {
@@ -1022,7 +1066,15 @@ void GameController::think(bool hint) {
     }
     thinking_ = true;
     core_.publish("{\"type\":\"engine\",\"event\":\"thinking\"}");
-    int r = tellGame(fen, n);
+    // He has thought about this game on the person's time: then he only needs to hear the last move
+    int r = -1;
+    if (!hint && ponder_.on && n == ponder_.n + 1 && ponder_.sum == gameSum(fen, n - 1)) {
+        const Move m = pgn::unpack(hist[n - 1]);
+        op_move_t h; chess::squareName(m.from, h.from); chess::squareName(m.to, h.to); h.promo = m.promo;
+        r = simon_make_move(&h);
+    }
+    ponder_.on = false;
+    if (r < 0) r = tellGame(fen, n);
     op_move_t out = {};
     if (r >= 0) {
         simon_limits_t lim = {};
@@ -1229,6 +1281,7 @@ void GameController::engineJson(JsonObject o) {
     o["thinking"] = thinking_.load();
     {
         Lock l(lock_);
+        if (ponder_.on && !thinking_) o["expects"] = String(ponder_.guess);
         if (searched_.nodes || searched_.book) {
             JsonObject p = o["last_search"].to<JsonObject>();
             p["positions"] = searched_.nodes; p["millis"] = searched_.micros / 1000; p["depth"] = searched_.depth; p["score_cp"] = searched_.score; p["from_book"] = searched_.book;

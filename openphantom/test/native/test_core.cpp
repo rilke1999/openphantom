@@ -254,6 +254,7 @@ static void planner() {
 }
 
 static uint32_t fakeNow = 0; static uint32_t fakeClock() { return fakeNow; }
+static uint32_t tickingClock() { return fakeNow += 200; }
 static void engine() {
     static uint8_t arena[65536]; op_move_t m; simon_limits_t lim = {};
     CHECK(op_engine_bestmove(&lim.base, &m) == SIMON_E_STATE);
@@ -268,6 +269,28 @@ static void engine() {
         CHECK(r == 1); CHECK(simon_make_move(&m) == 0); plies++;
     }
     printf("  engine self-play: %d plies, state %d\n", plies, simon_state());
+    // On the person's time, the way GameController does it: the position is set anew, then he guesses
+    op_engine_new_game(); int hits = 0, pondered = 0;
+    simon_set("book", 0); simon_set("level", 20); simon_set_clock(tickingClock); lim.base.max_millis = 200;
+    auto search = [&] {
+        int r, k = 0; while ((r = op_engine_step(2000, &m)) == 0 && ++k < 2000) {}
+        CHECK(r == 1); CHECK(simon_make_move(&m) == 0);
+    };
+    CHECK(simon_begin(&lim) == 1); search();
+    for (int i = 0; i < 12 && simon_state() == SIMON_ONGOING; i++) {
+        char fen[90]; simon_get_fen(fen, sizeof fen); CHECK(op_engine_set_position_fen(fen) >= 0);
+        op_move_t guess = {}, none;
+        if (simon_ponder(&lim, &guess) == 1) {
+            pondered++;
+            for (int k = 0; k < 20; k++) CHECK(op_engine_step(2000, &none) == 0);
+            CHECK(simon_make_move(&guess) == 0); CHECK(simon_begin(&lim) == 1);
+            simon_info_t info; CHECK(simon_info(&info) >= 0); hits += info.depth > 0;       // it has gone on, not begun anew
+        } else CHECK(simon_begin(&lim) == 1);
+        search();
+    }
+    CHECK(pondered > 6); CHECK(hits == pondered);
+    printf("  thinking ahead: %d of %d searches went on\n", hits, pondered);
+    simon_set("book", 1); simon_set_clock(fakeClock); op_engine_new_game();
     op_engine_new_game();
     for (int i = 0; i < 2; i++) for (const char* s : {"g1f3", "g8f6", "f3g1", "f6g8"}) {
         op_move_t o = {{s[0], s[1], 0}, {s[2], s[3], 0}, 0}; CHECK(simon_make_move(&o) == 0);
@@ -305,6 +328,17 @@ static void stallDetection() {
     CHECK(steady({158, 188, 178, 162, 152, 178, 168, 158, 182, 172, 158, 108, 60, 60, 138, 90}, true) == 14);
     CHECK(steady({158, 188, 178, 162, 152, 178, 168, 158, 182, 172, 158, 108, 60, 60, 138, 90}, false) == 0);   // braking
     CHECK(steady({134, 212, 150, 190, 140, 205, 134, 200, 212, 140, 160, 134, 134, 200}, true) == 0);           // free, real board
+    // Both motors together: which reading makes it stop? a and b in turn, after ten quiet ones each
+    auto dip = [](std::initializer_list<int> r, bool steadily) {
+        StallDetector s[2] = { StallDetector(80, StallDetector::Rule::Move), StallDetector(80, StallDetector::Rule::Move) }; LoadDip both; int n = 0;
+        for (int i = 0; i < 20; i++) { s[i % 2].add(170 + i % 5 * 4, 10, true); if (both.add(s[i % 2].share())) return -1; }
+        for (int x : r) { s[n % 2].add(x, 10, steadily); if (both.add(s[n % 2].share())) return n + 1; n++; }
+        return 0;
+    };
+    CHECK(dip({ 90, 120, 95, 130, 100 }, true) >= 3);                 // never below half, but low together: slipping
+    CHECK(dip({ 60, 170, 180, 165, 175, 170, 172 }, true) == 0);      // one low reading is noise
+    CHECK(dip({ 150, 210, 145, 205, 150, 215, 140, 150 }, true) == 0);
+    CHECK(dip({ 120, 110, 100, 90, 80, 70, 60 }, false) == 0);        // braking
     StallDetector corner(80); corner.add(170, 10); corner.restart();
     CHECK(!corner.add(60, 10)); CHECK(!corner.add(130, 10)); CHECK(corner.add(20, 10));
     CHECK(stopAfter({0, 200, 10, 200, 10}, 0.5f) == 0);                                       // still starting

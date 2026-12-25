@@ -1,6 +1,25 @@
 {
  "releases": [
   {
+   "version": "0.4.2",
+   "date": "2026-12-25",
+   "what": "Simon thinks on your time and answers sooner. An obstacle is felt sooner while a piece is carried. Less memory for the page, a sign of life for pages and programs.",
+   "files": [
+    {
+     "path": "0.4.2/partitions.bin",
+     "at": 32768,
+     "size": 3072,
+     "sha256": "0a8b5720e7b77ff11f1462458c3a509dee79224e5279898f26d6a2e3ae0517b7"
+    },
+    {
+     "path": "0.4.2/firmware.bin",
+     "at": 65536,
+     "size": 1454048,
+     "sha256": "d03c0fb85dd8f1bc5e94fb8184eea85284154b7d25d3a04341f637de8ca62198"
+    }
+   ]
+  },
+  {
    "version": "0.4.1",
    "date": "2026-12-25",
    "what": "Simon 0.6: levels in even steps. The motors make no move while a piece stands on a wrong square, and the page and the API name that square.",

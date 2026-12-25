@@ -162,8 +162,8 @@ memory and whether the router answers.
   A move that the motors cannot begin is refused and does not count: `not_homed`, `no_piece`,
   `occupied`, `busy`, and `board_differs` while a piece stands on a wrong square or the last move has not been made on the board. One or two
   pieces that no sensor sees do not matter.
-- **When the motors fail on the way:** the answer to `/game/move` only says that the move counts and has been given to the motors. The event
-  `motion` with its `id` says how it ended. With `ok: false` the game has the move and the board has not: wait until somebody has put the piece right
+- **When the motors fail on the way:** the answer to `/game/move` only says that the move counts and has been given to the motors. It has an `id`, and so
+  has the `game` event; the `motion` event with this `id` says how it ended. With `ok: false` the game has the move and the board has not: wait until somebody has put the piece right
   (`board_matches`), or take the move back with `POST /game/takeback` `{"moves": 1, "tidy": false}`. After `/home` the board makes an interrupted move
   once more by itself, if the pieces still stand as before it.
 - `POST /sensor_test` `{"on": true}`: the game ignores the board and Simon waits, so that somebody can try the sensors with a
@@ -232,6 +232,6 @@ curl -OJ http://openphantom.local/api/v1/games/all.pgn
 ## Events
 
 WebSocket `/api/v1/events`, one JSON object per message: `board`, `motion`,
-`again` (a piece was left behind, the board centres it and tries once more), `clock` (it has begun to run, or stands still), `home`, `seek` and `home_check` (steps of homing), `hit` (the load readings that
+`alive` (a sign of life every 5 seconds, up to 20 while the motors run), `again` (a piece was left behind, the board centres it and tries once more), `clock` (it has begun to run, or stands still), `home`, `seek` and `home_check` (steps of homing), `hit` (the load readings that
 stopped a movement, also at every end stop), `game`, `engine`, `show`, `error` in
 `type`. All of them are described in [openapi.yaml](openapi.yaml), schema `Event`.

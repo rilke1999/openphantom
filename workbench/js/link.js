@@ -108,7 +108,7 @@ export class WifiLink extends EventTarget {
     try {
       const t = JSON.parse((await this.api("GET", "/ticket")).body).ticket;
       this.#ws = new WebSocket(`ws://${this.address}/api/v1/events?ticket=${encodeURIComponent(t)}`);
-      this.#ws.onmessage = e => { try { tell(this, "message", JSON.parse(e.data)); } catch { /* not ours */ } };
+      this.#ws.onmessage = e => { try { const m = JSON.parse(e.data); if (m.type !== "alive") tell(this, "message", m); } catch { /* not ours */ } };
       this.#ws.onclose = () => { if (this.open) setTimeout(() => this.open && this.#events(), 4000); };
     } catch { /* a page on https may not be allowed to; then without events */ }
   }
