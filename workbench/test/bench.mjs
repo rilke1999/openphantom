@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // node workbench/test/bench.mjs PORT FLASH_IMAGE: the workbench on http://127.0.0.1:PORT/, with a stand-in for the browser's
 // USB access whose board is the emulator (sim/esp32sim). Flashing really happens there: FLASH_IMAGE is changed.
-// ESP32SIM names the emulator's folder. With SERIAL=/dev/cu.… instead of an image it is a real board: pip install pyserial.
+// ESP32SIM names the emulator's folder.
 import http from "node:http"; import net from "node:net"; import fs from "node:fs"; import path from "node:path"; import { spawn } from "node:child_process"; import { fileURLToPath } from "node:url";
 const [port = 8300, image] = process.argv.slice(2), root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../.."), sim = process.env.ESP32SIM || path.resolve(root, "../esp32sim");
 const uartPort = +port + 1, webPort = +port + 2, sleep = ms => new Promise(r => setTimeout(r, ms));

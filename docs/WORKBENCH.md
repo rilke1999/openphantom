@@ -9,7 +9,9 @@ sends nothing to anybody. Nothing has to be on the board beforehand, not even Op
 | Over Bluetooth | the same, and Chrome on Android |
 | Over WiFi | any browser, if the page itself comes from your own computer; else see [WiFi](#wifi) |
 
-**Start it from your own computer:** in this repository
+**Open it: <https://rilke1999.github.io/openphantom/workbench/>**
+
+Or start it from your own computer, in this repository:
 
 ```bash
 python3 -m http.server 8000 --bind 127.0.0.1 --directory workbench

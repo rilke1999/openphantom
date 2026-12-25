@@ -23,7 +23,7 @@
 OpenPhantom runs on the board itself. Plug it in, open `http://openphantom.local`, play.
 No app, no account, no cloud. MIT licence.
 
-**Installing, updating, going back to the original:** with the **[workbench](docs/WORKBENCH.md)**, a page in your browser that does it over the USB cable.
+**Installing, updating, going back to the original:** with the **[workbench](https://rilke1999.github.io/openphantom/workbench/)** ([how it works](docs/WORKBENCH.md)), a page in your browser that does it over the USB cable.
 It saves a backup first if you like, and it also has a console, every request of the API, Bluetooth, and test scripts to put together by dragging.
 
 ## Playing
