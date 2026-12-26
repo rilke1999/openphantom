@@ -237,3 +237,10 @@ Address map, auxiliary channels and a preliminary schematic: [MULTIPLEXERS.md](M
 stock firmware is on this board, alone. `tools/console.py help` talks to the
 board over USB. Motion needs a build with `-DOPENPHANTOM_SAFE_MODE=0`; keep hands
 off the board and the power switch in reach.
+
+## A game goes on after a restart (version 0.6.0)
+
+Test game on the real board, 2026-12-26, against Simon at level 19, 60 half-moves with 17 captures. After 16 half-moves the processor
+was reset through the USB plug, with five taken pieces beside the board. It was ready again after 99 s, homing and centring included, with the same
+position, moves and taken pieces; the clock of White differed by 1.9 s, that of Black not at all. No motion failed, and every position
+matched the sensors. Putting all pieces back took 129 s. The power stayed on, so a real power cut is not covered by this.
