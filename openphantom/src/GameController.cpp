@@ -593,7 +593,8 @@ void GameController::commit(const Move& m, const char* by, bool physical) {
         if (!fetch && physical) d["swap_piece"] = String(m.promo);
     }
     if (result_ != chess::Result::Ongoing) d["result"] = chess::resultName(result_);
-    char buf[200]; serializeJson(d, buf); core_.publish(buf);
+    d["at_ms"] = (uint32_t)millis();
+    char buf[240]; serializeJson(d, buf); core_.publish(buf);
 #if !OPENPHANTOM_SAFE_MODE
     if (takes && byMotors) onTheWay_.push_back({ c.id, takes });
     // At once: while the carriage travels, the game task gets no time to see that the motors run
@@ -1078,7 +1079,7 @@ void GameController::think(bool hint) {
         gen = gen_;
     }
     thinking_ = true;
-    core_.publish("{\"type\":\"engine\",\"event\":\"thinking\"}");
+    { char buf[64]; snprintf(buf, sizeof buf, "{\"type\":\"engine\",\"event\":\"thinking\",\"at_ms\":%u}", (unsigned)millis()); core_.publish(buf); }
     // He has thought about this game on the person's time: then he only needs to hear the last move
     int r = -1;
     if (!hint && ponder_.on && n == ponder_.n + 1 && ponder_.sum == gameSum(fen, n - 1)) {

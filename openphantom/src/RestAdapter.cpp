@@ -255,6 +255,8 @@ void RestAdapter::begin() {
     // Before anything else is looked at: page, API and event stream alike
     login_.begin();
     server_.addMiddleware([this](AsyncWebServerRequest* r, ArMiddlewareNext next) {
+        // The event stream is no request that ends: it is counted as a viewer
+        if (strcmp(r->url().c_str(), Login::EVENTS)) { requests_++; r->onDisconnect([this]() { requests_--; }); }
         // Commands always pass, so that "stop" works.
         if (r->method() == HTTP_OPTIONS && workbench(r).length()) {}               // shareWith() answers
         else if (r->method() == HTTP_GET && (freeMemory() < LOW_MEMORY || largestMemory() < LOW_BLOCK)) replyBusy(r);
@@ -263,6 +265,7 @@ void RestAdapter::begin() {
         else if (r->client()->remoteIP() == IPAddress(127, 0, 0, 1) || login_.allowed(r)) next();
         else login_.refuse(r);
         shareWith(r);
+        noteLow(r->url().c_str());
     });
     server_.addHandler(&ws_);
     core_.onEvent([this](const char* json) { ws_.textAll(json); });
@@ -428,17 +431,29 @@ void RestAdapter::begin() {
 bool RestAdapter::tooMany(AsyncWebServerRequest* r, int most) {
     if (pages_ >= most) { replyBusy(r); return true; }
     pages_++;
-    r->onDisconnect([this]() { pages_--; });
+    r->onDisconnect([this]() { pages_--; requests_--; });     // takes the place of the one in begin()
     return false;
 }
 
+// Free memory has a new low: what is going on?
+void RestAdapter::noteLow(const char* path) {
+    const uint32_t lowest = lowestMemory();
+    const MotionState s = core_.state();
+    Lock l(lowLock_);
+    if (path) strlcpy(lastPath_, path, sizeof lastPath_);
+    if (lowest < low_.bytes)
+        low_.note({ lowest, (uint32_t)largestMemory(), (uint32_t)millis(), s.phase, game_.thinking(),
+                    (uint8_t)ws_.count(), (uint8_t)max(0, requests_.load()), lastPath_ });
+}
+
 void RestAdapter::tick() {
+    noteLow();
     ws_.cleanupClients(4);
     // A sign of life, so that a page notices when the board has gone
     if (millis() - aliveAt_ >= ALIVE_MS) {
         aliveAt_ = millis();
         // With the half-move, so that a client notices when it has missed one
-        if (ws_.count()) { char buf[48]; snprintf(buf, sizeof buf, "{\"type\":\"alive\",\"ply\":%d}", game_.ply()); ws_.textAll(buf); }
+        if (ws_.count()) { char buf[64]; snprintf(buf, sizeof buf, "{\"type\":\"alive\",\"ply\":%d,\"at_ms\":%u}", game_.ply(), (unsigned)millis()); ws_.textAll(buf); }
     }
     char gone[Lease::NAME + 1] = "";
     {
@@ -480,7 +495,14 @@ void RestAdapter::getStatus(AsyncWebServerRequest* r) {
     if (net_.error()) d["wifi_error"] = net_.error();
     d["password_set"] = login_.required();
     d["heap_free"] = freeMemory(); d["heap_low"] = lowestMemory();
-    for (const char* f : { "ply", "lease", "alive" }) d["features"].add(f);     // so that a client need not compare versions
+    {
+        Lock l(lowLock_);
+        JsonObject o = d["low_point"].to<JsonObject>();
+        o["bytes"] = low_.bytes; o["at_ms"] = low_.ms; o["largest"] = low_.largest;
+        o["state"] = low_.doing; o["engine"] = low_.engine; o["viewers"] = low_.viewers; o["requests"] = low_.requests;
+        o["last_request"] = String(low_.path);
+    }
+    for (const char* f : { "ply", "lease", "alive", "times" }) d["features"].add(f);     // so that a client need not compare versions
     leaseJson(d);
     reply(r, 200, d);
 }

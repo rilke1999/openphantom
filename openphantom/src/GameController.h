@@ -43,6 +43,7 @@ public:
     // is in the game already at that place is not played again (a client that has lost the answer repeats it), a late one is refused.
     struct Played { int ply = 0; uint32_t id = 0; bool repeated = false; };       // which half-move it is; id: of the movement, 0 = none
     const char* play(const char* move, bool physical, int at, Played& done);
+    bool thinking() const { return thinking_; }        // Simon, on his own time; any task
     int ply() const { return ply_; }                   // half-moves made in this game; any task
     // The last moves never happened, and the motors put the pieces back, the taken ones too.
     // 0 = until the person is to move again; tidy = false: a person puts them back.

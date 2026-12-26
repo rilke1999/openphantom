@@ -17,6 +17,7 @@ Board: ESP32-D0WDQ6 rev 1.0, 4 MB flash, no PSRAM. Software: Arduino-ESP32 2.0.1
 > had filled its send window. Since 0.4.2 only two packets of the page are under way for each browser: in emulation four page requests at once
 > leave 50 KB instead of 23 KB. On the real board the same requests that had left 9.6 KB now leave 26.7 KB.
 > Version 0.5.0 needs about 1 KB more (emulator). On the real board the same requests left 18.6 KB once, with 12 of them at the same moment; it depends on how they overlap.
+> During a whole game at level 19 it was once 15.4 KB, while every look after a move saw 46 KB or more. Since 0.5.1 `low_point` in `GET /status` says when the lowest moment was and what the board was doing.
 >
 > The new flash layout (step 2) is in use. **Decided:** two modes, and Bluetooth mode runs
 > without Simon, because the original app brings its own opponents; that frees another 64 KB.

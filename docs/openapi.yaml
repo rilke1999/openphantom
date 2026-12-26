@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: OpenPhantom WiFi API
-  version: 0.5.0
+  version: 0.5.1
   summary: Control a Phantom chessboard that runs OpenPhantom over HTTP and WebSocket.
   license:
     name: MIT
@@ -1222,7 +1222,7 @@ components:
     Status:
       type: object
       required: [firmware, safe_mode, board_version, board_tested, state, homed, busy, x, y, queue_len, uptime_s, drivers_answered, pieces_detected,
-                 battery_pct, external_power, charging, charged, setup_ap, hostname, ip, password_set, heap_free, heap_low, features, lease]
+                 battery_pct, external_power, charging, charged, setup_ap, hostname, ip, password_set, heap_free, heap_low, low_point, features, lease]
       properties:
         firmware: {type: string}
         safe_mode: {type: boolean, description: This build never moves the motors}
@@ -1252,10 +1252,23 @@ components:
         password_set: {type: boolean}
         heap_free: {type: integer, description: Bytes}
         heap_low: {type: integer, description: Lowest free memory since the start}
+        low_point:
+          type: object
+          description: 'When that was, and what went on. Looked at about every 20 ms and after each request, so it shows the moment just after'
+          required: [bytes, at_ms, largest, state, engine, viewers, requests, last_request]
+          properties:
+            bytes: {type: integer, description: 'As `heap_low`, but a new low may be noted a moment later'}
+            at_ms: {type: integer, description: On the clock of the board}
+            largest: {type: integer, description: Largest free piece then}
+            state: {type: string, description: As `state` above}
+            engine: {type: boolean, description: Simon was thinking}
+            viewers: {type: integer, description: Open event streams}
+            requests: {type: integer, description: Requests being answered}
+            last_request: {type: string, description: 'Path of the last request before, without its parameters'}
         features:
           type: array
           items: {type: string}
-          description: 'What this firmware has beyond version 0.4.1: `ply` the number of the half-move, `lease` the call `/lease`, `alive` the sign of life'
+          description: 'What this firmware has beyond version 0.4.1: `ply` the number of the half-move, `lease` the call `/lease`, `alive` the sign of life, `times` the fields `at_ms` and `took_ms` in the events'
         lease: {$ref: '#/components/schemas/Lease'}
     Lease:
       type: [object, 'null']
@@ -1481,22 +1494,25 @@ components:
             pieces_detected: {type: integer}
         - title: motion
           description: A motion command has ended
-          required: [type, phase, id, ok]
+          required: [type, phase, id, ok, at_ms, took_ms]
           properties:
             type: {type: string, const: motion}
             phase: {type: string, const: finished}
             id: {type: integer, description: 'From the answer to the command, or from the `game` event `move`; the other commands of the board itself have large ones or 0'}
             ok: {type: boolean}
             ply: {type: integer, description: 'If it was a move of the game: which half-move'}
+            at_ms: {type: integer, description: 'When it ended: milliseconds since the start, on the clock of the board. Begins again at 0 after 49 days'}
+            took_ms: {type: integer, description: 'How long it took. So it began at `at_ms` - `took_ms`; before that it may have waited for another command'}
             error: {$ref: '#/components/schemas/MotionError'}
         - title: game move
-          required: [type, event, move, by, ply]
+          required: [type, event, move, by, ply, at_ms]
           properties:
             type: {type: string, const: game}
             event: {type: string, const: move}
             ply: {type: integer, description: 'Which half-move of the game it is, from 1'}
             move: {type: string}
             by: {type: string, enum: [hand, api, engine, show]}
+            at_ms: {type: integer, description: 'When the move counted, on the clock of the board. The motors begin afterwards'}
             id: {type: integer, description: 'If the motors make the move: the `id` of the `motion` event that follows'}
             capture: {type: boolean}
             swap_piece: {type: string, description: 'A pawn was promoted and the board knows no such piece in the lane: a person has to exchange it'}
@@ -1512,10 +1528,11 @@ components:
             event: {type: string, enum: [new, wrong_move, time_up, resigned, draw, players, blunder, repeat, sorted, sort_waits, sort_stopped]}
         - title: sign of life
           description: Every 5 seconds, up to 20 while the motors run. If nothing at all comes for 25 seconds, the board has gone
-          required: [type, ply]
+          required: [type, ply, at_ms]
           properties:
             type: {type: string, const: alive}
             ply: {type: integer, description: 'Half-moves made in this game. Another number than you know: you have missed something, read `/game`'}
+            at_ms: {type: integer, description: 'The clock of the board: milliseconds since the start'}
         - title: lease
           description: 'Another client has the board now (`taken`, `taken_over` from somebody), or nobody any more (`released`, `expired`). Renewing it sends nothing'
           required: [type, state, holder]
@@ -1544,6 +1561,7 @@ components:
             type: {type: string, const: engine}
             event: {type: string, enum: [thinking, hint, review], description: '`hint`: it is in `/game` now; `review`: so many half-moves are `done`'}
             done: {type: integer}
+            at_ms: {type: integer, description: 'With `thinking`: when he began, on the clock of the board'}
         - title: engine error
           required: [type, event, error]
           properties:

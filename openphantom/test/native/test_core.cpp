@@ -10,6 +10,7 @@
 #include "PathPlanner.h"
 #include "Pgn.h"
 #include "Lease.h"
+#include "LowPoint.h"
 #include "simon.h"
 #include <string>
 #include <vector>
@@ -587,7 +588,18 @@ static void leases() {
     CHECK(Lease::goodName(std::string(40, 'x').c_str())); CHECK(!Lease::goodName(std::string(41, 'x').c_str()));
 }
 
+static void lowPoint() {
+    LowPoint l; const std::string far(60, 'p');
+    CHECK(l.note({ 50000, 30000, 100, "idle", false, 0, 0, nullptr })); CHECK(l.bytes == 50000 && l.ms == 100 && !*l.path);
+    CHECK(!l.note({ 50000, 1, 200, "moving", true, 1, 1, "/x" })); CHECK(!l.note({ 50001, 1, 200, "moving", true, 1, 1, "/x" }));
+    CHECK(l.ms == 100 && !strcmp(l.doing, "idle"));                                     // the same again is no new low
+    CHECK(l.note({ 15432, 9000, 300, "moving", true, 2, 3, far.c_str() }));
+    CHECK(l.bytes == 15432 && l.largest == 9000 && l.ms == 300 && l.engine && l.viewers == 2 && l.requests == 3 && !strcmp(l.doing, "moving"));
+    CHECK(strlen(l.path) == sizeof l.path - 1);
+}
+
 int main() {
+    lowPoint();
     boardVersions();
     stallDetection();
     lineMoving();

@@ -9,6 +9,7 @@
 #include "ConfigPortal.h"
 #include "GameController.h"
 #include "Lease.h"
+#include "LowPoint.h"
 #include "Login.h"
 #include "MotionCore.h"
 #include "Settings.h"
@@ -36,6 +37,12 @@ private:
     std::atomic<uint32_t> restartAt_{0};
     std::atomic<bool> eraseFirst_{false};
     std::atomic<int>  pages_{0};           // being sent now, PGN files included
+    std::atomic<int>  requests_{0};        // being answered now, the event streams left out
+
+    LowPoint          low_;                // asked and noted by two tasks
+    char              lastPath_[40] = "";
+    SemaphoreHandle_t lowLock_ = xSemaphoreCreateMutex();
+    void noteLow(const char* path = nullptr);
 
     // Who has the board: asked by the web server's task, runs out in loop()
     Lease             lease_;

@@ -141,6 +141,10 @@ same positions, once with each colour:
 | 0.4 against 0.2.1 | 60,000 against 60,000 | full strength | 300 | +211 [+175, +253] |
 | 0.4 against 0.2.1 | 40,000 against 80,000 | full strength | 300 | +114 [+77, +154] |
 
+**Among other programs:** level 19 of 0.6 has Elo 2395 ± 73 in the [ranking of chess programs](https://challenge.calcsim.de/) (26 December 2026): 500 games on the emulated board against six
+opponents, 456 won, 25 drawn, 19 lost, with 60,000 positions a move and without book and `ponder`. In games against himself the levels are about 130 points apart; the page derives its
+estimates for the levels 10 to 18 from that.
+
 **Speed at level 19**, one search each. The emulated chip is about 1.8 times as fast as the real one, so only its comparison
 between versions counts:
 

@@ -70,7 +70,7 @@ void MotionCore::execute(const Command& given) {
     if (settings_.get(Set::Turned)) turn(c);
     // A Stop keeps the error of what it has stopped, for whoever asks later
     { Lock l(lock_); state_.busy = true; state_.lastCmdId = c.id; if (c.type != CmdType::Stop) state_.error = nullptr; }
-    lastActivityMs_ = millis();
+    const uint32_t begun = lastActivityMs_ = millis();
     error_ = nullptr;
     bool ok = true;
 
@@ -116,7 +116,8 @@ void MotionCore::execute(const Command& given) {
     d["type"] = "motion"; d["phase"] = "finished"; d["id"] = c.id; d["ok"] = ok;
     if (c.type == CmdType::Play && c.ply) d["ply"] = c.ply;
     if (error_) d["error"] = error_;
-    char buf[160]; serializeJson(d, buf); publish(buf);
+    const uint32_t now = millis(); d["at_ms"] = now; d["took_ms"] = now - begun;
+    char buf[220]; serializeJson(d, buf); publish(buf);
 }
 
 // Only after switching on or a wanted restart. After a crash or a voltage dip it could

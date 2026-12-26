@@ -67,8 +67,8 @@ take the pawns home afterwards.
 | Chess clock, time running out, draw, resigning, kept games | works on the real board, each tried once or twice |
 | Hint, review, warning after a blunder, take back | works on the real board, tried once |
 | A piece on a wrong square: the motors make no move until it is put right | new in 0.4.1, tested in emulation only |
-| Simon thinks on your time: if you play what he expects, he answers at once | new in 0.4.2, tested in emulation only |
-| For programs: a move sent twice is played once, and one program can [have the board for itself](docs/REST.md#game-and-engine) while others watch | new in 0.5.0. On the real board only the refusals were tried, no move yet |
+| Simon thinks on your time: if you play what he expects, he answers at once | works on the real board since 0.4.2: in a game of 52 half-moves about a third of his answers came at once |
+| For programs: a move sent twice is played once, and one program can [have the board for itself](docs/REST.md#game-and-engine) while others watch | works on the real board: one game of 52 half-moves with 13 captures to checkmate, two repeated and two late moves among them |
 | Moves by hand: recognising them, a wrong one, putting it back | works on the real board, with the motors in the place of a hand |
 | Replaying a game, your own PGN too, with pause and single steps | works on the real board, tried twice |
 | Setting up a position, fetching the queen for a promoted pawn | works on the real board, tried once: 28 pieces to the edge and back |
@@ -153,7 +153,8 @@ the board, motors and pieces included: [sim/esp32sim](sim/esp32sim/README.md).
 **[github.com/Markus-Apfelbeck/retro-software, folder simon](https://github.com/Markus-Apfelbeck/retro-software/tree/main/simon)**
 
 Simon is written for small devices without an operating system and by the author of this project, under the MIT licence too. It runs on the board's own
-processor in 64 KB of memory, with an opening book, 20 levels and, since version 0.4, a small neural network that values the positions.
+processor in 64 KB of memory, with an opening book, 21 levels and, since version 0.4, a small neural network that values the positions.
+At level 19 it has an Elo of 2395 ± 73 [among chess programs](https://challenge.calcsim.de/), after 500 games on the emulated board in December 2026. That is no rating among people.
 Errors in its play belong [there](https://github.com/Markus-Apfelbeck/retro-software/issues), everything about the board here.
 
 ## Where to find things

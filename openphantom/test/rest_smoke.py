@@ -254,7 +254,8 @@ call("/engine", {k: old[k] for k in ("enabled", "side", "max_millis")})
 call("/engine", {"settings": {"level": next(x["value"] for x in old["settings"] if x["name"] == "level")}}); call("/game/new", {})
 
 # The number of the half-move: a repeated one is not played again, a late one is refused
-check("features", s["features"], ["ply", "lease", "alive"])
+check("features", s["features"], ["ply", "lease", "alive", "times"])
+l = s["low_point"]; check("low point", (l["bytes"] >= s["heap_low"], l["bytes"] < 200000, l["at_ms"] <= s["uptime_s"] * 1000 + 999, isinstance(l["engine"], bool)), (True, True, True, True))
 call("/engine", {"enabled": False}); call("/game/new", {}); check("new game", call("/game")[1]["ply"], 0)
 def move(**b): c, j = call("/game/move", b); return c, j.get("error"), j.get("ply"), j.get("repeated", False)
 check("first", move(move="e4", ply=0), (200, None, 1, False)); check("again", move(move="e4", ply=0), (200, None, 1, True)); check("again, other notation", move(move="e2e4", ply=0), (200, None, 1, True))

@@ -931,7 +931,7 @@ def centre(a):
     def push(sq, dx, dy): b.hand(sq, f"{sq}={b.pos.b[number(sq)]}/{dx}/{dy}"); b.off[number(sq)] = (dx, dy); b.pause(1)
     def middle(): b.off = {}; b.matches(); b.events()
     b.note(f"{b.get('/status')['pieces_detected']} of 32 pieces seen at the start")
-    b.homed(); b.check("centred at the start, all pieces")
+    b.homed(); b.matches(); b.check("centred at the start, all pieces")      # board_matches comes half a second after the last piece
     b.post("/centre"); b.rest(200); middle(); b.check("/centre, all pieces")
 
     # In a game: an unseen piece hides the person's move, centring brings both back

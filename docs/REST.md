@@ -41,7 +41,7 @@ about the self-signed certificate.
 
 | GET | Returns |
 |---|---|
-| `/status` | firmware, safe_mode, board_version (0 = not recognised), board_tested (false: a version this firmware has never run on), state, homed, x, y, last_error, uptime_s, last_home (each contact of the last homing: place in mm from where it began, and whether the sensor saw the magnet), last_hit (motor loads and speed at the last collision during a move, since the start), queue_len, drivers_answered, heap, password_set, setup_ap (the setup network is open), hostname, ip, wifi_ssid (stored), wifi_error (`network_not_found`, `wifi_password_refused`, `not_joined`). battery_pct (null: not known yet), external_power, charging, charged. External power also reads true with USB alone and does not prove that the motors have power |
+| `/status` | firmware, safe_mode, board_version (0 = not recognised), board_tested (false: a version this firmware has never run on), state, homed, x, y, last_error, uptime_s, last_home (each contact of the last homing: place in mm from where it began, and whether the sensor saw the magnet), last_hit (motor loads and speed at the last collision during a move, since the start), queue_len, drivers_answered, heap, password_set, setup_ap (the setup network is open), low_point (when free memory was at its lowest, and what went on then), hostname, ip, wifi_ssid (stored), wifi_error (`network_not_found`, `wifi_password_refused`, `not_joined`). battery_pct (null: not known yet), external_power, charging, charged. External power also reads true with USB alone and does not prove that the motors have power |
 | `/board` | `matrix[rank][file]`, 10x10 with the outer lane, 1 = piece |
 | `/selftest` | what can be told without moving |
 
@@ -181,6 +181,8 @@ memory and whether the router answers.
   and send `/stop`, and the pieces belong to the person in front of them. `GET /game` and `/status` say who has the board, the event `lease` says when that changes.
   `"take": true` takes it from somebody else; the board's own page asks the person first. It ends by its time, from 5 to 120 seconds, and with a restart.
   This keeps well-meaning programs apart and is no protection: that is the [password](#password).
+- **How long something took:** the events of moves, motions and of Simon's thinking, and every sign of life, have `at_ms`, the clock of the board in milliseconds since its start; a `motion`
+  event also has `took_ms`. Use these and not the time of arrival: while the motors run, events can come seconds late.
 - **When the motors fail on the way:** the answer to `/game/move` only says that the move counts and has been given to the motors. It has an `id`, and so
   has the `game` event; the `motion` event with this `id` says how it ended. With `ok: false` the game has the move and the board has not: wait until somebody has put the piece right
   (`board_matches`), or take the move back with `POST /game/takeback` `{"moves": 1, "tidy": false}`. After `/home` the board makes an interrupted move
