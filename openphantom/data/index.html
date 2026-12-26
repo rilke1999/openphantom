@@ -77,6 +77,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0 0 12px}dd{m
 @media(max-width:800px){.look .steps{position:fixed;inset:auto 0 0;z-index:2;margin:0;padding:10px;background:var(--panel);box-shadow:0 -4px 16px #0003}.look #play{padding-bottom:76px}}
 @media(max-width:640px){header{padding:6px 10px}h1{font-size:15px}#mode{width:112px}#pct{display:none}main>div{gap:8px;padding:8px 10px}#wrap{margin:0 -10px}}
 @media(max-width:360px){h1{display:none}}
+#bots{display:grid;gap:6px;margin:0 0 10px}#bots button{text-align:left;font-weight:400;height:auto;min-height:44px;padding:8px 12px;overflow-wrap:anywhere}#bots small{display:block;opacity:.75}#bots [aria-pressed=true]{outline:3px solid var(--acc);outline-offset:-2px}
 </style>
 </head>
 <body>
@@ -178,10 +179,12 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0 0 12px}dd{m
      <p class="mut">This browser keeps the key, the board never gets it. It can play games in your name and nothing else. The way between this page and the board is not encrypted, so use it at home only.</p>
      <div class="btns"><button class="main">Log in</button><button type="button" onclick="openOnline(false)">Cancel</button></div></div>
     <div id="liplay" hidden><p id="liuser" class="mut"></p>
-     <label>Play against<select name="whom" onchange="liDraw()"><option value="any">Anybody</option><option value="friend">A friend</option><option value="ai">The computer of Lichess</option></select></label>
+     <label>Play against<select name="whom" onchange="liDraw()"><option value="any">Anybody</option><option value="friend">A friend</option><option value="bot">A bot</option><option value="ai">The computer of Lichess</option></select></label>
      <label id="lifriend">Name on Lichess<input name="friend" maxlength="30" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+     <div id="libot"><label>Search the bots<input name="bot" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="maia, C64" oninput="botDraw()" onkeydown="if(event.key==='Enter')event.preventDefault()"></label>
+      <p id="botinfo" class="mut" role="status"></p><div id="bots" role="group" aria-label="Bots"></div></div>
      <label id="lilevel">Strength<select name="level"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></label>
-     <label>Time<select name="time"><option value="10+0">10 min</option><option value="10+5">10 min + 5 s</option><option value="15+10" selected>15 min + 10 s</option><option value="30+0">30 min</option><option value="30+20">30 min + 20 s</option><option value="60+30">60 min + 30 s</option></select></label>
+     <label>Time<select name="time" onchange="botDraw()"><option value="10+0">10 min</option><option value="10+5">10 min + 5 s</option><option value="15+10" selected>15 min + 10 s</option><option value="30+0">30 min</option><option value="30+20">30 min + 20 s</option><option value="60+30">60 min + 30 s</option></select></label>
      <label id="licolour">You play<select name="colour"><option value="random">Either colour</option><option value="white">White</option><option value="black">Black</option></select></label>
      <label id="lirated">Rated<input type="checkbox" name="rated"></label>
      <p class="mut">The motors take a few seconds for each move of the other player, on your clock. Simon and his hints are off: Lichess forbids any help.</p>
@@ -192,7 +195,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0 0 12px}dd{m
     <p>The motors set up a position from a real game, and you find the best moves on the board. A wrong move is taken back, and the board answers the right one.</p>
     <label>Strength<select name="band" onchange="pzCount()"></select></label>
     <p id="pzcount" class="mut"></p>
-    <p class="mut">The first one takes two to three minutes to set up, because most pieces go to the edge. After that only few have to move. Keep this page open: it knows the solutions.</p>
+    <p class="mut">The first one takes about two minutes to set up, because most pieces go to the edge. After that only few have to move. Keep this page open: it knows the solutions.</p>
     <div class="btns"><button class="main">Start</button><button type="button" onclick="openPuzzles(false)">Close</button></div>
    </section></form>
    <details id="events" hidden><summary>Events</summary><pre id="log" tabindex="0" aria-label="Events"></pre></details>
@@ -1105,8 +1108,44 @@ function liDraw(){
  const f=$('online').elements,a=f.whom.value;
  $('likey').hidden=!!li.user;$('liplay').hidden=!li.user;
  text('liuser',li.user?'Logged in as '+li.user+'.':'');
- $('lifriend').hidden=a!=='friend';$('lilevel').hidden=a!=='ai';$('licolour').hidden=a==='any';$('lirated').hidden=a==='ai';
+ $('lifriend').hidden=a!=='friend';$('libot').hidden=a!=='bot';if(a==='bot'&&li.user)botLoad();$('lilevel').hidden=a!=='ai';$('licolour').hidden=a==='any';$('lirated').hidden=a==='ai';
  $('lifind').disabled=!!li.wait||!!net;
+}
+// The bots that are online, at most 512: Lichess tells no more. What they say about themselves was written by strangers: text only
+let bots=null,botsAt=0,botSel='',botLast=[];
+try{botLast=(localStorage.bots||'').split(',').filter(x=>x);}catch(e){}
+async function botLoad(){
+ if(Date.now()-botsAt<300000)return;
+ botsAt=Date.now();text('botinfo','Asking Lichess for its bots.');
+ try{
+  const r=await fetch(LI+'/api/bot/online?nb=512',{signal:AbortSignal.timeout(20000)});if(!r.ok)throw 0;
+  bots=(await r.text()).split('\n').filter(x=>x.trim()).map(x=>JSON.parse(x)).filter(b=>!b.disabled&&!b.tosViolation).map(b=>{const p=b.perfs||{},n=k=>p[k]&&p[k].games||0;return {name:b.username,bio:(b.profile&&b.profile.bio||'').replace(/\s+/g,' '),perfs:p,games:n('rapid')+n('classical')};}).sort((a,b)=>b.games-a.games);
+ }catch(e){botsAt=0;return text('botinfo','Lichess did not send the list. You can type the exact name of a bot.');}
+ botDraw();
+}
+// Who is in a game now: such a bot lets others wait, or says no. Asked for those that are shown, once a minute
+let botTimer;
+function botAsk(l){
+ clearTimeout(botTimer);const old=l.filter(b=>Date.now()-(b.seen||0)>60000);if(!old.length)return;
+ botTimer=setTimeout(async()=>{
+  old.forEach(b=>b.seen=Date.now());
+  try{const r=await fetch(LI+'/api/users/status?ids='+old.map(b=>b.name).join(),{signal:AbortSignal.timeout(15000)});if(!r.ok)return;
+   for(const x of await r.json()){const b=old.find(b=>b.name===x.name);if(b){b.busy=!!x.playing;b.gone=!x.online;}}
+   botDraw();
+  }catch(e){}
+ },500);
+}
+function botDraw(){
+ const f=$('online').elements,t=f.bot.value.trim(),w=t.toLowerCase().split(/\s+/).filter(x=>x),all=bots||[];
+ // Speed as Lichess counts it: the time for 40 moves
+ const [min,sec]=f.time.value.split('+').map(Number),kind=min*60+40*sec>=1500?'classical':'rapid',found=all.filter(b=>w.every(x=>(b.name+' '+b.bio).toLowerCase().includes(x)));
+ const now=w.length?[...found].sort((a,b)=>b.name.toLowerCase().includes(w[0])-a.name.toLowerCase().includes(w[0])):[...botLast.map(n=>all.find(b=>b.name===n)).filter(x=>x),...all.filter(b=>!botLast.includes(b.name))],l=now.slice(0,8);
+ // One that is not in the list, by its exact name
+ const own=/^[\w-]{2,30}$/.test(t)&&!found.length;
+ if(!l.some(b=>b.name===botSel)&&botSel!==t)botSel='';
+ if(bots)text('botinfo',w.length?found.length?found.length+(found.length>1?' bots fit':' bot fits')+(found.length>8?', the first eight:':'.'):'No bot in the list fits.':all.length+' bots are online. Search by name or by what they say about themselves.');
+ const row=(name,...c)=>el('button',{type:'button',ariaPressed:name===botSel,onclick:()=>{botSel=botSel===name?'':name;botDraw();}},...c);
+ $('bots').replaceChildren(...l.map(b=>{const p=b.perfs[kind];return row(b.name,el('b',{},b.name),p&&p.games?' '+p.rating:' no rating yet',b.gone?', has gone':b.busy?', playing now':'',b.bio?el('small',{},b.bio.length>110?b.bio.slice(0,110)+'\u2026':b.bio):'');}),...(own?[row(t,'Ask "'+t+'" all the same')]:[]));botAsk(l);
 }
 // The pieces first: setting them up takes minutes, and on Lichess the clock would run
 async function netReady(names={}){
@@ -1130,8 +1169,10 @@ async function liPlaying(){
 async function liFind(f){
  if(li.wait||net)return;
  if(game.moves&&game.result==='ongoing'&&!game.online&&!await sure('The game on the board ends for this one. The board keeps it, unfinished.','Go on'))return;
- const [min,sec]=f.time.value.split('+').map(Number),whom=f.whom.value,rated=f.rated.checked,color=f.colour.value,friend=f.friend.value.trim();
+ const [min,sec]=f.time.value.split('+').map(Number),bot=f.whom.value==='bot',whom=bot?'friend':f.whom.value,rated=f.rated.checked,color=f.colour.value,friend=bot?botSel:f.friend.value.trim();
+ if(bot&&!friend)return toast('Choose a bot from the list first.',true);
  if(whom==='friend'&&!/^[\w-]{2,30}$/.test(friend))return toast('Type the name of your friend on Lichess.',true);
+ if(bot){botLast=[friend,...botLast.filter(x=>x!==friend)].slice(0,4);keepLi('bots',botLast.join());}
  const w=li.wait={old:Object.keys(li.games),stop:new AbortController(),go:false,text:'The board sets up the pieces first.'};
  if(simon())sel=null;
  liDraw();draw();
@@ -1139,7 +1180,7 @@ async function liFind(f){
  const now=await liPlaying();if(li.wait!==w)return;
  if(!now){liEndWait();return toast('Lichess did not answer.',true);}
  w.old=now;w.go=true;
- w.text=whom==='any'?'Looking for a player for '+min+'+'+sec+'.':whom==='ai'?'The game begins.':'Waiting for '+friend+' to accept.';draw();
+ w.text=whom==='any'?'Looking for a player for '+min+'+'+sec+'.':whom==='ai'?'The game begins.':'Waiting for '+friend+' to accept.'+(bot?' A bot that is playing just now may take its time.':'');draw();
  const clock={'clock.limit':min*60,'clock.increment':sec};
  try{
   if(whom==='ai'){

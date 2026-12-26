@@ -16,7 +16,7 @@ const check=(what,got,want=true)=>{checks++;const ok=JSON.stringify(got)===JSON.
 
 // --- the stand-in
 const KEY='test-key',me={id:'anna',name:'Anna',rating:1500},you={id:'ben',name:'Ben',rating:752};
-const events=new Set(),calls=[];let game=null,seeks=[],lose=0,refuse=0,next=1,agree=false;
+const events=new Set(),calls=[];let game=null,seeks=[],lose=0,refuse=0,next=1,agree=false,no=false;const asked=[];
 const line=(r,o)=>r.write(JSON.stringify(o)+'\n');
 const state=()=>({type:'gameState',moves:game.moves.join(' '),wtime:game.w,btime:game.b,winc:5000,binc:5000,status:game.status,...(game.winner?{winner:game.winner}:{}),...game.extra});
 const full=()=>({type:'gameFull',id:game.id,variant:{key:'standard'},speed:'rapid',rated:false,clock:{initial:900000,increment:10000},initialFen:'startpos',white:game.me==='white'?me:you,black:game.me==='white'?you:me,state:state()});
@@ -31,6 +31,8 @@ const server=http.createServer(async(q,r)=>{
  const json=(s,o)=>{r.writeHead(s,{...cors,'Content-Type':'application/json'});r.end(JSON.stringify(o));};
  if(q.method==='OPTIONS'){r.writeHead(204,cors);return r.end();}
  const p=q.url.split('?')[0];calls.push(q.method+' '+p+(body?' '+body:''));
+ if(p==='/api/bot/online'){r.writeHead(200,{...cors,'Content-Type':'application/x-ndjson'});return r.end(BOTS.map(b=>JSON.stringify(b)+'\n').join(''));}
+ if(p==='/api/users/status')return json(200,new URL(q.url,'http://x').searchParams.get('ids').split(',').map(name=>({name,online:true,...(name==='OldBox'?{playing:true}:{})})));
  if(q.headers.authorization!=='Bearer '+KEY)return json(401,{error:'No such token'});
  const stream=set=>{r.writeHead(200,{...cors,'Content-Type':'application/x-ndjson'});r.write('\n');set.add(r);const t=setInterval(()=>r.write('\n'),5000);r.on('close',()=>{clearInterval(t);set.delete(r);});};
  if(p==='/api/account')return json(200,{id:me.id,username:me.name});
@@ -39,6 +41,7 @@ const server=http.createServer(async(q,r)=>{
  if(p==='/api/stream/event'){for(const o of events)o.end();stream(events);if(game&&game.status==='started')line(r,start());return;}
  if(p==='/api/board/seek'){const s=new Set();stream(s);seeks.push(r);return;}
  let m;
+ if((m=/^\/api\/challenge\/([\w-]+)$/.exec(p))){asked.push(m[1]);const s=new Set();stream(s);line(r,{id:'chal0007'});if(no){for(const e of events)line(e,{type:'challengeDeclined',challenge:{id:'chal0007',destUser:{name:m[1]},declineReason:'I only accept casual games.'}});line(r,{done:'declined'});return r.end();}line(r,{done:'accepted'});r.end();begin('black',false,'chal0007');return;}
  if((m=/^\/api\/challenge\/(\w+)\/(accept|decline)$/.exec(p))){json(200,{ok:true});if(m[2]==='accept')begin('black',false,m[1]);return;}
  if((m=/^\/api\/board\/game\/stream\/(\w+)$/.exec(p))){if(!game||m[1]!==game.id)return json(404,{error:'Not found'});stream(game.lines);line(r,full());if(game.status!=='started')r.end();return;}
  if((m=/^\/api\/board\/game\/(\w+)\/(.+)$/.exec(p))){
@@ -62,6 +65,9 @@ const server=http.createServer(async(q,r)=>{
 });
 await new Promise(f=>server.listen(0,'127.0.0.1',f));
 const FAKE='http://127.0.0.1:'+server.address().port;
+
+const bot=(username,rating,games,bio)=>({username,title:'BOT',perfs:{rapid:{games,rating}},...(bio?{profile:{bio}}:{})});
+const BOTS=[bot('OldBox',1759,646,'CalcSim C64 1 MHZ Chessprogram'),bot('Evil-Bot',1500,9,'<img src=x onerror="window.hurt=1">'),bot('Fresh_1',3000,0),...Array.from({length:20},(_,i)=>bot('Filler'+i,1200+i,100+i,'plays chess'))];
 
 // --- the browser
 const dir=mkdtempSync(join(tmpdir(),'page-'));
@@ -186,6 +192,22 @@ try{
  check('won on time',await until(async()=>{const g=await board('/game');return g.result==='time'&&g.winner==='black';}));
  check('said so',await until(()=>js("$('toast').textContent.includes('You win on time')")));
  check('Lichess is told nothing false',!calls.some(x=>/resign|abort/.test(x)&&x.includes(game.id)));
+
+ // Against a bot, found by what it says about itself
+ await js("openOnline(true);$('online').elements.whom.value='bot';liDraw()");
+ check('the bots are listed',await until(()=>js("$('botinfo').textContent.startsWith('23 bots are online')&&$('bots').children.length===8")));
+ const find=t=>js(`(()=>{const e=$('online').elements.bot;e.value=${JSON.stringify(t)};e.dispatchEvent(new Event('input'));return [...$('bots').children].map(b=>b.textContent);})()`);
+ check('found by its description',(await find('calcsim c64')).length,1);check('it is in a game',await until(()=>js("$('bots').textContent==='OldBox 1759, playing nowCalcSim C64 1 MHZ Chessprogram'")));
+ check('without a game: no rating',await find('fresh_1'),['Fresh_1 no rating yet']);
+ await find('evil');check('a description is text only',await js("!window.hurt&&!$('bots').querySelector('img')&&$('bots').textContent.includes('<img')"));
+ check('one that is not listed',await find('Nobody-7'),['Ask "Nobody-7" all the same']);
+ await js("$('lifind').click()");check('nobody chosen',await until(()=>js("$('toast').textContent.includes('Choose a bot')&&!li.wait")));
+ await find('calcsim');await js("$('bots').children[0].click();$('lifind').click()");no=true;
+ check('it says no, and why',await until(()=>js("$('toast').textContent.includes('OldBox declines. I only accept casual games.')&&!li.wait"),HAND?300000:SLOW));no=false;
+ check('it stays chosen and is remembered',await js("botSel==='OldBox'&&localStorage.bots==='OldBox'"));
+ game=null;await js("$('lifind').click()");check('asked by its name',await until(()=>game&&game.me==='black',HAND?300000:SLOW));check('twice in all',asked,['OldBox','OldBox']);
+ reply('e2e4');await same('the bot has begun: 1. e4');
+ game.status='aborted';tell();check('broken off',await until(()=>js('!net')));if(HAND)await until(async()=>{const s=await board('/status'),g=await board('/game');return !s.busy&&!g.sorting&&g.board_matches;},300000);
 
  // Broken off before the first move
  if(!HAND){
