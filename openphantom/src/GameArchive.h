@@ -3,7 +3,8 @@
 //  GameArchive.h: finished games, kept in flash
 // ----------------------------------------------------------------------------
 //  A ring of 1 KB slots in the data partition "spiffs", without a file system:
-//  the last 124 to 128 games. Flash is erased in blocks of four slots, so the
+//  the last 116 to 120 games. The two blocks behind them belong to the
+//  running game (GameJournal.h). Flash is erased in blocks of four slots, so the
 //  four oldest games go at once.
 //
 //  Each record has a checksum. After a power cut while writing, that one game is
@@ -30,6 +31,7 @@ public:
     void add(RecordPtr r);                            // any task, returns at once
     void flush();                                     // motion task only, motors at rest
 
+    static constexpr uint32_t SLOT = 1024, SLOTS = 120, BYTES = SLOT * SLOTS;
     static constexpr uint32_t NEWEST = UINT32_MAX;
     // Any task. The game with the highest id below `id`, or the lowest above it.
     RecordPtr before(uint32_t id) { return find(id, true); }
@@ -37,7 +39,7 @@ public:
     bool next(pgn::Record& r);                        // replaces r by the game after it, needs no memory
 
 private:
-    static constexpr uint32_t SLOT = 1024, SECTOR = 4096, SLOTS = 128, MAGIC = 0x4E47504F;   // "OPGN"
+    static constexpr uint32_t SECTOR = 4096, MAGIC = 0x4E47504F;   // "OPGN"
     static_assert(sizeof(pgn::Record) <= SLOT, "one record per slot");
 
     const esp_partition_t* part_ = nullptr;

@@ -353,7 +353,7 @@ void RestAdapter::begin() {
 
     // Game and engine
     post("/api/v1/game/new", [this](AsyncWebServerRequest* r, JsonObjectConst b) {
-        const char* e = game_.newGame(b["fen"].as<const char*>(), b["clock"].as<const char*>(), b["tidy"] | true);
+        const char* e = game_.newGame(b["fen"].as<const char*>(), b["clock"].as<const char*>(), b["tidy"] | true, b["online"] | false);
         if (e) { replyError(r, 400, e); return; }
         game_.players(b["white"].as<const char*>(), b["black"].as<const char*>());
         replyOk(r);
@@ -362,6 +362,10 @@ void RestAdapter::begin() {
         const char* s = b["side"] | "";
         const char* e = game_.resign(!strcmp(s, "white") ? 0 : !strcmp(s, "black") ? 1 : -1);
         if (e) replyError(r, 409, e); else replyOk(r);
+    });
+    post("/api/v1/game/finish", [this](AsyncWebServerRequest* r, JsonObjectConst b) {
+        const char* e = game_.finish(b["result"] | "", b["winner"] | "");
+        if (e) replyError(r, !strcmp(e, "bad_result") || !strcmp(e, "bad_winner") ? 400 : 409, e); else replyOk(r);
     });
     post("/api/v1/game/players", [this](AsyncWebServerRequest* r, JsonObjectConst b) { game_.players(b["white"].as<const char*>(), b["black"].as<const char*>()); replyOk(r); });
     post("/api/v1/game/play_on", [this](AsyncWebServerRequest* r, JsonObjectConst) { game_.playOn(); replyOk(r); });
@@ -502,7 +506,7 @@ void RestAdapter::getStatus(AsyncWebServerRequest* r) {
         o["state"] = low_.doing; o["engine"] = low_.engine; o["viewers"] = low_.viewers; o["requests"] = low_.requests;
         o["last_request"] = String(low_.path);
     }
-    for (const char* f : { "ply", "lease", "alive", "times" }) d["features"].add(f);     // so that a client need not compare versions
+    for (const char* f : { "ply", "lease", "alive", "times", "online" }) d["features"].add(f);     // so that a client need not compare versions
     leaseJson(d);
     reply(r, 200, d);
 }

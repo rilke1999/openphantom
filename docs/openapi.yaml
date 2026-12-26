@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: OpenPhantom WiFi API
-  version: 0.5.1
+  version: 0.6.0
   summary: Control a Phantom chessboard that runs OpenPhantom over HTTP and WebSocket.
   license:
     name: MIT
@@ -274,6 +274,10 @@ paths:
                   type: string
                   description: 'Your own time as minutes and seconds per move, `10+5` or `0.5`, or a name from `clocks` in `GET /engine`. Without it there is no clock'
                 tidy: {type: boolean, default: true, description: '`false`: the motors stay off, a person sets up the pieces'}
+                online:
+                  type: boolean
+                  default: false
+                  description: 'The game is played on a chess server, and a program passes the moves on. Simon neither plays nor gives hints, whatever his settings say. The same position five times ends the game, not three times, and `POST /game/finish` tells how it ended'
                 white: {$ref: '#/components/schemas/PlayerName'}
                 black: {$ref: '#/components/schemas/PlayerName'}
             examples:
@@ -492,6 +496,31 @@ paths:
         '200': {$ref: '#/components/responses/Ok'}
         '409':
           description: '`draw_declined`, `engine_turn`, `game_over`, `no_moves` or `show_runs`'
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+  /game/finish:
+    post:
+      tags: [Game]
+      operationId: finishOnline
+      summary: Tell how a game on a server has ended
+      description: Only for a game that began with `online`. Mate and stalemate the board sees itself.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [result]
+              properties:
+                result: {type: string, enum: [repetition, fifty_moves, material, time, resigned, agreed]}
+                winner: {type: string, enum: [white, black], description: 'Needed for `resigned`, possible for `time`, else a draw'}
+            example: {result: time, winner: white}
+      responses:
+        '200': {$ref: '#/components/responses/Ok'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '409':
+          description: '`not_online`, `game_over` or `no_moves`'
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -1122,12 +1151,14 @@ components:
         - bad_pgn
         - bad_position
         - bad_repeat
+        - bad_result
         - bad_side
         - bad_sound
         - bad_speed
         - bad_square
         - bad_ssid
         - bad_time
+        - bad_winner
         - board_differs
         - body_must_be_an_object
         - busy
@@ -1145,9 +1176,11 @@ components:
         - not_confirmed
         - not_found
         - not_homed
+        - not_online
         - not_over
         - not_paused
         - occupied
+        - online_game
         - out_of_range
         - queue_full
         - safe_mode
@@ -1268,7 +1301,7 @@ components:
         features:
           type: array
           items: {type: string}
-          description: 'What this firmware has beyond version 0.4.1: `ply` the number of the half-move, `lease` the call `/lease`, `alive` the sign of life, `times` the fields `at_ms` and `took_ms` in the events'
+          description: 'What this firmware has beyond version 0.4.1: `ply` the number of the half-move, `lease` the call `/lease`, `alive` the sign of life, `times` the fields `at_ms` and `took_ms` in the events, `online` games on a server'
         lease: {$ref: '#/components/schemas/Lease'}
     Lease:
       type: [object, 'null']
@@ -1324,6 +1357,8 @@ components:
         from: {type: string}
         to: {type: string}
         paused: {type: boolean, description: Simon waits because of `/stop`}
+        online: {type: boolean, description: 'The game is played on a server, see `POST /game/new`'}
+        resumed: {type: boolean, description: 'The board was switched off during this game, and nobody has moved since. The clock waits as long'}
         sensor_test: {type: boolean}
         show:
           type: object

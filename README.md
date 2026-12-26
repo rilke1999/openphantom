@@ -49,6 +49,8 @@ It saves a backup first if you like, and it also has a console, every request of
 - **Change sides** without turning the board: the motors carry every piece to the other end.
 - **The king** trembles in check, and his square on the page turns red. Mated, he shakes and leaves the board.
 - **Beeps** for a move that is not legal, and when the time is up.
+- **Play on Lichess:** against anybody, a friend or the computer there. The motors make the other player's moves, you make yours by hand ([how](docs/LICHESS.md)).
+- **A game goes on after the board was switched off**, with its clock and the taken pieces.
 - **Games are kept** on the board, about 120 of them. Open one on the page to look through it and review it, or download it as PGN, with the names of the players if you give them.
 - **With the original Phantom app** instead: [Bluetooth mode](docs/BLUETOOTH.md), without web page and Simon. The app's show of famous games
   runs there too.

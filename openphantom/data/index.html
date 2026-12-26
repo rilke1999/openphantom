@@ -109,8 +109,9 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0 0 12px}dd{m
    <div id="tools">
     <details class="menu"><summary>Game</summary><div>
      <button id="newbtn" aria-expanded="false" onclick="openNew()">New game</button>
+     <button id="onlinebtn" aria-expanded="false" onclick="openOnline()">Play on Lichess</button>
      <button id="swap" aria-expanded="false" onclick="openSides()" hidden>Change sides</button>
-     <button id="undo" onclick="post('/game/takeback')" hidden>Take back</button>
+     <button id="undo" onclick="net?netAsk('takeback/yes','Asked to take it back'):post('/game/takeback')" hidden>Take back</button>
      <button id="drawbtn" onclick="offerDraw()" hidden>Offer a draw</button>
      <button id="resign" onclick="resign()" hidden>Resign</button>
      <button onclick="openPlayer()">Replay a game (PGN)</button>
@@ -167,6 +168,23 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0 0 12px}dd{m
     <label id="fenrow" hidden>Position as FEN<input name="fen" autocorrect="off" autocapitalize="off" spellcheck="false"></label>
     <label>The motors set up the pieces<input type="checkbox" name="tidy" checked></label>
     <div class="btns"><button class="main" id="start"></button><button type="button" onclick="openNew(false)">Cancel</button></div>
+   </section></form>
+   <form id="online" hidden onsubmit="li.user?liFind(this.elements):liLogin(this.elements);return false"><section>
+    <h2 tabindex="-1">Play on Lichess</h2>
+    <div id="likey"><p>Play people all over the world on this board. You need a free account on lichess.org and a key that lets this page play for you:</p>
+     <p><a href="https://lichess.org/account/oauth/token/create?scopes[]=board:play&amp;description=OpenPhantom" target="_blank" rel="noopener">Make a key on lichess.org</a>, change nothing there, and copy the key into this field.</p>
+     <label>Key<input name="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="200"></label>
+     <p class="mut">This browser keeps the key, the board never gets it. It can play games in your name and nothing else. The way between this page and the board is not encrypted, so use it at home only.</p>
+     <div class="btns"><button class="main">Log in</button><button type="button" onclick="openOnline(false)">Cancel</button></div></div>
+    <div id="liplay" hidden><p id="liuser" class="mut"></p>
+     <label>Play against<select name="whom" onchange="liDraw()"><option value="any">Anybody</option><option value="friend">A friend</option><option value="ai">The computer of Lichess</option></select></label>
+     <label id="lifriend">Name on Lichess<input name="friend" maxlength="30" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+     <label id="lilevel">Strength<select name="level"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></label>
+     <label>Time<select name="time"><option value="10+0">10 min</option><option value="10+5">10 min + 5 s</option><option value="15+10" selected>15 min + 10 s</option><option value="30+0">30 min</option><option value="30+20">30 min + 20 s</option><option value="60+30">60 min + 30 s</option></select></label>
+     <label id="licolour">You play<select name="colour"><option value="random">Either colour</option><option value="white">White</option><option value="black">Black</option></select></label>
+     <label id="lirated">Rated<input type="checkbox" name="rated"></label>
+     <p class="mut">The motors take a few seconds for each move of the other player, on your clock. Simon and his hints are off: Lichess forbids any help.</p>
+     <div class="btns"><button class="main" id="lifind">Start</button><button type="button" onclick="openOnline(false)">Close</button><button type="button" onclick="liForget()">Forget the key</button></div></div>
    </section></form>
    <details id="events" hidden><summary>Events</summary><pre id="log" tabindex="0" aria-label="Events"></pre></details>
   </div>
@@ -313,7 +331,7 @@ async function refresh(what=STATUS|GAME){
     if(st.uptime_s<up){const old=ws;ws=null;if(old&&old.close){old.onclose=null;old.close();}due|=ALL;openWs();}
    }
    if(w&BOARD)matrix=(await get('/board')).matrix;
-   if(w&GAME){game=await get('/game');clockAt=Date.now();record();}
+   if(w&GAME){game=await get('/game');clockAt=Date.now();record();if(net)netSync();}
    if(w&ENGINE||!eng){eng=await get('/engine');showMode();}
    misses=0;
   }catch(e){
@@ -354,10 +372,11 @@ const side=w=>w?'White':'Black',level=()=>eng.settings.find(s=>s.name==='level')
 let how={};
 try{how=JSON.parse(localStorage.how)||{};}catch(e){}
 const keepHow=()=>{try{localStorage.how=JSON.stringify(how);}catch(e){}};
-const simon=()=>eng&&eng.enabled?eng.side:'',mine=()=>!simon()&&how.me&&how[other(how.me)]==='board'?how.me:'',other=c=>c==='white'?'black':'white';
+const simon=()=>eng&&eng.enabled&&!game.online?eng.side:'',mine=()=>net?net.me:!simon()&&how.me&&how[other(how.me)]==='board'?how.me:'',other=c=>c==='white'?'black':'white';
 const nm=w=>!simon()&&game[w?'white':'black']||side(w);
 const flip=()=>turned!==(simon()?simon()==='white':mine()?mine()==='black':!!game.turned);
 async function playMove(move){
+ if(net&&game.turn!==net.me){toast('It is '+net.other+"'s turn.",true);return false;}
  const c=game.turn,ok=await post('/game/move',{move,ply:game.ply});
  if(ok&&!simon()){how.me=how.me&&how.me!==c?'':c;keepHow();}
  return ok;
@@ -451,6 +470,7 @@ addEventListener('keydown',e=>{
 });
 async function askHint(){sel=null;look=null;if(kept)closeKept();if(await post('/game/hint'))$('hint').disabled=true;}
 async function offerDraw(){
+ if(net)return await sure('Offer '+net.other+' a draw?','Offer a draw')&&net&&netAsk('draw/yes','Offered');
  if(!simon()){if(await sure('Do both players agree on a draw?','Agree on a draw'))post('/game/draw');return;}
  if(await sure('Offer Simon a draw? He decides by how his last move looked to him.','Offer a draw'))post('/game/draw');
 }
@@ -482,6 +502,7 @@ async function sayMove(i){
 // --- Replaying games: the famous ones, those the board has kept, or a PGN file
 let files=[];
 async function openPlayer(){
+ if(net)return toast('End the game on Lichess first.',true);
  files=[];$('pfile').value='';$('perr').textContent='';
  const o=(v,t)=>el('option',{value:v},t),g=(t,a)=>el('optgroup',{label:t},...a);
  try{
@@ -547,6 +568,7 @@ function drawPlayer(){
 const canTidy=()=>st.homed&&!st.safe_mode&&(matrix?!extra.length&&miss.length<3:game.board_matches);
 const tidyUp=()=>post('/game/new',{clock:game.clock?game.clock.name:''});
 async function resign(){
+ if(net)return netResign();
  const t=simon()?'Resign this game?':side(game.turn==='white')+' resigns?';
  const a=canTidy()?await sure(t+' The motors can put all pieces back afterwards, the taken ones too.','Resign and tidy up','Only resign'):await sure(t,'Resign');
  if(a&&await post('/game/resign',mine()?{side:mine()}:{})&&a===true&&canTidy())tidyUp();
@@ -576,7 +598,7 @@ function draw(){
  if(look>rec.m.length)look=kept?rec.m.length:null;        // the list has become shorter
  const on=!locked&&!misses&&game.fen,W=game.turn==='white',S=simon(),his=S===game.turn,over=game.result!=='ongoing',l=game.last_move,byS=game.last_by==='engine';
  document.body.className=look===null?'':'look';drawEdit();$('dot').className=on?'on':'';$('wrap').className=on?'':'off';
- $('hint').hidden=!on||over||his||!!game.show||!eng||!eng.ready||!!game.sensor_test;$('hint').disabled=!!(game.hint&&(game.hint.thinking||game.hint.move));
+ $('hint').hidden=!on||over||his||game.online||!!game.show||!eng||!eng.ready||!!game.sensor_test;$('hint').disabled=!!(game.hint&&(game.hint.thinking||game.hint.move));
  text('head',locked?'Log in to play':misses>1?busy?'The board is busy':'No connection to the board':!game.fen?'Connecting to the board':
   game.winner?({time:'Time is up: ',resigned:'Resigned: '}[game.result]||'Checkmate: ')+(!S?nm(game.winner==='white')+' wins':S===game.winner?'Simon wins':'you win'):game.result==='time'?'Time is up: draw, there is nothing left to win with':over?'Draw: '+({agreed:'agreed by both',material:'not enough pieces to mate'}[game.result]||game.result.replace('_',' ')):
   game.sorting==='running'&&st.homed?'Carrying the pieces':game.show?(game.show.paused?'Replay, paused':'Replay'):PHASE[st.state]?(byS&&st.state==='moving'?'Simon is moving':PHASE[st.state]):
@@ -589,9 +611,9 @@ function draw(){
   text('head',kept.white+' \u2013 '+kept.black);
   text('sub',({'1-0':'White won','0-1':'Black won','1/2-1/2':'Draw'}[kept.result]||'Not finished')+(kept.date[0]==='?'?'':', '+kept.date.replace(/\./g,'-')));
  }
- $('swap').hidden=!!kept||over||game.sorting==='running'||(!S&&st.safe_mode);if($('swap').hidden&&!$('sides').hidden)openSides(false);
+ $('swap').hidden=!!kept||over||!!game.online||game.sorting==='running'||(!S&&st.safe_mode);if($('swap').hidden&&!$('sides').hidden)openSides(false);
  const m=san.length===rec.m.length?san:rec.m.map(pretty),k=$('moves');
- $('resign').hidden=$('undo').hidden=!!kept||over||!game.moves||!!game.show;$('drawbtn').hidden=$('resign').hidden||his;$('lichess').hidden=!san.length;$('reviewbtn').hidden=!!game.show||!eng||!eng.ready||!rec.m.length||rev.running||rev.v.length===rec.m.length||!kept&&!over;
+ $('resign').hidden=$('undo').hidden=!!kept||over||!game.moves||!!game.show;$('drawbtn').hidden=$('resign').hidden||his;$('lichess').hidden=!san.length||!!game.online&&!over;$('resign').textContent=net&&net.moves.length<2?'Break off':'Resign';$('reviewbtn').hidden=!!game.show||!eng||!eng.ready||!rec.m.length||rev.running||rev.v.length===rec.m.length||!kept&&!over;
  // The piece in front of its move; a letter tells which, none is a pawn. Black may have begun
  const one=i=>{const x=m[i];return x?el('button',{type:'button',className:(i===shown()-1?'at ':'')+(rev.v[i]||''),onclick:()=>lookAt(i+1)},...(m===san?[el('i',{className:(i+odd())%2?'pb':'pw',ariaHidden:'true'},glyph(/^[KQRBN]/.test(x)?x[0]:x[0]==='O'?'k':'p'))]:[]),x,...(MARK[rev.v[i]]?[el('u',{title:MARK[rev.v[i]][1]},MARK[rev.v[i]][0])]:[])):el('span',{},i<0?'\u2026':'');};
  const id=m+'|'+shown()+'|'+rev.v;
@@ -619,13 +641,13 @@ function players(p){
 // The board keeps the time; the page counts on from what it said last
 let clockAt=0;
 function drawClocks(){
- const c=game.clock,gone=c&&c.running?Date.now()-clockAt:0;
+ const c=net?netClock():game.clock,turn=c&&c.turn||game.turn,gone=c&&c.running?Date.now()-(c.at||clockAt):0;
  for(const [id,name] of [['cw','white'],['cb','black']]){
-  const e=$(id);$('clocks').hidden=!c;$('setclock').hidden=!!c||!!game.show||!game.fen;if(!c)continue;
-  const ms=Math.max(0,c[name+'_ms']-(game.turn===name?gone:0)),t=Math.ceil(ms/1000),p=x=>(''+x).padStart(2,0);
+  const e=$(id);$('clocks').hidden=!c;$('setclock').hidden=!!c||!!game.show||!game.fen||!!game.online;if(!c)continue;
+  const ms=Math.max(0,c[name+'_ms']-(turn===name?gone:0)),t=Math.ceil(ms/1000),p=x=>(''+x).padStart(2,0);
   const now=t>=3600?Math.floor(t/3600)+':'+p(Math.floor(t/60)%60)+':'+p(t%60):Math.floor(t/60)+':'+p(t%60);
   if(e.textContent!==now)e.textContent=now;
-  e.parentNode.classList.toggle('low',ms<20000);e.parentNode.classList.toggle('runs',game.turn===name&&game.result==='ongoing');
+  e.parentNode.classList.toggle('low',ms<20000);e.parentNode.classList.toggle('runs',turn===name&&game.result==='ongoing');
  }
 }
 setInterval(drawClocks,200);
@@ -694,6 +716,8 @@ function notes(){
   else if(!st.homed)add('The board has to find its zero point before it can move pieces.',0,...home);
  }
  if(game.paused&&idle&&can&&simon()===game.turn&&game.result==='ongoing')add('Simon waits because of Stop.',0,'Go on',()=>post('/engine').then(()=>refresh(GAME)));
+ netNotes(add);
+ if(game.resumed&&!kept&&!net)add('The board was switched off during this game. It goes on here'+(game.clock?', the clock with the next move':'')+'.',0,'New game',openNew);
  if(kept)add('A kept game'+(look&&MARK[rev.v[look-1]]?'. '+(san[look-1]||'')+': '+MARK[rev.v[look-1]][1].toLowerCase()+', better was '+named(rec.at[look-1],rev.better[look-1]):'')+'. The real pieces stay where they are.',0,'Close it',closeKept);
  else if(look!==null)add(look?'This is the position after '+(1+((look-1+odd())>>1))+((look-1+odd())%2?'... ':'. ')+(san[look-1]||pretty(rec.m[look-1]))+(MARK[rev.v[look-1]]?': '+MARK[rev.v[look-1]][1].toLowerCase()+'. Better was '+named(rec.at[look-1],rev.better[look-1])+'.':'.')+' The real pieces stay where they are.':'This is where the game began. The real pieces stay where they are.',0,'Back to the game',()=>lookAt(1e6));
  if(hold)add('This page has the board. Others can only watch.',0,'Give it back',giveBack);
@@ -715,7 +739,7 @@ function notes(){
   else if(!extra.length)add('The board does not see the piece'+on+'. Put it in the middle of its square, or finish your move.',0,can&&'Centre pieces',()=>post('/centre'));
   else add((fitted===game.fen?'Not a legal move. ':'')+'There should be '+(miss.length?'a piece'+on+' and none':'no piece')+' on '+extra.join(', ')+'.');
  }
- if(game.fen&&game.result!=='ongoing'&&idle&&canTidy()&&game.moves&&!game.show)add('The game is over.',0,'Tidy up, new game',tidyUp);
+ if(game.fen&&game.result!=='ongoing'&&idle&&canTidy()&&game.moves&&!game.show&&!net)add('The game is over.',0,'Tidy up, new game',tidyUp);
  if(game.fen&&game.result!=='ongoing'&&!$('reviewbtn').hidden&&look===null&&!kept)add('Simon can go through the game and mark the mistakes.',0,'Review the game',review);
  if(st.safe_mode)add("Safe mode: the board never moves pieces. Make Simon's moves by hand.");
  const key=n.map(x=>x[0]+x[2]).join();
@@ -724,6 +748,8 @@ function notes(){
  $('notes').replaceChildren(...n.map(([t,bad,b,f,b2,f2])=>el('div',{className:'note '+(bad?'bad':'')},el('span',{},t),b?btn(b,f,'main'):'',b2?btn(b2,f2):'')));
 }
 function openNew(on=$('new').hidden){
+ if(on&&net)return toast('End the game on Lichess first.',true);
+ if(on&&!$('online').hidden)openOnline(false);
  const f=$('new').elements,lv=eng&&level();
  $('new').hidden=!on;$('newbtn').setAttribute('aria-expanded',on);
  if(edit){edit=null;draw();}
@@ -767,7 +793,7 @@ function ownClock(){const f=$('new').elements;$('own').hidden=f.clock.value!=='o
 // Names: this browser remembers them, the board writes them into the game
 let names={};
 try{names=JSON.parse(localStorage.names)||{};}catch(e){}
-function fillNames(f){f.me.value=names.me||simon()&&(game[other(simon())]||game[simon()])||'';f.white.value=game.white||names.white||'';f.black.value=game.black||names.black||'';}
+function fillNames(f){f.me.value=names.me||simon()&&(game[other(simon())]||game[simon()])||'';for(const c of ['white','black'])f[c].value=!game.online&&game[c]||names[c]||'';}
 function takeNames(f,solo,you){
  for(const k of solo?['me']:['white','black'])names[k]=f[k].value.trim();
  try{localStorage.names=JSON.stringify(names);}catch(e){}
@@ -977,13 +1003,337 @@ async function savePassword(f){
  else if(await post('/password',{password:f.own.value})){$('pwform').reset();toast('Password saved. Log in as "phantom".');}}
 async function removePassword(){if(await sure('Remove the password?','Remove')&&await post('/password',{password:''}))toast('Password removed');}
 async function resetAll(){if(await sure('Erase all settings, the network and the password?','Erase')&&await post('/reset',{confirm:true}))toast('Erased. The board restarts.');}
+// --- Games on lichess.org (docs/LICHESS.md). The page is the go-between: it follows the game there, lets the motors make
+// the other player's moves, and sends the moves made here. The board itself never talks to Lichess and never gets the key
+const LI='https://lichess.org';
+let li={key:'',on:false,user:'',games:{},asks:{},wait:null},net=null;
+try{li.key=localStorage.lichess||'';}catch(e){}
+const keepLi=(k,v)=>{try{if(v)localStorage[k]=v;else delete localStorage[k];}catch(e){}};
+// {ok, status, error}; status 0 = no answer. form: sent as a web form
+async function liPost(p,form){
+ try{
+  const r=await fetch(LI+p,{method:'POST',headers:{Authorization:'Bearer '+li.key},body:new URLSearchParams(form||{}),signal:AbortSignal.timeout(15000)}),j=await r.json().catch(()=>({}));
+  return {ok:r.ok,status:r.status,error:r.ok?'':liError(r.status,j.error),...(r.ok?{data:j}:{})};
+ }catch(e){return {ok:false,status:0,error:'Lichess did not answer'};}
+}
+const liError=(s,e)=>s===401?'Lichess does not know this key':s===403?'This key may not play games':s===429?'Lichess wants a pause of a minute':typeof e==='string'?e:e?Object.values(e).flat().join(', '):'Lichess says '+s;
+// One JSON object a line, for as long as Lichess keeps the line open. An empty line now and then says that it is alive
+async function liLines(p,each,stop,o={}){
+ let last=Date.now();
+ const quiet=setInterval(()=>{if(Date.now()-last>30000)stop.abort();},5000);
+ try{
+  const r=await fetch(LI+p,{...o,headers:{Authorization:'Bearer '+li.key},signal:stop.signal});
+  if(!r.ok){const e=Error(liError(r.status,(await r.json().catch(()=>({}))).error));e.status=r.status;throw e;}
+  const from=r.body.getReader(),d=new TextDecoder();let rest='';
+  for(;;){
+   const {done,value}=await from.read();if(done)return;
+   last=Date.now();rest+=d.decode(value,{stream:true});
+   const l=rest.split('\n');rest=l.pop();
+   for(const x of l)if(x.trim())each(JSON.parse(x));
+  }
+ }finally{clearInterval(quiet);}
+}
+// What reaches this player: games that begin, invitations
+let liEvents=null;
+async function liListen(){
+ if(liEvents||!li.on)return;
+ let pause=2000;
+ while(li.on){
+  const at=Date.now();liEvents=new AbortController();
+  try{li.games={};li.asks={};await liLines('/api/stream/event',liEvent,liEvents);li.lost='';}
+  catch(e){if(!li.on)break;if(e.status===401||e.status===403){liOff();toast(e.message+'.',true);break;}li.lost=e.status?e.message:'No connection to Lichess';}
+  draw();
+  pause=Date.now()-at>20000?2000:Math.min(pause*2,60000);      // another page with the same key closes this line: no quarrel
+  await sleep(pause);
+ }
+ liEvents=null;
+}
+function liEvent(m){
+ li.lost='';
+ const g=m.game,c=m.challenge;
+ if(m.type==='gameStart'&&g.compat&&g.compat.board){
+  li.games[g.gameId]=g;
+  if(li.wait&&g.speed!=='correspondence'&&!li.wait.old.includes(g.gameId)&&li.wait.go){liEndWait(true);netOpen(g.gameId);}
+ }
+ if(m.type==='gameFinish'){delete li.games[g.gameId];if(net&&net.id===g.gameId&&g.ratingDiff)net.diff=g.ratingDiff;}
+ if(m.type==='challenge'&&c.challenger&&c.challenger.id!==li.user.toLowerCase()&&m.compat&&m.compat.board)li.asks[c.id]=c;
+ if(m.type==='challengeCanceled'||m.type==='challengeDeclined')delete li.asks[c.id];
+ if(m.type==='challengeDeclined'&&li.wait){liEndWait();toast((c.destUser?c.destUser.name:'The other player')+' declines. '+(c.declineReason||''),true);}
+ draw();
+}
+function liOff(){li.on=false;if(liEvents)liEvents.abort();liEndWait();li.games={};li.asks={};}
+async function liLogin(f){
+ const k=f.key.value.trim(),was=li.key;if(!k)return;
+ li.key=k;
+ try{
+  const r=await fetch(LI+'/api/account',{headers:{Authorization:'Bearer '+k},signal:AbortSignal.timeout(15000)});
+  if(!r.ok)throw Error(liError(r.status));
+  li.user=(await r.json()).username;keepLi('lichess',k);f.key.value='';liListen(li.on=true);
+ }catch(e){li.key=was;toast((e.name==='Error'?e.message:'Lichess did not answer')+'.',true);}
+ liDraw();
+}
+async function liForget(){
+ if(net)return toast('End the game first.',true);
+ if(!await sure('Forget the key in this browser, and make it useless on Lichess as well?','Forget it'))return;
+ fetch(LI+'/api/token',{method:'DELETE',headers:{Authorization:'Bearer '+li.key}}).catch(()=>{});
+ liOff();li.key=li.user='';keepLi('lichess','');liDraw();
+}
+async function openOnline(on=$('online').hidden){
+ $('online').hidden=!on;$('onlinebtn').setAttribute('aria-expanded',on);
+ if(!on){if(!net&&!li.wait)liOff();draw();return $('onlinebtn').focus();}
+ if($('new').hidden===false)openNew(false);
+ liDraw();$('online').querySelector('h2').focus();$('online').scrollIntoView({block:'nearest'});
+ if(li.key&&!li.user)try{
+  const r=await fetch(LI+'/api/account',{headers:{Authorization:'Bearer '+li.key},signal:AbortSignal.timeout(15000)});
+  if(r.ok)li.user=(await r.json()).username;else if(r.status===401){li.key='';keepLi('lichess','');toast('Lichess does not know the key any more. Make a new one.',true);}
+ }catch(e){toast('Lichess did not answer. Is there internet?',true);}
+ if(li.user){li.on=true;liListen();}
+ liDraw();
+}
+function liDraw(){
+ const f=$('online').elements,a=f.whom.value;
+ $('likey').hidden=!!li.user;$('liplay').hidden=!li.user;
+ text('liuser',li.user?'Logged in as '+li.user+'.':'');
+ $('lifriend').hidden=a!=='friend';$('lilevel').hidden=a!=='ai';$('licolour').hidden=a==='any';$('lirated').hidden=a==='ai';
+ $('lifind').disabled=!!li.wait||!!net;
+}
+// The pieces first: setting them up takes minutes, and on Lichess the clock would run
+async function netReady(names={}){
+ if(game.online&&!game.moves&&game.result==='ongoing'&&netStands())return true;
+ if(!game.online||game.moves||game.result!=='ongoing')if(!await post('/game/new',{online:true,white:'',black:'',...names}))return false;
+ for(let i=0;li.wait||net;i++){
+  try{st=await get('/status');game=await get('/game');}catch(e){await sleep(1000);continue;}
+  if(netStands())return true;
+  const w=li.wait,t=!st.homed&&!st.busy?'The board has to find its zero point first.':!st.busy&&!game.sorting&&i>4?'Not all pieces stand right yet. Put them on their squares, then it goes on.':'The board sets up the pieces first.';
+  if(w&&w.text!==t){w.text=t;draw();}else if(i%20===10)draw();
+  await sleep(700);
+ }
+ return false;
+}
+const netStands=()=>!!st.safe_mode||st.homed&&!st.busy&&!st.queue_len&&!game.sorting&&game.board_matches;
+// The games that run there now; null = no answer
+async function liPlaying(){
+ try{const r=await fetch(LI+'/api/account/playing',{headers:{Authorization:'Bearer '+li.key},signal:AbortSignal.timeout(15000)});return r.ok?(await r.json()).nowPlaying.filter(g=>g.speed!=='correspondence').map(g=>g.gameId):null;}
+ catch(e){return null;}
+}
+async function liFind(f){
+ if(li.wait||net)return;
+ if(game.moves&&game.result==='ongoing'&&!game.online&&!await sure('The game on the board ends for this one. The board keeps it, unfinished.','Go on'))return;
+ const [min,sec]=f.time.value.split('+').map(Number),whom=f.whom.value,rated=f.rated.checked,color=f.colour.value,friend=f.friend.value.trim();
+ if(whom==='friend'&&!/^[\w-]{2,30}$/.test(friend))return toast('Type the name of your friend on Lichess.',true);
+ const w=li.wait={old:Object.keys(li.games),stop:new AbortController(),go:false,text:'The board sets up the pieces first.'};
+ if(simon())sel=null;
+ liDraw();draw();
+ if(!await netReady()||li.wait!==w){if(li.wait===w)liEndWait();return;}
+ const now=await liPlaying();if(li.wait!==w)return;
+ if(!now){liEndWait();return toast('Lichess did not answer.',true);}
+ w.old=now;w.go=true;
+ w.text=whom==='any'?'Looking for a player for '+min+'+'+sec+'.':whom==='ai'?'The game begins.':'Waiting for '+friend+' to accept.';draw();
+ const clock={'clock.limit':min*60,'clock.increment':sec};
+ try{
+  if(whom==='ai'){
+   const r=await liPost('/api/challenge/ai',{level:f.level.value,color,...clock});if(!r.ok)throw Error(r.error);
+   if(li.wait===w){liEndWait(true);netOpen(r.data.id);}
+  }else if(whom==='friend'){
+   let why='';
+   await liLines('/api/challenge/'+encodeURIComponent(friend),x=>{const c=x.challenge||x;if(c.id)w.id=c.id;if(x.done)why=x.done;},w.stop,{method:'POST',body:new URLSearchParams({rated,color,...clock,keepAliveStream:true})});
+   await sleep(3000);
+   if(li.wait===w&&why!=='accepted'){liEndWait();toast(friend+' has not accepted.',true);}
+  }else while(li.wait===w){                             // it ends when somebody has been found, or after a while
+   await liLines('/api/board/seek',()=>{},w.stop,{method:'POST',body:new URLSearchParams({rated,time:min,increment:sec})});
+   // Found? The other line may be down, and two games at once would be bad
+   for(;li.wait===w;await sleep(3000)){
+    await sleep(1500);const g=await liPlaying(),id=g&&g.find(x=>!w.old.includes(x));
+    if(li.wait!==w)return;
+    if(id){liEndWait(true);netOpen(id);return;}
+    if(g)break;
+   }
+  }
+ }catch(e){if(li.wait===w){liEndWait();toast((e.status||e.name==='Error'?e.message:'No connection to Lichess')+'.',true);}}
+}
+function liEndWait(found){
+ const w=li.wait;li.wait=null;if(!w)return;
+ if(!found&&!net&&game.online&&!game.moves)post('/game/new',{white:'',black:''});      // or Simon would stay silent
+ w.stop.abort();liDraw();draw();
+}
+function liCancel(){const w=li.wait;liEndWait();if(w&&w.id)liPost('/api/challenge/'+w.id+'/cancel');}
+async function liAccept(c){
+ if(li.wait||net)return;
+ const w=li.wait={old:Object.keys(li.games),stop:new AbortController(),go:false,text:'The board sets up the pieces first.'};draw();
+ if(!await netReady()||li.wait!==w){if(li.wait===w)liEndWait();return;}
+ w.go=true;delete li.asks[c.id];
+ const r=await liPost('/api/challenge/'+c.id+'/accept');
+ if(!r.ok){liEndWait();toast(r.error+'.',true);}
+ else if(li.wait===w){liEndWait(true);netOpen(c.id);}
+}
+function liDecline(c){delete li.asks[c.id];liPost('/api/challenge/'+c.id+'/decline',{reason:'later'});draw();}
+
+// The running game there: net = {id, me, moves, w, b (ms left), at (when), status, state, names}
+async function netOpen(id,asked=true){           // asked: a person wants it now, so it may take the board from others
+ if(net)return;
+ const n=net={id,asked,me:'',moves:[],w:0,b:0,at:Date.now(),status:'started',state:{}};
+ keepLi('liGame',id);$('online').hidden=true;$('onlinebtn').setAttribute('aria-expanded',false);liDraw();draw();
+ if('wakeLock' in navigator)navigator.wakeLock.request('screen').then(l=>n.lock=l,()=>{});
+ let pause=1000;
+ while(net===n&&n.status==='started'){
+  n.stop=new AbortController();
+  try{await liLines('/api/board/game/stream/'+id,m=>{pause=1000;netState(n,m);},n.stop);}
+  catch(e){if(net!==n)return;if(e.status===404||e.status===401||e.status===400){netClose();return toast(e.status===404?'Lichess does not know this game.':e.message+'.',true);}}
+  if(net!==n||n.status!=='started')break;
+  n.live=false;draw();await sleep(pause);pause=Math.min(pause*2,15000);
+ }
+}
+// King takes own rook, as some write castling
+const castled=(m,p)=>{const c=p[m.slice(0,2)];return c&&'Kk'.includes(c)&&p[m.slice(2,4)]===(c==='K'?'R':'r')?m.slice(0,2)+(m[2]>m[0]?'g':'c')+m[1]:m;};
+function netState(n,m){
+ if(m.type==='gameFull'){
+  const who=p=>p.aiLevel?'Lichess level '+p.aiLevel:(p.name||'Anonymous')+(p.rating?' ('+p.rating+')':'');
+  n.fen=m.initialFen&&m.initialFen!=='startpos'?m.initialFen:'';n.names={white:who(m.white),black:who(m.black)};n.clock=!!m.clock;
+  n.me=(m.white.id||'')===li.user.toLowerCase()?'white':'black';n.other=n.names[other(n.me)].replace(/ \(\d+\)$/,'');
+  n.live=true;n.doubt=false;how={me:n.me,[n.me]:'page',[other(n.me)]:'board'};m=m.state;
+ }
+ if(m.type==='opponentGone'){n.gone=m.gone?Date.now()+1000*(m.claimWinInSeconds||0):0;n.left=m.gone;}
+ if(m.type==='gameState'){
+  let p=squares(n.fen||START);const l=words(m.moves).map(x=>{const y=castled(x,p);p=after(p,y);return y;});
+  // Fewer moves than before: taken back, or only an older message that has overtaken a newer one
+  n.shrunk=l.length<n.moves.length?n.shrunk||Date.now():0;
+  if(l.length>=n.moves.length||n.shrunk){n.moves=l;}
+  Object.assign(n,{w:m.wtime,b:m.btime,at:Date.now(),status:m.status==='created'?'started':m.status,winner:m.winner||'',state:m});
+  if(m.expiration&&l.length<2)n.first=Date.now()+m.expiration.millisToMove-m.expiration.idleMillis;else n.first=0;
+ }
+ draw();netSync();
+}
+// The board and Lichess to the same moves. Called after everything that happens; one at a time
+let syncing=false,syncMore=false,syncTimer;
+async function netSync(){
+ if(syncing){syncMore=true;return;}
+ syncing=true;let again=0;
+ try{do{syncMore=false;again=await netStep(net);}while(net&&(syncMore||again===1));}catch(e){again=1500;}
+ syncing=false;clearTimeout(syncTimer);
+ if(net&&again)syncTimer=setTimeout(netSync,again);
+}
+// Returns 0 = all is said, 1 = at once again, else the pause in ms
+async function netStep(n){
+ if(!n||!n.me)return 0;
+ const order=async(p,b)=>{const r=await send(p,{...b,...(hold?{lease:hold}:{})}),j=await r.json();if(j.error==='lease_held')hold='';return j.error||'';};
+ const g=await get('/game'),b=await get('/game/moves');
+ if(net!==n)return 0;
+ // The board gives the moves of its record; a very long game has several
+ const from=g.ply-g.moves,A=n.moves,L=A.slice(from),B=words(b.moves);let p=0;while(p<L.length&&p<B.length&&L[p]===B[p])p++;
+ const mine=i=>((i+from+(/ b /.test(n.fen)?1:0))%2===0)===(n.me==='white'),over=n.status!=='started',more=p===L.length&&B.length===p+1;
+ // Is this the game on the board? Before the first step it may be another one, even one that somebody is playing
+ const fits=g.online&&(n.begun||p>=B.length-2&&(!n.fen||from||b.fen===n.fen)&&(g.result==='ongoing'||over||more));
+ if(!fits){
+  if(over){netClose();toast('Your game on Lichess is over.');return 0;}
+  if(!n.back&&(n.begun||g.result==='ongoing'&&g.moves)){n.away=true;draw();return 0;}
+ }
+ if(!n.leased){n.leased=true;if(!hold)await lease(n.asked?{take:true}:{});}
+ let e='';
+ if(!fits){
+  if(e=await order('/game/new',{online:true,...(n.fen?{fen:n.fen}:{}),...n.names})){if(n.stuck!==e){n.stuck=e;draw();}return 2000;}
+  n.begun=true;n.back=n.away=false;return 1;
+ }
+ if(!n.begun){n.begun=true;n.back=false;await order('/game/players',n.names);}
+ if(p<B.length&&!(more&&mine(p)&&!over&&!n.shrunk)){
+  // More on the board than there: taken back, or a move out of turn. First make sure that no message is late
+  if(g.result!=='ongoing')return over?netEnd(n,true):0;
+  if(n.shrunk&&Date.now()-n.shrunk<2500)return 600;
+  if(more&&!mine(p)&&!n.shrunk&&!over)toast('It is '+n.other+"'s turn.",true);
+  e=await order('/game/takeback',{moves:B.length-p,ply:g.ply});
+  if(!e){n.shrunk=0;n.stuck='';return 700;}
+ }else if(B.length<L.length){
+  if(g.result!=='ongoing')return over?netEnd(n,true):0;
+  e=await order('/game/move',{move:L[B.length],ply:g.ply});
+  if(!e){n.stuck='';return 1;}
+ }else if(more){
+  if(n.doubt)return 0;                                  // the line there comes back first and says what it knows
+  const which=g.ply+B[p];
+  const r=await liPost('/api/board/game/'+n.id+'/move/'+B[p]);
+  if(net!==n)return 0;
+  if(r.ok){if(n.moves===A)n.moves=[...A,B[p]];return 0;}
+  if(n.moves!==A)return 1;                              // it has arrived meanwhile
+  // No answer, or the first no: a browser may send twice what it got no answer to, and the second one is refused. So ask
+  // Lichess for the whole game; if the move is not in it, it is sent once more
+  if(!r.status||r.status===429||n.refused!==which){
+   if(r.status&&r.status!==429)n.refused=which;
+   n.doubt=true;setTimeout(()=>n.stop.abort(),r.status===429?60000:100);draw();return 0;
+  }
+  toast('Lichess refuses this move: '+r.error+'.',true);
+  e=await order('/game/takeback',{moves:1,ply:g.ply});
+ }else if(over)return netEnd(n,g.result!=='ongoing');
+ else{n.stuck='';return 0;}
+ if(n.stuck!==e){n.stuck=e;draw();}
+ return e?1500:700;
+}
+// It is over there; now the board has to know
+async function netEnd(n,known){
+ const s=n.status,w=n.winner,r=s==='outoftime'?{result:'time',...(w?{winner:w}:{})}:w?{result:'resigned',winner:w}:{result:s==='insufficientMaterialClaim'?'material':'agreed'};
+ if(s==='aborted'||!known&&!n.moves.length){await send('/game/new',{...(hold?{lease:hold}:{})});}
+ else if(!known){const j=await(await send('/game/finish',{...r,...(hold?{lease:hold}:{})})).json();if(j.error&&j.error!=='game_over'&&j.error!=='no_moves')return 1500;}
+ await sleep(1200);                                     // the change of rating comes on the other line
+ const won=w?w===n.me?'You win':n.other+' wins':'';
+ netClose();
+ toast((s==='aborted'?'The game was broken off, without a result':won?won+({mate:'',outoftime:' on time',timeout:': the other player has left',resign:' by resignation'}[s]||''):'Draw')+'.'+(n.diff?' Your rating: '+(n.diff>0?'+':'\u2212')+Math.abs(n.diff)+'.':''));
+ return 0;
+}
+function netClose(){
+ const n=net;net=null;keepLi('liGame','');if(!n)return;
+ if(n.stop)n.stop.abort();if(n.lock)n.lock.release().catch(()=>{});
+ delete li.games[n.id];if(hold)giveBack();
+ liDraw();refresh(ALL);
+}
+async function netAsk(what,said){const r=await liPost('/api/board/game/'+net.id+'/'+what);toast(r.ok?said:r.error+'.',!r.ok);}
+async function netResign(){
+ if(net.moves.length<2)return await sure('Break the game off? Without a move of both sides it does not count.','Break it off')&&net&&netAsk('abort','Broken off');
+ if(await sure('Resign this game on Lichess?','Resign')&&net)netAsk('resign','Resigned');
+}
+// What the page has to say about it, for notes()
+function netNotes(add){
+ for(const c of Object.values(li.asks))if(!net&&!li.wait)add(c.challenger.name+(c.challenger.rating?' ('+c.challenger.rating+')':'')+' invites you: '+(c.timeControl&&c.timeControl.show||'no clock')+(c.rated?', rated':'')+'.',0,'Accept',()=>liAccept(c),'Decline',()=>liDecline(c));
+ if(li.wait)add(li.wait.text,0,'Cancel',liCancel);
+ if(li.on&&li.lost)add(li.lost+'. Trying again.',1);
+ if(!net){
+  if(li.on&&!li.wait)for(const g of Object.values(li.games))add('Your game with '+(g.opponent.username||g.opponent.id||'Lichess')+' goes on at Lichess.',0,'Play it here',()=>netOpen(g.gameId));
+  if(game.online&&game.result==='ongoing'&&game.moves&&!li.wait)add('This game is played on Lichess, and this page is not connected to it.',0,'Connect',()=>openOnline(true),'End it here',async()=>{if(await sure('End the game on the board? On Lichess it goes on.','End it'))post('/game/new',{tidy:false});});
+  return;
+ }
+ const n=net,s=n.state,their=n.me==='white'?'b':'w';
+ if(n.away)return add('The board plays another game now. '+n.other+' waits on Lichess.',1,'Back to that game',()=>{n.back=true;n.away=false;netSync();},'Leave it',netClose);
+ if(n.live===false||!n.me)add('No line to Lichess. Trying again; the clock there runs on.',1);
+ else if(!n.moves.length||n.moves.length<2)add('Keep this page open and the screen on during the game: it passes on the moves.'+(n.first&&game.turn===n.me?' Make your first move soon, or Lichess breaks the game off.':''));
+ if(n.stuck&&n.stuck!=='busy'){const m=n.moves[game.ply];add(say(n.stuck)+(m?' '+n.other+' has played '+pretty(m)+'. You can also make this move by hand.':''),1);}
+ if(s[their+'draw'])add(n.other+' offers a draw.',0,'Accept',()=>netAsk('draw/yes','Draw'),'Decline',()=>netAsk('draw/no','Declined'));
+ if(s[their+'takeback'])add(n.other+' asks to take the last move back.',0,'Allow it',()=>netAsk('takeback/yes','Allowed'),'No',()=>netAsk('takeback/no','Declined'));
+ if(n.left)add(n.other+' has left.'+(n.gone>Date.now()?' You can claim the win in '+Math.ceil((n.gone-Date.now())/1000)+' s if nobody comes back.':''),0,...(n.gone<=Date.now()?['Claim the win',()=>netAsk('claim-victory','Claimed')]:[]));
+}
+setInterval(()=>{if(net&&net.left)draw();},1000);
+// Events of the board may be missing, and a page in the background asks for nothing else
+setInterval(()=>{if(net&&!syncing)netSync();},8000);
+// The clock of Lichess; it begins once both have moved
+function netClock(){
+ const k=net.moves.length,w=(k+(/ b /.test(net.fen)?1:0))%2===0;
+ return net.clock?{white_ms:net.w,black_ms:net.b,running:net.status==='started'&&k>1,turn:w?'white':'black',at:net.at}:null;
+}
+// After the page was loaded again in the middle of a game
+async function netResume(){
+ let id='';try{id=localStorage.liGame||'';}catch(e){}
+ if(!id||!li.key)return;
+ try{
+  const r=await fetch(LI+'/api/account',{headers:{Authorization:'Bearer '+li.key},signal:AbortSignal.timeout(15000)});
+  if(r.status===401||r.status===403)return keepLi('liGame','');
+  if(!r.ok)throw 0;
+  li.user=(await r.json()).username;
+ }catch(e){return setTimeout(netResume,5000);}
+ li.on=true;liListen();netOpen(id,false);
+}
 function onEvent(m){
  if(m.type==='board'){matrix=m.matrix;draw();}
- else if(m.type==='alive'){if(hold&&Date.now()-heldAt>15000)keepBoard();if(m.ply!==game.ply)refresh(GAME);}
+ else if(m.type==='alive'){if(hold&&Date.now()-heldAt>15000)keepBoard();if(m.ply!==game.ply)refresh(GAME);if(net&&!syncing)netSync();}
  else if(m.type==='lease'){log('The board: '+m.state.replace('_',' ')+', '+m.holder);if(hold&&m.state==='taken_over')keepBoard();else refresh(GAME);}
- else if(m.type==='motion'){if(m.ok)log('Movement finished');else toast(say(m.error),true);refresh();}
+ else if(m.type==='motion'){if(net)netSync();if(m.ok)log('Movement finished');else toast(say(m.error),true);refresh();}
  else if(m.type==='home'){log(m.result==='ok'?'Homed':'Homing');refresh(STATUS);}
  else if(m.type==='game'){
+  if(net)netSync();
   if(m.event==='wrong_move')return toast('Not a legal move',true);
   if({time_up:1,resigned:1,draw:1}[m.event]){log({time_up:'Time is up',resigned:'Resigned',draw:'Draw agreed'}[m.event]);loadGames();return refresh();}
   if(m.event[0]==='s'||m.event==='repeat'){log({sorted:'All pieces are in place',sort_waits:'A piece lies between two squares',repeat:'The interrupted move is made again'}[m.event]||'Carrying the pieces stopped');return refresh();}
@@ -1000,9 +1350,9 @@ function onEvent(m){
 }
 // The board says something every 5 s, later while its motors run. Silence: it has gone, and the browser would not notice for minutes
 let heard=0;
-setInterval(()=>{if(ws&&ws.close&&!document.hidden&&Date.now()-heard>25000){const s=ws,f=s.onclose;s.onclose=s.onmessage=s.onopen=null;s.close();f();}},5000);
+setInterval(()=>{if(ws&&ws.close&&(!document.hidden||net)&&Date.now()-heard>25000){const s=ws,f=s.onclose;s.onclose=s.onmessage=s.onopen=null;s.close();f();}},5000);
 async function openWs(){
- if(ws||locked||document.hidden)return;
+ if(ws||locked||document.hidden&&!net)return;
  const again=()=>{ws=null;setTimeout(openWs,wait);wait=Math.min(wait*2,30000);};
  heard=Date.now();
  try{
@@ -1018,10 +1368,10 @@ async function openWs(){
   ws.onclose=()=>{again();refresh(STATUS);};
  }catch(e){again();}
 }
-document.onvisibilitychange=()=>{openWs();refresh(ALL);};
+document.onvisibilitychange=()=>{openWs();refresh(ALL);if(net){if(!document.hidden&&'wakeLock' in navigator){const n=net;navigator.wakeLock.request('screen').then(l=>n.lock=l,()=>{});}netSync();}};
 addEventListener('hashchange',view);
 try{setDebug(!!localStorage.debug);}catch(e){}
-draw();view();refresh(ALL);openWs();loadGames();
+draw();view();refresh(ALL);openWs();loadGames();netResume();
 </script>
 </body>
 </html>

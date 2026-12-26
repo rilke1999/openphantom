@@ -12,6 +12,7 @@
 #include "ChessBoard.h"
 #include "FamousGames.h"
 #include "GameArchive.h"
+#include "GameJournal.h"
 #include "MotionCore.h"
 #include "Lane.h"
 #include "Position.h"
@@ -29,13 +30,17 @@ class GameController {
 public:
     GameController(MotionCore& core, Settings& s) : core_(core), settings_(s) {}
 
+    // The game that was running when the power went. Before begin(). False if there is none
+    bool restore();
+    bool standsAs(const Matrix& seen) const;           // exactly the pieces of this game; only before startTask()
+
     // Reserve the engine's memory. Call BEFORE WiFi starts: it needs one large
     // block, and there is none left afterwards.
     void begin();
     void startTask();
 
     // These return nullptr if all is well, else a short error code. Any task.
-    const char* newGame(const char* fen, const char* clock = nullptr, bool tidy = true);     // nullptr = normal start; no clock. tidy: the motors set up the pieces
+    const char* newGame(const char* fen, const char* clock = nullptr, bool tidy = true, bool online = false);     // nullptr = normal start; no clock. tidy: the motors set up the pieces
     // Back to the starting position with every piece on its own square. False if the board does not know
     // which piece is which, because they do not stand as in the game, or if there is nothing to do.
     bool setUpStart();
@@ -56,6 +61,8 @@ public:
     const char* load(const char* pgnText, String& where);
     const char* resign(int side);                      // 0 = white, 1 = black, -1 = the person
     void players(const char* white, const char* black);     // their names, for this game and the next; nullptr = as before, "" = unknown
+    // A game on a server: Simon neither plays nor helps, and the server says when it is over
+    const char* finish(const char* result, const char* winner);
     const char* draw();                                // two people agree on it; Simon says yes or "draw_declined"
     const char* review(uint32_t id);                   // Simon judges every move, a little at a time: of the finished game (0) or of a kept one
     const char* playOn();                              // no, the blunder stays: Simon need not wait
@@ -105,6 +112,11 @@ private:
     const char*   engineError_ = nullptr;
     Sound         sound_;
     GameArchive   archive_;                            // has its own lock
+    GameJournal   journal_;                            // the running game in flash
+    uint32_t      used_[GameJournal::RECENT] = {};     // time for each of the last half-moves
+    bool          anew_ = true;                        // more has changed than a move can tell
+    bool          resumed_ = false;                    // this game comes from the journal, and nobody has moved since
+    void save();                                       // motion task, motors at rest
     std::atomic<uint32_t> gen_{0};                     // changes whenever a search is out of date
     std::atomic<bool>     thinking_{false};
 
@@ -141,6 +153,7 @@ private:
     // The chess clock: Simon's own (simon_clock.h). It stands still while the motors run.
     simon_clock_t clock_;
     const simon_time_preset_t* timing_ = nullptr;      // nullptr = no clock
+    const simon_time_preset_t* timingFor(const char* clock);        // by name, or a clock as "10+5"; nullptr = there is no such; holds lock_
     simon_time_preset_t ownTiming_{};                  // a clock as "10+5"; its name and title:
     char          ownName_[16] = "", ownTitle_[40] = "";
     char          winner_ = 0;                         // 'w', 'b', 0 = nobody (yet)
@@ -170,6 +183,7 @@ private:
     int                   sortTries_ = 0;
     bool                  signLeft_ = false;
     bool                  sortOnlyIf_ = false;        // give up quietly if the pieces do not stand as expected
+    bool                  laneSeen_ = false;
     Lane                  lane_;                       // where the taken pieces are
     // Taken pieces the motors are to carry away: which command, which piece. Moves can be queued.
     struct OnTheWay { uint32_t id; char piece; };
@@ -199,7 +213,7 @@ private:
     bool fetchPiece();
     void correctMove();
     pieces::Position standing() const;                 // the pieces of the game and the known ones in the lane; holds lock_
-    const char* startGame(const chess::Board& b, const simon_time_preset_t* timing, bool tidy);     // holds lock_
+    const char* startGame(const chess::Board& b, const simon_time_preset_t* timing, bool tidy, bool online = false);     // holds lock_
     const char* undo(int halfMoves, bool tidy);        // holds lock_
     void sortTo(const pieces::Position& now, const pieces::Position& before, bool onlyIf);          // holds lock_
 
@@ -217,7 +231,10 @@ private:
     bool boardFits(uint64_t seen) const;               // holds lock_
     bool boardFits() const { return boardFits(seen_); }
     void resetHistory();
+    void playRecord();                                 // board_ and what belongs to it from game_
     void startRecord(uint8_t flags);
+    bool online() const { return game_.flags & pgn::Record::ONLINE; }
+    bool simonOn() const { return settings_.get(Set::EngineOn) && !online(); }
     bool goesOn() const { return game_.flags & pgn::Record::CONTINUED; }
     bool begun() const { return game_.count || goesOn(); }
     RecordPtr snapshot(bool lock);

@@ -65,8 +65,14 @@ void GameController::begin() {
                   engineError_ ? ", ERROR " : "", engineError_ ? engineError_ : "");
     archive_.begin();
     sound_.begin(settings_);
-    core_.onRest([this]() { archive_.flush(); });
-    resetHistory();
+    core_.onRest([this]() { archive_.flush(); save(); });
+    // Pawns in the middle stand for the start of a game: the one before is over
+    if (resumed_ && (sort_ != Sort::No || signLeft_)) {
+        if (game_.count >= WORTH_KEEPING || goesOn()) archive_.add(snapshot(false));
+        resumed_ = false; board_ = chess::Board(); timing_ = nullptr; lane_ = Lane();
+    }
+    if (!resumed_) resetHistory();
+    else Serial.printf("The game goes on after %d half-moves\n", ply());
 }
 
 void GameController::startTask() {
@@ -144,7 +150,9 @@ bool GameController::homeAgain(const MotionState& m) {
 // ---------------------------------------------------------------------------
 // A new record; the players are the same as before
 void GameController::startRecord(uint8_t flags) {
+    const uint32_t date = flags & pgn::Record::CONTINUED ? game_.date : 0;
     game_.start(board_, flags | (game_.names[0][0] || game_.names[1][0] ? pgn::Record::NAMED : 0));
+    game_.date = date; anew_ = true;
 }
 
 void GameController::resetHistory() {
@@ -156,29 +164,74 @@ void GameController::resetHistory() {
     detector_.reset(); away_ = false; promo_ = 0;
 }
 
-const char* GameController::newGame(const char* fen, const char* clock, bool tidy) {
+const simon_time_preset_t* GameController::timingFor(const char* clock) {
+    for (int i = 0; i < simon_time_preset_count(); i++) if (!strcmp(simon_time_preset(i)->name, clock)) return simon_time_preset(i);
+    uint32_t time = 0, bonus = 0;
+    if (strlen(clock) >= sizeof ownName_ || !pgn::readClock(clock, time, bonus)) return nullptr;
+    if (clock != ownName_) strlcpy(ownName_, clock, sizeof ownName_);
+    char m[12], b[12];
+    dtostrf(time / 60000.0, 1, time % 60000 ? 1 : 0, m); dtostrf(bonus / 1000.0, 1, bonus % 1000 ? 1 : 0, b);
+    snprintf(ownTitle_, sizeof ownTitle_, bonus ? "%s min + %s s a move" : "%s min", m, b);
+    ownTiming_ = {}; ownTiming_.name = ownName_; ownTiming_.title = ownTitle_;
+    ownTiming_.control.kind = SIMON_TIME_INCREMENT;
+    ownTiming_.control.period[0].time_ms = time; ownTiming_.control.period[0].bonus_ms = bonus;
+    return &ownTiming_;
+}
+
+// ---------------------------------------------------------------------------
+// The running game in flash (GameJournal.h)
+// ---------------------------------------------------------------------------
+bool GameController::restore() {
+    char name[24]; pieces::Position lane;
+    GameJournal::State s{ &game_, 0, name, &clock_, &lane, false };
+    journal_.begin();
+    if (journal_.load(s, [](const char* clock, void* self) -> const simon_time_control_t* {
+            auto* g = static_cast<GameController*>(self);
+            g->timing_ = g->timingFor(clock);
+            return g->timing_ ? &g->timing_->control : nullptr;
+        }, this)) {
+        if (!name[0]) timing_ = nullptr;
+        ply_ = s.before + game_.count;
+        playRecord();
+        result_ = board_.result();
+        resumed_ = result_ == chess::Result::Ongoing;
+    }
+    if (!resumed_) { game_ = {}; board_ = chess::Board(); timing_ = nullptr; ply_ = 0; return false; }
+    for (int r = 0; r < 10; r++) for (int f = 0; f < 10; f++) if (lane.at[r][f]) lane_.put(lane.at[r][f], f, r);
+    startMs_ = millis(); anew_ = false;
+    away_ = s.away;                                    // then all pieces at home mean: a person wants a new game
+    return true;
+}
+
+bool GameController::standsAs(const Matrix& seen) const {
+    for (int s = 0; s < 64; s++) if (seen.cell[chess::rankOf(s) + 1][chess::fileOf(s) + 1] != (board_.at(s) != 0)) return false;
+    return true;
+}
+
+void GameController::save() {
+    if (xSemaphoreTake(lock_, 0) != pdTRUE) return;    // the next time will do
+    if (show_.on || result_ != chess::Result::Ongoing || !begun()) journal_.close();
+    else {
+        char name[24]; strlcpy(name, timing_ ? timing_->name : "", sizeof name);
+        simon_clock_t clock = clock_;
+        if (timing_) simon_clock_pause(&clock, micros());
+        pieces::Position lane; lane_.addTo(lane);
+        timeval now; gettimeofday(&now, nullptr);
+        if (!game_.date && (uint32_t)now.tv_sec > pgn::CLOCK_SET) { game_.date = (uint32_t)(now.tv_sec - (millis() - startMs_) / 1000); anew_ = true; }
+        journal_.keep({ &game_, ply_ - game_.count, name, &clock, &lane, away_ }, used_, anew_);
+        anew_ = false;
+    }
+    xSemaphoreGive(lock_);
+}
+
+const char* GameController::newGame(const char* fen, const char* clock, bool tidy, bool online) {
     chess::Board b;
     if (fen && !b.setFen(fen)) return "bad_fen";
-    const simon_time_preset_t* timing = nullptr;
-    if (clock && *clock && strcmp(clock, "none")) {
-        for (int i = 0; !timing && i < simon_time_preset_count(); i++) if (!strcmp(simon_time_preset(i)->name, clock)) timing = simon_time_preset(i);
-    }
-    uint32_t time = 0, bonus = 0;
-    const bool own = clock && *clock && strcmp(clock, "none") && !timing;
-    if (own && (strlen(clock) >= sizeof ownName_ || !pgn::readClock(clock, time, bonus))) return "bad_clock";
     Lock l(lock_);
-    if (own) {
-        if (clock != ownName_) strlcpy(ownName_, clock, sizeof ownName_);
-        char m[12], b1[12];
-        dtostrf(time / 60000.0, 1, time % 60000 ? 1 : 0, m); dtostrf(bonus / 1000.0, 1, bonus % 1000 ? 1 : 0, b1);
-        snprintf(ownTitle_, sizeof ownTitle_, bonus ? "%s min + %s s a move" : "%s min", m, b1);
-        ownTiming_ = {}; ownTiming_.name = ownName_; ownTiming_.title = ownTitle_;
-        ownTiming_.control.kind = SIMON_TIME_INCREMENT;
-        ownTiming_.control.period[0].time_ms = time; ownTiming_.control.period[0].bonus_ms = bonus;
-        timing = &ownTiming_;
-    }
+    const simon_time_preset_t* timing = nullptr;
+    if (clock && *clock && strcmp(clock, "none") && !(timing = timingFor(clock))) return "bad_clock";
     const bool shown = show_.on;
-    startGame(b, timing, tidy);
+    startGame(b, timing, tidy, online);
     if (shown) { show_.on = false; showEvent("ended"); }
     return nullptr;
 }
@@ -209,7 +262,7 @@ void GameController::sortTo(const pieces::Position& now, const pieces::Position&
     sort_ = Sort::Runs;
 }
 
-const char* GameController::startGame(const chess::Board& b, const simon_time_preset_t* timing, bool tidy) {
+const char* GameController::startGame(const chess::Board& b, const simon_time_preset_t* timing, bool tidy, bool online) {
     // A finished game has been handed over with its last move. The show is nobody's game.
     if (!show_.on && result_ == chess::Result::Ongoing && (game_.count >= WORTH_KEEPING || goesOn())) archive_.add(snapshot(false));
     // The motors put the pieces back, the taken ones too, if they stand as in the game that ends
@@ -224,7 +277,7 @@ const char* GameController::startGame(const chess::Board& b, const simon_time_pr
         && (sorting || (sort_ == Sort::No && now.homed && (moving || (b.occupancy() != seen_ && !(seen_ & ~want) && __builtin_popcountll(want & ~seen_) <= 2))));
     lane_.reset(m.cell);
     noCentre_ = sort_ != Sort::No && !tidy;
-    board_ = b;
+    board_ = b; resumed_ = false;
     timing_ = timing; king_ = King::Calm;
     if (timing_) {
         simon_clock_setup(&clock_, &timing_->control, &timing_->control);
@@ -234,7 +287,9 @@ const char* GameController::startGame(const chess::Board& b, const simon_time_pr
     sort_ = Sort::No; sortWaits_ = false;
     if (tidy) sortTo(p, before, !sorting);
     if (engineReady_) engineError_ = nullptr;
+    if (this->online() && !online) memset(game_.names, 0, sizeof game_.names);      // those of a server mean nothing here
     resetHistory();
+    if (online) game_.flags |= pgn::Record::ONLINE;
     changed(); drawOk_ = false; hopeless_ = 0; warning_ = Warning();
     core_.publish("{\"type\":\"game\",\"event\":\"new\",\"ply\":0}");
     return nullptr;
@@ -246,7 +301,7 @@ const char* GameController::takeback(int n, bool tidy, int at) {
     if (show_.on) return "show_runs";
     if (testing()) return "sensor_test";
     if (result_ != chess::Result::Ongoing) return "game_over";      // it is in the archive already
-    if (n <= 0) n = settings_.get(Set::EngineOn) && engineReady_ && !engineTurn() ? 2 : 1;
+    if (n <= 0) n = simonOn() && engineReady_ && !engineTurn() ? 2 : 1;
     return undo(n, tidy);
 }
 
@@ -260,8 +315,20 @@ const char* GameController::undo(int n, bool tidy) {
     } else tidy = false;
     const pieces::Position p = standing();
     // Play the game again up to there
-    game_.count -= n; ply_ = ply_ - n;
+    game_.count -= n; ply_ = ply_ - n; anew_ = true; resumed_ = false;
     for (auto& m : moved_) if (m.ply > ply_) m = {};
+    playRecord();
+    for (int i = 0; timing_ && i < n; i++) if (simon_clock_takeback(&clock_) < 0) timing_ = nullptr;      // too long ago: no clock from here on
+    result_ = chess::Result::Ongoing; winner_ = 0; king_ = King::Calm; opening_ = nullptr;
+    mayRepeat_ = repeat_ = checkPlay_ = paused_ = false;
+    detector_.reset(); changed(); drawOk_ = false; hopeless_ = 0; warning_ = Warning();
+    if (tidy) sortTo(p, p, false);
+    char buf[80]; snprintf(buf, sizeof buf, "{\"type\":\"game\",\"event\":\"takeback\",\"moves\":%d,\"ply\":%d}", n, ply());
+    core_.publish(buf);
+    return nullptr;
+}
+
+void GameController::playRecord() {
     board_.setFen(game_.fen);
     nkeys_ = 1; keys_[0] = board_.key();
     last_[0] = lastBy_[0] = 0;
@@ -274,14 +341,6 @@ const char* GameController::undo(int n, bool tidy) {
         chess::moveText(m, last_);
         strlcpy(lastBy_, show_.on ? "show" : game_.moves[i] & pgn::BY_SIMON ? "engine" : "hand", sizeof lastBy_);
     }
-    for (int i = 0; timing_ && i < n; i++) if (simon_clock_takeback(&clock_) < 0) timing_ = nullptr;      // too long ago: no clock from here on
-    result_ = chess::Result::Ongoing; winner_ = 0; king_ = King::Calm; opening_ = nullptr;
-    mayRepeat_ = repeat_ = checkPlay_ = paused_ = false;
-    detector_.reset(); changed(); drawOk_ = false; hopeless_ = 0; warning_ = Warning();
-    if (tidy) sortTo(p, p, false);
-    char buf[80]; snprintf(buf, sizeof buf, "{\"type\":\"game\",\"event\":\"takeback\",\"moves\":%d,\"ply\":%d}", n, ply());
-    core_.publish(buf);
-    return nullptr;
 }
 
 // ---------------------------------------------------------------------------
@@ -456,7 +515,7 @@ const char* GameController::play(const char* text, bool physical, int at, Played
     if (result_ != chess::Result::Ongoing || timeUp()) return "game_over";
     if (testing()) return "sensor_test";
     if (show_.on) return "show_runs";
-    if (settings_.get(Set::EngineOn) && engineReady_ && !engineError_ &&
+    if (simonOn() && engineReady_ && !engineError_ &&
         board_.whiteToMove() == (settings_.get(Set::EngineSide) == 0)) return "engine_turn";
     if (board_.needsPromotion(m) && !m.promo) m.promo = 'q';
     if (!board_.legal(m)) return "illegal_move";
@@ -487,8 +546,23 @@ const char* GameController::resign(int side) {
     if (show_.on) return "show_runs";
     if (result_ != chess::Result::Ongoing) return "game_over";
     if (!begun()) return "no_moves";
-    if (side < 0) side = settings_.get(Set::EngineOn) ? !settings_.get(Set::EngineSide) : !board_.whiteToMove();
+    if (side < 0) side = simonOn() ? !settings_.get(Set::EngineSide) : !board_.whiteToMove();
     end(chess::Result::Resigned, side ? 'w' : 'b', "resigned");
+    return nullptr;
+}
+
+const char* GameController::finish(const char* result, const char* winner) {
+    const char w = !strcmp(winner, "white") ? 'w' : !strcmp(winner, "black") ? 'b' : 0;
+    chess::Result why = chess::Result::Ongoing;
+    for (const auto r : { chess::Result::Repetition, chess::Result::FiftyMoves, chess::Result::Material, chess::Result::Time, chess::Result::Resigned, chess::Result::Agreed })
+        if (!strcmp(result, chess::resultName(r))) why = r;
+    if (why == chess::Result::Ongoing) return "bad_result";
+    if ((why == chess::Result::Resigned && !w) || (w && why != chess::Result::Resigned && why != chess::Result::Time) || (!w && *winner)) return "bad_winner";
+    Lock l(lock_);
+    if (!online()) return "not_online";
+    if (result_ != chess::Result::Ongoing) return "game_over";
+    if (!begun()) return "no_moves";
+    end(why, w, why == chess::Result::Time ? "time_up" : w ? "resigned" : "draw");
     return nullptr;
 }
 
@@ -496,6 +570,7 @@ void GameController::players(const char* white, const char* black) {
     Lock l(lock_);
     if (white) game_.name(true, white);
     if (black) game_.name(false, black);
+    anew_ = true;
     core_.publish("{\"type\":\"game\",\"event\":\"players\"}");
 }
 
@@ -504,7 +579,7 @@ const char* GameController::draw() {
     if (show_.on) return "show_runs";
     if (result_ != chess::Result::Ongoing) return "game_over";
     if (!begun()) return "no_moves";
-    if (settings_.get(Set::EngineOn)) {
+    if (simonOn()) {
         if (engineTurn()) return "engine_turn";         // it answers with its next move on the board
         if (!drawOk_) return "draw_declined";
     }
@@ -525,6 +600,7 @@ const char* GameController::hint() {
     if (show_.on) return "show_runs";
     if (testing()) return "sensor_test";
     if (result_ != chess::Result::Ongoing) return "game_over";
+    if (online()) return "online_game";
     if (!engineReady_) return "no_engine";
     if (engineTurn()) return "engine_turn";
     if (!hint_.there) hint_.wanted = true;
@@ -532,7 +608,9 @@ const char* GameController::hint() {
 }
 
 void GameController::commit(const Move& m, const char* by, bool physical) {
+    const uint32_t used = timing_ ? simon_clock_used(&clock_, micros()) : 0;
     if (timing_ && !simon_clock_move(&clock_, micros())) { timeUp(); return; }       // too late
+    resumed_ = false;
     Command c{};
     c.type = CmdType::Play; c.speed = 0;
     c.fromFile = chess::fileOf(m.from) + 1; c.fromRank = chess::rankOf(m.from) + 1;
@@ -558,20 +636,21 @@ void GameController::commit(const Move& m, const char* by, bool physical) {
         RecordPtr r = snapshot(false);
         if (r) r->flags |= pgn::Record::GOES_ON;
         if (!show_.on) archive_.add(std::move(r));
-        startRecord(pgn::Record::CONTINUED); keepClock();
+        startRecord(pgn::Record::CONTINUED | (game_.flags & pgn::Record::ONLINE)); keepClock();
     }
     game_.add(m, board_.whiteToMove(), !strcmp(by, "engine"), level());
     ply_++;
+    used_[ply_ % GameJournal::RECENT] = used;
     board_.apply(m);
     if (board_.halfmoves() == 0) nkeys_ = 0;
     if (nkeys_ < 101) keys_[nkeys_++] = board_.key();
     int same = 0;
     for (int i = 0; i < nkeys_; i++) same += keys_[i] == keys_[nkeys_ - 1];
     result_ = board_.result();
-    if (result_ == chess::Result::Ongoing && same >= 3) result_ = chess::Result::Repetition;
+    if (result_ == chess::Result::Ongoing && same >= (online() ? 5 : 3)) result_ = chess::Result::Repetition;
     if (result_ == chess::Result::Checkmate) winner_ = board_.whiteToMove() ? 'b' : 'w';
     if (result_ != chess::Result::Ongoing && !show_.on) archive_.add(snapshot(false));
-    king_ = !settings_.get(Set::EngineOn) || show_.on ? King::Calm          // in games against Simon
+    king_ = !simonOn() || show_.on ? King::Calm          // in games against Simon
           : result_ == chess::Result::Checkmate ? King::Mate : board_.inCheck() ? King::Check : King::Calm;
     chess::moveText(m, last_);
     strlcpy(lastBy_, by, sizeof lastBy_);
@@ -605,7 +684,7 @@ void GameController::commit(const Move& m, const char* by, bool physical) {
 
 // The game as it stands, for the archive or a download.
 RecordPtr GameController::snapshot(bool lock) {
-    if (!lock && result_ != chess::Result::Ongoing && !show_.on && settings_.get(Set::EngineOn) && game_.level[0])
+    if (!lock && result_ != chess::Result::Ongoing && !show_.on && simonOn() && game_.level[0])
         gameOver_ = !winner_ ? 0 : (winner_ == 'w') == (settings_.get(Set::EngineSide) == 1) ? 1 : -1;
     if (lock) xSemaphoreTake(lock_, portMAX_DELAY);
     RecordPtr r = copyRecord(game_);
@@ -618,12 +697,13 @@ RecordPtr GameController::snapshot(bool lock) {
     // A side that has not moved yet: whoever would do it
     for (int s = 0; s < 2; s++) {
         if (r->seats[s]) continue;
-        const bool simon = settings_.get(Set::EngineOn) && settings_.get(Set::EngineSide) == s;
+        const bool simon = simonOn() && settings_.get(Set::EngineSide) == s;
         r->seats[s] = simon ? pgn::Record::SIMON : pgn::Record::HUMAN;
         if (simon && !r->level[0]) r->level[0] = r->level[1] = (uint8_t)(level() + 1);
     }
     // When it began, even if the clock has been set only later
     // In milliseconds, or it would be a second more or less each time, and one day around midnight
+    if (r->date) return r;                             // known already, perhaps from before a restart
     timeval now; gettimeofday(&now, nullptr);
     r->date = (uint32_t)now.tv_sec > pgn::CLOCK_SET ? (uint32_t)((now.tv_sec * 1000LL + now.tv_usec / 1000 - (millis() - startMs_)) / 1000) : 0;
     return r;
@@ -654,7 +734,11 @@ void GameController::watchBoard() {
         noteTaken();
         if (now.busy || now.queued || sort_ == Sort::Runs) { setUp_ = 0; return; }
         if (testing()) { setUp_ = 0; detector_.reset(); return; }
-        lane_.look(m.cell);
+        if (millis() > 3000) {                         // right after the start the sensors may not see everything yet
+            lane_.look(m.cell);
+            // What lies there already is not the next piece taken
+            if (!laneSeen_) { laneSeen_ = true; lane_.moved(0, m.cell); }
+        }
         if (checkPlay_ && now.lastCmdId == lastPlay_.id) {  // our move is over
             checkPlay_ = false;
             if (!now.error) { mayRepeat_ = false; detector_.trust(); }
@@ -674,7 +758,7 @@ void GameController::watchBoard() {
         }
         // All pieces are back where a game starts, for 3 s, and this game is somewhere else
         constexpr uint64_t START = 0xFFFF00000000FFFFULL;
-        if (occ != START) away_ = true;                // else somebody plays on the page only, and the pieces never moved
+        if (occ != START && !away_) away_ = anew_ = true;      // else somebody plays on the page only, and the pieces never moved
         setUp_ = away_ && occ == START && board_.occupancy() != START ? setUp_ + 1 : 0;
         if (setUp_ < 60) return;
         setUp_ = 0;
@@ -700,7 +784,8 @@ void GameController::runClock() {
     const MotionState m = core_.state();               // now, not before the lock: a move may have been given to the motors meanwhile
     if (result_ != chess::Result::Ongoing) stopClock();      // so that the last times stay
     if (!timing_ || result_ != chess::Result::Ongoing || timeUp()) return;
-    const bool run = begun() && !m.busy && !m.queued && sort_ == Sort::No && !paused_
+    // After a restart it waits for the next move: perhaps nobody sits at the board yet
+    const bool run = begun() && !resumed_ && !m.busy && !m.queued && sort_ == Sort::No && !paused_
                   && (OPENPHANTOM_SAFE_MODE ? boardFits() : m.homed);
     if (run == (clock_.running != 0)) return;
     if (run) simon_clock_resume(&clock_, micros()); else simon_clock_pause(&clock_, micros());
@@ -894,7 +979,7 @@ void GameController::pause() {
 // The engine (game task only)
 // ---------------------------------------------------------------------------
 bool GameController::engineTurn() const {
-    return engineReady_ && !engineError_ && settings_.get(Set::EngineOn) && !show_.on &&
+    return engineReady_ && !engineError_ && simonOn() && !show_.on &&
            result_ == chess::Result::Ongoing &&
            board_.whiteToMove() == (settings_.get(Set::EngineSide) == 0);
 }
@@ -928,7 +1013,7 @@ bool GameController::ponder() {
     char fen[sizeof game_.fen]; int n; uint32_t gen;
     {
         Lock l(lock_);
-        if (!engineReady_ || engineError_ || !settings_.get(Set::EngineOn) || show_.on || paused_ || result_ != chess::Result::Ongoing
+        if (!engineReady_ || engineError_ || !simonOn() || show_.on || paused_ || result_ != chess::Result::Ongoing
             || !game_.count || engineTurn() || review_.running || settings_.get(Set::Coach) || !own("ponder")) return false;
         gen = gen_;
         if (ponder_.gen == gen && (!ponder_.on || millis() - ponder_.since > PONDER_MS)) return false;
@@ -974,7 +1059,8 @@ const char* GameController::review(uint32_t id) {
 }
 
 bool GameController::mayThink(const MotionState& m) const {
-    return engineTurn() && !paused_ && (OPENPHANTOM_SAFE_MODE || (m.homed && boardFits()));
+    // After a restart every piece must be seen: the power may have gone while one was carried
+    return engineTurn() && !paused_ && (OPENPHANTOM_SAFE_MODE || (m.homed && boardFits() && (!resumed_ || seen_ == onBoard())));
 }
 
 int GameController::judge(const char* fen, int n, uint32_t gen, simon_judge_t& j) {
@@ -1246,6 +1332,8 @@ void GameController::gameJson(JsonObject o) {
         }
     }
     if (paused_) o["paused"] = true;
+    if (online() && !show_.on) o["online"] = true;
+    if (resumed_) o["resumed"] = true;                 // goes on after a restart, and nobody has moved since
     if (testing()) o["sensor_test"] = true;
     if (show_.on) {
         JsonObject w = o["show"].to<JsonObject>();

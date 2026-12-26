@@ -40,7 +40,7 @@ inline chess::Move unpack(uint16_t v) {
 }
 
 struct Record {
-    enum : uint8_t { GOES_ON = 1, CONTINUED = 2, NAMED = 4 };  // flags: a game longer than one record; it has names
+    enum : uint8_t { GOES_ON = 1, CONTINUED = 2, NAMED = 4, ONLINE = 8 };  // flags: a game longer than one record; it has names; played on a server
     enum : uint8_t { HUMAN = 1, SIMON = 2 };                  // seats: who has played a side, or both
 
     uint32_t magic, crc;                          // see GameArchive

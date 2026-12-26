@@ -23,6 +23,7 @@ export const ENDPOINTS = [
   {"method": "POST", "path": "/game/players", "title": "Names of the people who play", "group": "Game", "bodies": [{"white": "Anna", "black": "Ben"}]},
   {"method": "POST", "path": "/game/play_on", "title": "The blunder stays", "group": "Game", "bodies": [{}]},
   {"method": "POST", "path": "/game/draw", "title": "Agree on a draw", "group": "Game", "bodies": [{}]},
+  {"method": "POST", "path": "/game/finish", "title": "Tell how a game on a server has ended", "group": "Game", "bodies": [{"result": "time", "winner": "white"}]},
   {"method": "POST", "path": "/game/resign", "title": "Give the game up", "group": "Game", "bodies": [{}]},
   {"method": "POST", "path": "/game/change_sides", "title": "Play the other colour from the same seat", "group": "Game", "bodies": [{}], "moves": true},
   {"method": "GET", "path": "/engine", "title": "The chess engine, its settings and the clocks it knows", "group": "Engine"},

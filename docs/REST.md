@@ -146,6 +146,9 @@ memory and whether the router answers.
   the move back, or send `POST /game/play_on` if he need not wait. Not in games with a clock.
 - **Giving up:** with his setting `resign` = 1 Simon resigns when he has stood hopelessly for three moves in a row. Off as delivered.
 - `POST /game/resign` `{side?}`: `"white"` or `"black"`; without it the person against Simon, or the side to move.
+- `POST /game/new` `{online: true}`: the game is played on a chess server, and a program such as the web page passes the moves on. Simon
+  neither plays nor gives hints, the same position ends the game after five times instead of three, and
+  `POST /game/finish` `{result, winner?}` tells the board how it ended: `resigned`, `time`, `agreed`, `repetition`, `fifty_moves` or `material`.
 - `POST /game/players` `{white?, black?}`: names for the PGN and the page, for this game and those after it. `POST /game/new` takes them too.
 - `POST /game/draw`: a draw by agreement. Simon accepts it or answers `draw_declined`; his setting `draws` says how willing he is.
 - `POST /game/hint`: Simon looks for the best move, two seconds at most and at full strength. Then `GET /game` has
@@ -227,10 +230,11 @@ curl -s -X POST -H 'Content-Type: application/json' -d '{"action": "start", "lis
 
 ## Finished games
 
-The board keeps the last 124 to 128 games, also without power; the oldest make room.
+The board keeps the last 116 to 120 games, also without power; the oldest make room.
+Before version 0.6.0 there were eight more: a board that has stored more than 120 games loses up to eight with the update, so download `all.pgn` first.
 Kept is every game that ended (mate, stalemate, draw), and one that was broken off by a
 new game after at least 4 half-moves, with the result `*`. A game is written to flash once
-the board rests; at most four can wait for that. Switching off loses the running game.
+the board rests; at most four can wait for that.
 
 | | Returns |
 |---|---|
@@ -249,6 +253,18 @@ downloads at a time, or fewer while the page is loading; more get `503 busy`.
 ```bash
 curl -OJ http://openphantom.local/api/v1/games/all.pgn
 ```
+
+### The running game after switching off
+
+Each half-move is written to flash as soon as the motors rest, and the game goes on at the next start in WiFi mode: position, moves,
+names, the taken pieces the board knows, and the chess clock as it was after the last move. `GET /game` then says `resumed: true` until
+somebody moves, and the clock waits as long. If it is Simon's turn, he moves once the board has homed.
+
+- If pieces stand elsewhere, `differs` names the squares, as always, and nothing moves on its own until they are right.
+- If all pieces stand at home, although they had been moved in the game (or pawns in the middle chose the radio), a new game begins, and the unfinished one is kept.
+- A move that the motors were making when the power went does not count. Put its pieces back to where they were before; Simon waits for
+  it, and then moves again.
+- A replay does not go on.
 
 ## Events
 

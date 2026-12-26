@@ -725,6 +725,69 @@ def king(a):
     b.person("a1a8", "hand"); b.pause(5); b.look()
     if pulls(t): b.wrong("without Simon the king has to stand still")
 
+def resume(a):
+    """the board is switched off in the middle of games: each goes on, with its clock, names and taken pieces"""
+    b = Board(a, "resume"); yield b
+    def off(what, matches=True):
+        b.rest(); b.pause(1)
+        was = b.get("/game"); pgn = b.text("/games/current.pgn"); b.events()
+        b.post("/restart"); b.pause(1.5)
+        b.until(lambda: b.get("/status")["homed"], 90, "homing after the restart"); b.pause(0.3); b.rest(200); b.events(ignore=True)
+        if matches: b.matches()
+        g = b.get("/game")
+        for k in "fen", "ply", "moves", "last_move", "white", "black", "lane", "result":
+            if g.get(k) != was.get(k): b.wrong(f"{what}: {k} is {g.get(k)}, before it was {was.get(k)}")
+        if (g.get("clock") or {}).get("name") != (was.get("clock") or {}).get("name"): b.wrong(f"{what}: clock {g.get('clock')}, before {was.get('clock')}")
+        if "clock" in g:
+            d = [round(g["clock"][k] - was["clock"][k]) for k in ("white_ms", "black_ms")]; b.note(f"{what}: the clocks differ by {d} ms")
+            if min(d) < -5 or max(d) > 9000 or g["clock"]["running"]: b.wrong(f"{what}: clock {g['clock']}, before {was['clock']}")
+        if not g.get("resumed"): b.wrong(f"{what}: `resumed` is missing")
+        if (now := b.text("/games/current.pgn")) != pgn: b.wrong(f"{what}: another PGN\n{pgn}\n{now}")
+    b.post("/game/players", white="Anna"); b.post("/game/new", clock="10+5"); b.post("/config", centre_home=0)
+    for m in "e2e4", "d7d5", "e4d5": b.play(m)
+    b.play("d8d5", "hand"); b.play("b1c3")
+    off("two pieces taken"); b.check("after the first restart")
+    w = b.get("/game")["clock"]["black_ms"]; b.pause(3)
+    if b.get("/game")["clock"]["black_ms"] != w: b.wrong("the clock runs although nobody has moved yet")
+    b.play("d5e5", "hand")
+    if b.get("/game").get("resumed"): b.wrong("`resumed` stays after a move")
+    b.play("f1e2"); b.play("c8g4"); b.post("/game/takeback"); b.until(lambda: "sorting" not in b.get("/game"), 60, "the bishop to go back"); b.rest()
+    b.pos = Pos(b.get("/game")["fen"]); b.moves -= 1; b.keys = [b.pos.key()]; b.quiet = int(b.get("/game")["fen"].split()[4]); b.matches(); b.check("one move taken back")
+    off("a move taken back"); b.play("g8f6"); b.play("g1f3"); b.play("b8c6", "hand"); b.play("e1g1")
+    off("castled"); b.check("after castling")
+
+    # The power goes while the motors make a capture: the move does not count, and Simon waits until its pieces are back
+    was = b.get("/game")["fen"]; b.rest(); b.pause(1); b.post("/restart"); b.post("/game/move", move="e5h2"); b.pause(2.5)
+    b.until(lambda: b.get("/status")["homed"], 90, "homing"); b.rest(200); b.pause(1); b.events(ignore=True)
+    if b.get("/game")["fen"] != was: b.wrong(f"after the interrupted move: {b.get('/game')['fen']}, expected {was}")
+    if b.get("/game")["board_matches"]: b.wrong("the interrupted move has left no trace, so this test is worth nothing")
+    b.post("/engine", enabled=True, side="black", settings={"level": 1}); b.pause(5)
+    if b.get("/game")["ply"] != b.moves: b.wrong("Simon moves although pieces are missing")
+    b.simon = "black"; b.refill(); m = b.reply(); b.settle(f"Simon {m} once the pieces are back", m); b.engine(None)
+    if not b.pos.white: b.wrong("White should be to move")
+    b.play(next(m for m in b.pos.moves() if b.pos.parts(m) == (None, None)))
+
+    # Simon was to move: he does so without being asked
+    b.rest(); b.pause(1); was = b.moves; b.post("/engine", enabled=True, side="black", max_millis=20000, settings={"level": 20}); b.simon = "black"; b.pause(1)
+    b.post("/restart"); b.pause(2)
+    if b.get("/game")["ply"] != was: b.wrong("Simon was too fast for this test")
+    m = b.reply(); b.events(ignore=True); b.settle(f"Simon {m} after the restart", m)
+
+    # A piece has been moved meanwhile: the board says which, and goes on when it is back
+    b.engine(None); b.rest(); b.pause(0.5); b.hand("a7", "a5=p"); off("a pawn moved while it was off", matches=False)
+    if b.get("/game").get("differs") != {"missing": ["a7"], "extra": ["a5"]}: b.wrong(f"differs: {b.get('/game').get('differs')}")
+    b.hand("a5", "a7=p"); b.off = {}; b.matches(); b.play(next(m for m in b.pos.moves() if b.pos.parts(m) == (None, None)))
+
+    # All pieces at home: a new game, and the old one is kept
+    n = len(b.get("/games")["games"]); b.rest(); b.pause(1); b.anew(); b.refill(); b.post("/restart"); b.pause(1.5)
+    b.until(lambda: b.get("/status")["homed"], 90, "homing"); b.rest(200); b.until(lambda: b.get("/game")["ply"] == 0, 10, "a new game"); b.matches(); b.events(ignore=True)
+    if len(b.get("/games")["games"]) != n + 1: b.wrong("the unfinished game was not kept")
+    b.play("d2d4", "hand"); b.play("d7d5")
+
+    # A game that is over does not come back
+    b.post("/game/resign"); b.pause(1); b.post("/restart"); b.pause(1.5); b.until(lambda: b.get("/status")["homed"], 90, "homing"); b.rest(200)
+    if (g := b.get("/game"))["ply"] or g.get("resumed"): b.wrong(f"a game that was over goes on: {g['fen']}")
+
 def clock(a):
     """a chess clock: stands still while the motors run, ends the game; beeps for wrong moves and at the end"""
     b = Board(a, "clock"); yield b
@@ -1009,7 +1072,7 @@ def obstacle(a):
     b.setup("4k3/8/8/8/R7/8/8/4K3 w - - 0 1"); blocked("with a piece", "a4h4", 40)
     b.play("e8e7"); b.play("h4a4")
 
-SCENARIOS = {f.__name__: f for f in (game, captures, castling, pawns, sides, turn, turnstop, beside, tidy, hurry, startpos, takeback, fetch, correct, misplaced, twice, ahead, replay, afresh, sign, signhand, blind, king, clock, checkclock, hint, coach, endgame, stop, unhomed, quick, centre, putback, putbackhome, obstacle)}
+SCENARIOS = {f.__name__: f for f in (game, captures, castling, pawns, sides, turn, turnstop, beside, tidy, hurry, startpos, takeback, fetch, correct, misplaced, twice, ahead, replay, afresh, sign, signhand, blind, king, clock, checkclock, hint, coach, endgame, stop, unhomed, quick, centre, putback, putbackhome, obstacle, resume)}
 
 
 def run(a, key):

@@ -43,7 +43,7 @@ int esp_partition_erase_range(const esp_partition_t*, size_t at, size_t n) {
 int esp_partition_write(const esp_partition_t*, size_t at, const void* from, size_t n) {
     bool empty = !weak[at / 4096];
     for (size_t i = 0; i < n; i++) empty &= flash[at + i] == 0xFF;
-    CHECK(empty && at % 1024 == 0 && n <= 1024);
+    CHECK(empty && at % 1024 == 0 && n <= 1024 && at < GameArchive::BYTES);
     const auto* b = static_cast<const uint8_t*>(from);
     for (size_t i = 0; i < n; i++) {
         if (cut == (long)i) { flash[at + i] &= b[i] | dice(); off(); }
@@ -96,7 +96,7 @@ int main() {
     }
     memset(flash, 0xFF, sizeof flash);
     GameArchive a; a.begin();
-    for (size_t n = 1; n <= 400; n++) { a.add(game()); a.flush(); const size_t k = all(a).size(); CHECK(n <= 128 ? k == n : k >= 125 && k <= 128); }
+    for (size_t n = 1; n <= 400; n++) { a.add(game()); a.flush(); const size_t k = all(a).size(); CHECK(n <= 120 ? k == n : k >= 117 && k <= 120); }
     for (int i = 0; i < 6; i++) a.add(game());                    // four can wait
     for (int i = 0; i < 6; i++) a.flush();
     CHECK(newest(all(a)) == 404);

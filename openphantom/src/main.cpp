@@ -111,7 +111,12 @@ void setup() {
     settings.begin();
     bluetooth = settings.get(Set::Radio) == 1 && !reset;
     const bool drivers = core.begin();     // also the sensors
-    const StartSign sign = signOnBoard();
+    const bool goesOn = !reset && game.restore();
+    StartSign sign = signOnBoard();
+    if (goesOn && sign != StartSign::None && game.standsAs(signSeen)) {
+        Serial.println("These pieces belong to the game that goes on");
+        sign = StartSign::None;
+    }
     if (sign != StartSign::None && !reset) {
         bluetooth = sign == StartSign::Bluetooth;
         Serial.printf("Pieces on the middle squares: %s\n", bluetooth ? "Bluetooth" : "WiFi");

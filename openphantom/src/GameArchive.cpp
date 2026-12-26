@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "GameArchive.h"
+#include "GameJournal.h"
 #include <esp32/rom/crc.h>
 
 using pgn::Record;
@@ -27,7 +28,7 @@ void GameArchive::begin() {
     part_ = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "spiffs");
     // Another size is another partition table, and the files of another firmware: hands off.
     const void* p = nullptr; spi_flash_mmap_handle_t handle;
-    if (!part_ || part_->size != SLOTS * SLOT || esp_partition_mmap(part_, 0, part_->size, SPI_FLASH_MMAP_DATA, &p, &handle) != ESP_OK) {
+    if (!part_ || part_->size != BYTES + GameJournal::SECTORS * SECTOR || esp_partition_mmap(part_, 0, part_->size, SPI_FLASH_MMAP_DATA, &p, &handle) != ESP_OK) {
         Serial.println("WARNING: no space to keep games, see partitions.csv");
         return;
     }
