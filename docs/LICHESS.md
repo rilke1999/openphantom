@@ -44,3 +44,5 @@ compares the moves on both sides and does the one step that brings them closer, 
 
 `node openphantom/test/lichess_page.mjs http://127.0.0.1:8080` plays through all of this in a browser without a window, on an emulated
 board and against a stand-in for Lichess.
+Logging in, starting a game against Lichess's computer, its first move and breaking off were also tried with the real
+Lichess and an emulated board. A whole game there has not been played yet.
