@@ -13,16 +13,52 @@
 // Below this, no more pages and queries: running out of memory restarts the board.
 static constexpr size_t LOW_MEMORY = 28 * 1024;
 static constexpr size_t LOW_BLOCK  = 8 * 1024;  // the largest piece: a reply needs up to 4 KB in one
+static constexpr size_t EACH_REPLY = 2 * 1024;  // more for each one that is still being answered: its memory may not be taken yet
 static constexpr int    MAX_PAGES  = 3;         // sent at the same time
 static constexpr uint32_t ALIVE_MS = 5000;      // between two signs of life; later while the motors run
 
-static void reply(AsyncWebServerRequest* r, int code, const JsonDocument& d) {
-    // Straight into the buffer it is sent from: a String would need the memory twice.
-    AsyncResponseStream* out = r->beginResponseStream("application/json", measureJson(d) + 1);
-    out->setCode(code);
-    serializeJson(d, *out);
-    r->send(out);
-}
+// An answer in JSON, straight from a buffer of its own size into the network's queue. The library's own responses take
+// another 2.9 KB for as long as each one is sent, however short it is.
+class JsonResponse : public AsyncWebServerResponse {
+public:
+    JsonResponse(int code, const JsonDocument& d) {
+        const size_t n = measureJson(d);
+        text_.reset(new (std::nothrow) char[n + 1]);
+        if (text_) serializeJson(d, text_.get(), n + 1);
+        _code = code; _contentType = "application/json"; _contentLength = n;
+        addHeader("Connection", "close");                // or the other side would send its next request into a closed line
+    }
+    bool _sourceValid() const override { return (bool)text_; }
+    void _respond(AsyncWebServerRequest* r) override {
+        _assembleHead(head_, r->version());
+        _state = RESPONSE_HEADERS;
+        _ack(r, 0, 0);
+    }
+    // Called again whenever the other side has confirmed something, until all is queued. The queue has its own copy
+    size_t _ack(AsyncWebServerRequest* r, size_t len, uint32_t) override {
+        _ackedLength += len;
+        AsyncClient* c = r->client();
+        size_t queued = 0;
+        if (_state == RESPONSE_HEADERS) {
+            const size_t n = c->add(head_.c_str() + headSent_, head_.length() - headSent_);
+            headSent_ += n; queued += n;
+            if (headSent_ == head_.length()) { head_ = String(); _state = RESPONSE_CONTENT; }
+        }
+        if (_state == RESPONSE_CONTENT) {
+            const size_t n = c->add(text_.get() + _sentLength, _contentLength - _sentLength);
+            _sentLength += n; queued += n;
+            if (_sentLength == _contentLength) { text_.reset(); _state = RESPONSE_END; }
+        }
+        _writtenLength += queued;
+        if (queued) c->send();
+        return queued;
+    }
+private:
+    std::unique_ptr<char[]> text_;
+    String head_;
+    size_t headSent_ = 0;
+};
+static void reply(AsyncWebServerRequest* r, int code, const JsonDocument& d) { r->send(new JsonResponse(code, d)); }
 static void replyOk(AsyncWebServerRequest* r) { JsonDocument d; d["ok"] = true; reply(r, 200, d); }
 static void replyError(AsyncWebServerRequest* r, int code, const char* error, const char* detail = nullptr) {
     JsonDocument d; d["error"] = error; d["code"] = code;
@@ -259,7 +295,7 @@ void RestAdapter::begin() {
         if (strcmp(r->url().c_str(), Login::EVENTS)) { requests_++; r->onDisconnect([this]() { requests_--; }); }
         // Commands always pass, so that "stop" works.
         if (r->method() == HTTP_OPTIONS && workbench(r).length()) {}               // shareWith() answers
-        else if (r->method() == HTTP_GET && (freeMemory() < LOW_MEMORY || largestMemory() < LOW_BLOCK)) replyBusy(r);
+        else if (r->method() == HTTP_GET && (freeMemory() < LOW_MEMORY + EACH_REPLY * max(0, requests_.load() - 1) || largestMemory() < LOW_BLOCK)) replyBusy(r);
         else if (net_.isAccessPoint() && foreignName(r->host())) r->redirect(String("http://") + WiFi.softAPIP().toString() + "/");
         // The USB console asks from the inside. Whoever holds the cable can erase the password anyway.
         else if (r->client()->remoteIP() == IPAddress(127, 0, 0, 1) || login_.allowed(r)) next();
@@ -353,7 +389,8 @@ void RestAdapter::begin() {
 
     // Game and engine
     post("/api/v1/game/new", [this](AsyncWebServerRequest* r, JsonObjectConst b) {
-        const char* e = game_.newGame(b["fen"].as<const char*>(), b["clock"].as<const char*>(), b["tidy"] | true, b["online"] | false);
+        const char* e = game_.newGame(b["fen"].as<const char*>(), b["clock"].as<const char*>(), b["tidy"] | true,
+                                      b["online"] | false ? pgn::Record::ONLINE : b["practice"] | false ? pgn::Record::PRACTICE : 0);
         if (e) { replyError(r, 400, e); return; }
         game_.players(b["white"].as<const char*>(), b["black"].as<const char*>());
         replyOk(r);
@@ -506,7 +543,7 @@ void RestAdapter::getStatus(AsyncWebServerRequest* r) {
         o["state"] = low_.doing; o["engine"] = low_.engine; o["viewers"] = low_.viewers; o["requests"] = low_.requests;
         o["last_request"] = String(low_.path);
     }
-    for (const char* f : { "ply", "lease", "alive", "times", "online" }) d["features"].add(f);     // so that a client need not compare versions
+    for (const char* f : { "ply", "lease", "alive", "times", "online", "practice" }) d["features"].add(f);     // so that a client need not compare versions
     leaseJson(d);
     reply(r, 200, d);
 }

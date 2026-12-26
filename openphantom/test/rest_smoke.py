@@ -139,6 +139,17 @@ call("/game/new", {"online": True})
 for m in ("g1f3", "g8f6", "f3g1", "f6g8") * 4: call("/game/move", {"move": m})
 check("online: a draw after five times", call("/game")[1]["result"], "repetition")
 call("/engine", {"enabled": False}); call("/game/new", {"white": "", "black": ""}); check("the next game is not online", call("/game")[1].get("online"), None)
+# An exercise: Simon keeps out, and it is not kept
+time.sleep(3)                                            # the game before is stored a moment after its end
+kept = [g["id"] for g in call("/games")[1]["games"]]
+call("/engine", {"enabled": True, "side": "black"}); call("/game/new", {"practice": True, "fen": "4k3/8/8/8/8/8/3r4/3QK3 w - - 0 1"})
+g = call("/game")[1]; check("practice", (g.get("practice"), g.get("online")), (True, None)); error("practice: no hint", "/game/hint", {}, 409, "practice_game")
+for m in "d1d2", "e8e7", "d2d5", "e7f6": check("practice " + m, call("/game/move", {"move": m, "physical": False})[0], 200)
+time.sleep(2); check("practice: Simon keeps out", call("/game")[1]["ply"], 4); check("practice: taken back", call("/game/takeback", {"moves": 1})[0], 200); check("one move back", call("/game")[1]["ply"], 3)
+error("practice: finish is for servers", "/game/finish", {"result": "agreed"}, 409, "not_online"); call("/game/resign", {})
+call("/engine", {"enabled": False}); call("/game/new", {}); check("practice ends", call("/game")[1].get("practice"), None)
+with urllib.request.urlopen(base + "/api/v1/game") as r: check("an answer says that the line closes", r.headers["Connection"], "close")
+time.sleep(3); check("practice is not kept", [g["id"] for g in call("/games")[1]["games"]], kept)
 call("/game/new", {"fen": "7k/P7/8/8/8/8/8/K7 w - - 0 1"}); call("/game/move", {"move": "a7a8n"})
 check("promotion", call("/game")[1]["fen"].split()[0], "N6k/8/8/8/8/8/8/K7")
 
@@ -269,7 +280,7 @@ call("/engine", {k: old[k] for k in ("enabled", "side", "max_millis")})
 call("/engine", {"settings": {"level": next(x["value"] for x in old["settings"] if x["name"] == "level")}}); call("/game/new", {})
 
 # The number of the half-move: a repeated one is not played again, a late one is refused
-check("features", s["features"], ["ply", "lease", "alive", "times", "online"])
+check("features", s["features"], ["ply", "lease", "alive", "times", "online", "practice"])
 l = s["low_point"]; check("low point", (l["bytes"] >= s["heap_low"], l["bytes"] < 200000, l["at_ms"] <= s["uptime_s"] * 1000 + 999, isinstance(l["engine"], bool)), (True, True, True, True))
 call("/engine", {"enabled": False}); call("/game/new", {}); check("new game", call("/game")[1]["ply"], 0)
 def move(**b): c, j = call("/game/move", b); return c, j.get("error"), j.get("ply"), j.get("repeated", False)

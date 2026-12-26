@@ -110,6 +110,7 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0 0 12px}dd{m
     <details class="menu"><summary>Game</summary><div>
      <button id="newbtn" aria-expanded="false" onclick="openNew()">New game</button>
      <button id="onlinebtn" aria-expanded="false" onclick="openOnline()">Play on Lichess</button>
+     <button id="pzbtn" aria-expanded="false" onclick="openPuzzles()">Puzzles</button>
      <button id="swap" aria-expanded="false" onclick="openSides()" hidden>Change sides</button>
      <button id="undo" onclick="net?netAsk('takeback/yes','Asked to take it back'):post('/game/takeback')" hidden>Take back</button>
      <button id="drawbtn" onclick="offerDraw()" hidden>Offer a draw</button>
@@ -185,6 +186,14 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;margin:0 0 12px}dd{m
      <label id="lirated">Rated<input type="checkbox" name="rated"></label>
      <p class="mut">The motors take a few seconds for each move of the other player, on your clock. Simon and his hints are off: Lichess forbids any help.</p>
      <div class="btns"><button class="main" id="lifind">Start</button><button type="button" onclick="openOnline(false)">Close</button><button type="button" onclick="liForget()">Forget the key</button></div></div>
+   </section></form>
+   <form id="puzzles" hidden onsubmit="pzStart(this.elements.band.value);return false"><section>
+    <h2 tabindex="-1">Puzzles</h2>
+    <p>The motors set up a position from a real game, and you find the best moves on the board. A wrong move is taken back, and the board answers the right one.</p>
+    <label>Strength<select name="band" onchange="pzCount()"></select></label>
+    <p id="pzcount" class="mut"></p>
+    <p class="mut">The first one takes two to three minutes to set up, because most pieces go to the edge. After that only few have to move. Keep this page open: it knows the solutions.</p>
+    <div class="btns"><button class="main">Start</button><button type="button" onclick="openPuzzles(false)">Close</button></div>
    </section></form>
    <details id="events" hidden><summary>Events</summary><pre id="log" tabindex="0" aria-label="Events"></pre></details>
   </div>
@@ -372,7 +381,7 @@ const side=w=>w?'White':'Black',level=()=>eng.settings.find(s=>s.name==='level')
 let how={};
 try{how=JSON.parse(localStorage.how)||{};}catch(e){}
 const keepHow=()=>{try{localStorage.how=JSON.stringify(how);}catch(e){}};
-const simon=()=>eng&&eng.enabled&&!game.online?eng.side:'',mine=()=>net?net.me:!simon()&&how.me&&how[other(how.me)]==='board'?how.me:'',other=c=>c==='white'?'black':'white';
+const simon=()=>eng&&eng.enabled&&!game.online&&!game.practice?eng.side:'',mine=()=>net?net.me:!simon()&&how.me&&how[other(how.me)]==='board'?how.me:'',other=c=>c==='white'?'black':'white';
 const nm=w=>!simon()&&game[w?'white':'black']||side(w);
 const flip=()=>turned!==(simon()?simon()==='white':mine()?mine()==='black':!!game.turned);
 async function playMove(move){
@@ -598,8 +607,8 @@ function draw(){
  if(look>rec.m.length)look=kept?rec.m.length:null;        // the list has become shorter
  const on=!locked&&!misses&&game.fen,W=game.turn==='white',S=simon(),his=S===game.turn,over=game.result!=='ongoing',l=game.last_move,byS=game.last_by==='engine';
  document.body.className=look===null?'':'look';drawEdit();$('dot').className=on?'on':'';$('wrap').className=on?'':'off';
- $('hint').hidden=!on||over||his||game.online||!!game.show||!eng||!eng.ready||!!game.sensor_test;$('hint').disabled=!!(game.hint&&(game.hint.thinking||game.hint.move));
- text('head',locked?'Log in to play':misses>1?busy?'The board is busy':'No connection to the board':!game.fen?'Connecting to the board':
+ $('hint').hidden=!on||over||his||game.online||game.practice||!!game.show||!eng||!eng.ready||!!game.sensor_test;$('hint').disabled=!!(game.hint&&(game.hint.thinking||game.hint.move));
+ text('head',locked?'Log in to play':misses>1?busy?'The board is busy':'No connection to the board':!game.fen?'Connecting to the board':pz&&pz.done&&game.practice?'Puzzle solved':
   game.winner?({time:'Time is up: ',resigned:'Resigned: '}[game.result]||'Checkmate: ')+(!S?nm(game.winner==='white')+' wins':S===game.winner?'Simon wins':'you win'):game.result==='time'?'Time is up: draw, there is nothing left to win with':over?'Draw: '+({agreed:'agreed by both',material:'not enough pieces to mate'}[game.result]||game.result.replace('_',' ')):
   game.sorting==='running'&&st.homed?'Carrying the pieces':game.show?(game.show.paused?'Replay, paused':'Replay'):PHASE[st.state]?(byS&&st.state==='moving'?'Simon is moving':PHASE[st.state]):
   his?(game.blunder?'Simon waits for you':st.homed||st.safe_mode?'Simon is thinking':'Simon waits for the board'):(S||mine()===game.turn?'Your move':mine()?'The other player is to move':nm(W)+' to move')+(game.check?': check!':''));
@@ -611,9 +620,9 @@ function draw(){
   text('head',kept.white+' \u2013 '+kept.black);
   text('sub',({'1-0':'White won','0-1':'Black won','1/2-1/2':'Draw'}[kept.result]||'Not finished')+(kept.date[0]==='?'?'':', '+kept.date.replace(/\./g,'-')));
  }
- $('swap').hidden=!!kept||over||!!game.online||game.sorting==='running'||(!S&&st.safe_mode);if($('swap').hidden&&!$('sides').hidden)openSides(false);
+ $('swap').hidden=!!kept||over||!!game.online||!!game.practice||game.sorting==='running'||(!S&&st.safe_mode);if($('swap').hidden&&!$('sides').hidden)openSides(false);
  const m=san.length===rec.m.length?san:rec.m.map(pretty),k=$('moves');
- $('resign').hidden=$('undo').hidden=!!kept||over||!game.moves||!!game.show;$('drawbtn').hidden=$('resign').hidden||his;$('lichess').hidden=!san.length||!!game.online&&!over;$('resign').textContent=net&&net.moves.length<2?'Break off':'Resign';$('reviewbtn').hidden=!!game.show||!eng||!eng.ready||!rec.m.length||rev.running||rev.v.length===rec.m.length||!kept&&!over;
+ $('resign').hidden=$('undo').hidden=!!kept||over||!game.moves||!!game.show||!!game.practice;$('drawbtn').hidden=$('resign').hidden||his;$('lichess').hidden=!san.length||!!game.practice||!!game.online&&!over;$('resign').textContent=net&&net.moves.length<2?'Break off':'Resign';$('reviewbtn').hidden=!!game.show||!!game.practice||!eng||!eng.ready||!rec.m.length||rev.running||rev.v.length===rec.m.length||!kept&&!over;
  // The piece in front of its move; a letter tells which, none is a pawn. Black may have begun
  const one=i=>{const x=m[i];return x?el('button',{type:'button',className:(i===shown()-1?'at ':'')+(rev.v[i]||''),onclick:()=>lookAt(i+1)},...(m===san?[el('i',{className:(i+odd())%2?'pb':'pw',ariaHidden:'true'},glyph(/^[KQRBN]/.test(x)?x[0]:x[0]==='O'?'k':'p'))]:[]),x,...(MARK[rev.v[i]]?[el('u',{title:MARK[rev.v[i]][1]},MARK[rev.v[i]][0])]:[])):el('span',{},i<0?'\u2026':'');};
  const id=m+'|'+shown()+'|'+rev.v;
@@ -643,7 +652,7 @@ let clockAt=0;
 function drawClocks(){
  const c=net?netClock():game.clock,turn=c&&c.turn||game.turn,gone=c&&c.running?Date.now()-(c.at||clockAt):0;
  for(const [id,name] of [['cw','white'],['cb','black']]){
-  const e=$(id);$('clocks').hidden=!c;$('setclock').hidden=!!c||!!game.show||!game.fen||!!game.online;if(!c)continue;
+  const e=$(id);$('clocks').hidden=!c;$('setclock').hidden=!!c||!!game.show||!game.fen||!!game.online||!!game.practice;if(!c)continue;
   const ms=Math.max(0,c[name+'_ms']-(turn===name?gone:0)),t=Math.ceil(ms/1000),p=x=>(''+x).padStart(2,0);
   const now=t>=3600?Math.floor(t/3600)+':'+p(Math.floor(t/60)%60)+':'+p(t%60):Math.floor(t/60)+':'+p(t%60);
   if(e.textContent!==now)e.textContent=now;
@@ -716,8 +725,8 @@ function notes(){
   else if(!st.homed)add('The board has to find its zero point before it can move pieces.',0,...home);
  }
  if(game.paused&&idle&&can&&simon()===game.turn&&game.result==='ongoing')add('Simon waits because of Stop.',0,'Go on',()=>post('/engine').then(()=>refresh(GAME)));
- netNotes(add);
- if(game.resumed&&!kept&&!net)add('The board was switched off during this game. It goes on here'+(game.clock?', the clock with the next move':'')+'.',0,'New game',openNew);
+ netNotes(add);pzNotes(add);
+ if(game.resumed&&!kept&&!net&&!pz)add('The board was switched off during this game. It goes on here'+(game.clock?', the clock with the next move':'')+'.',0,'New game',openNew);
  if(kept)add('A kept game'+(look&&MARK[rev.v[look-1]]?'. '+(san[look-1]||'')+': '+MARK[rev.v[look-1]][1].toLowerCase()+', better was '+named(rec.at[look-1],rev.better[look-1]):'')+'. The real pieces stay where they are.',0,'Close it',closeKept);
  else if(look!==null)add(look?'This is the position after '+(1+((look-1+odd())>>1))+((look-1+odd())%2?'... ':'. ')+(san[look-1]||pretty(rec.m[look-1]))+(MARK[rev.v[look-1]]?': '+MARK[rev.v[look-1]][1].toLowerCase()+'. Better was '+named(rec.at[look-1],rev.better[look-1])+'.':'.')+' The real pieces stay where they are.':'This is where the game began. The real pieces stay where they are.',0,'Back to the game',()=>lookAt(1e6));
  if(hold)add('This page has the board. Others can only watch.',0,'Give it back',giveBack);
@@ -739,17 +748,18 @@ function notes(){
   else if(!extra.length)add('The board does not see the piece'+on+'. Put it in the middle of its square, or finish your move.',0,can&&'Centre pieces',()=>post('/centre'));
   else add((fitted===game.fen?'Not a legal move. ':'')+'There should be '+(miss.length?'a piece'+on+' and none':'no piece')+' on '+extra.join(', ')+'.');
  }
- if(game.fen&&game.result!=='ongoing'&&idle&&canTidy()&&game.moves&&!game.show&&!net)add('The game is over.',0,'Tidy up, new game',tidyUp);
+ if(game.fen&&game.result!=='ongoing'&&idle&&canTidy()&&game.moves&&!game.show&&!net&&!game.practice)add('The game is over.',0,'Tidy up, new game',tidyUp);
  if(game.fen&&game.result!=='ongoing'&&!$('reviewbtn').hidden&&look===null&&!kept)add('Simon can go through the game and mark the mistakes.',0,'Review the game',review);
  if(st.safe_mode)add("Safe mode: the board never moves pieces. Make Simon's moves by hand.");
- const key=n.map(x=>x[0]+x[2]).join();
+ const key=n.map(x=>x[0]+x.filter((y,i)=>i&&!(i%2))).join();
  if($('notes').key===key)return;
  $('notes').key=key;
- $('notes').replaceChildren(...n.map(([t,bad,b,f,b2,f2])=>el('div',{className:'note '+(bad?'bad':'')},el('span',{},t),b?btn(b,f,'main'):'',b2?btn(b2,f2):'')));
+ $('notes').replaceChildren(...n.map(([t,bad,b,f,...more])=>el('div',{className:'note '+(bad?'bad':'')},el('span',{},t),b?btn(b,f,'main'):'',...more.map((x,i)=>i%2?'':btn(x,more[i+1])))));
 }
 function openNew(on=$('new').hidden){
  if(on&&net)return toast('End the game on Lichess first.',true);
  if(on&&!$('online').hidden)openOnline(false);
+ if(on)openPuzzles(false);
  const f=$('new').elements,lv=eng&&level();
  $('new').hidden=!on;$('newbtn').setAttribute('aria-expanded',on);
  if(edit){edit=null;draw();}
@@ -1082,6 +1092,7 @@ async function openOnline(on=$('online').hidden){
  $('online').hidden=!on;$('onlinebtn').setAttribute('aria-expanded',on);
  if(!on){if(!net&&!li.wait)liOff();draw();return $('onlinebtn').focus();}
  if($('new').hidden===false)openNew(false);
+ openPuzzles(false);
  liDraw();$('online').querySelector('h2').focus();$('online').scrollIntoView({block:'nearest'});
  if(li.key&&!li.user)try{
   const r=await fetch(LI+'/api/account',{headers:{Authorization:'Bearer '+li.key},signal:AbortSignal.timeout(15000)});
@@ -1172,7 +1183,7 @@ function liDecline(c){delete li.asks[c.id];liPost('/api/challenge/'+c.id+'/decli
 async function netOpen(id,asked=true){           // asked: a person wants it now, so it may take the board from others
  if(net)return;
  const n=net={id,asked,me:'',moves:[],w:0,b:0,at:Date.now(),status:'started',state:{}};
- keepLi('liGame',id);$('online').hidden=true;$('onlinebtn').setAttribute('aria-expanded',false);liDraw();draw();
+ keepLi('liGame',id);openPuzzles(false);$('online').hidden=true;$('onlinebtn').setAttribute('aria-expanded',false);liDraw();draw();
  if('wakeLock' in navigator)navigator.wakeLock.request('screen').then(l=>n.lock=l,()=>{});
  let pause=1000;
  while(net===n&&n.status==='started'){
@@ -1234,6 +1245,9 @@ async function netStep(n){
   n.begun=true;n.back=n.away=false;return 1;
  }
  if(!n.begun){n.begun=true;n.back=false;await order('/game/players',n.names);}
+ // After Stop nothing moves before a person says so: a hand may be on the board
+ const halt=!!g.paused&&g.result==='ongoing'&&(B.length<L.length||p<B.length&&!(more&&mine(p)&&!over&&!n.shrunk));if(halt!==!!n.halt){n.halt=halt;draw();}
+ if(halt)return 1500;
  if(p<B.length&&!(more&&mine(p)&&!over&&!n.shrunk)){
   // More on the board than there: taken back, or a move out of turn. First make sure that no message is late
   if(g.result!=='ongoing')return over?netEnd(n,true):0;
@@ -1301,6 +1315,7 @@ function netNotes(add){
  if(n.away)return add('The board plays another game now. '+n.other+' waits on Lichess.',1,'Back to that game',()=>{n.back=true;n.away=false;netSync();},'Leave it',netClose);
  if(n.live===false||!n.me)add('No line to Lichess. Trying again; the clock there runs on.',1);
  else if(!n.moves.length||n.moves.length<2)add('Keep this page open and the screen on during the game: it passes on the moves.'+(n.first&&game.turn===n.me?' Make your first move soon, or Lichess breaks the game off.':''));
+ if(n.halt)add('Stopped. The motors wait, but the clock at Lichess runs on.',1,'Go on',()=>post('/engine').then(netSync));
  if(n.stuck&&n.stuck!=='busy'){const m=n.moves[game.ply];add(say(n.stuck)+(m?' '+n.other+' has played '+pretty(m)+'. You can also make this move by hand.':''),1);}
  if(s[their+'draw'])add(n.other+' offers a draw.',0,'Accept',()=>netAsk('draw/yes','Draw'),'Decline',()=>netAsk('draw/no','Declined'));
  if(s[their+'takeback'])add(n.other+' asks to take the last move back.',0,'Allow it',()=>netAsk('takeback/yes','Allowed'),'No',()=>netAsk('takeback/no','Declined'));
@@ -1326,14 +1341,369 @@ async function netResume(){
  }catch(e){return setTimeout(netResume,5000);}
  li.on=true;liListen();netOpen(id,false);
 }
+// --- Puzzles. The page is the teacher: it knows the solution, compares it with the moves on the board, has wrong ones taken
+// back and plays the answers. The board only knows that this is an exercise: Simon keeps out and the game is not kept.
+// Each line: name on Lichess, rating (# = it ends in mate), pieces, best moves of both sides. White is to move
+const PUZZLES=`qTus0 425 8/k1K5/4p3/1P3p2/2b2P2/7p/7P/8 b5b6a7a6b6b7
+cT1qn 518 8/8/1K2n1p1/6k1/P5P1/8/8/8 a4a5g5g4a5a6
+BYNok 523 8/8/6p1/4P1P1/4k3/1K6/8/3n4 e5e6e4f5e6e7
+3RFXO 616 8/1p3p2/p1k5/7P/8/6n1/PP6/3K4 h5h6g3e4h6h7
+lBi1N 630 8/8/4K3/5P2/8/3kn3/8/8 f5f6d3e4f6f7
+CM4pl 633 8/8/8/8/4k2K/6p1/6P1/5N1n f1g3h1g3h4g3
+11IPQ 649 8/4k3/5bPK/p4P2/7p/2p4P/2B5/8 g6g7f6g7h6g7
+T9Tyn 655 8/8/8/3pBP2/K3k1p1/6P1/8/5b2 f5f6e4e5f6f7
+l4fyL 658 8/8/5b2/4k2p/5p1P/5P2/4K3/4B3 e1c3e5e6c3f6
+iRv8r 660 8/8/1p2kp2/p1n5/P1PKN1P1/8/8/8 e4c5b6c5d4c5
+bVPz5 665 8/8/p3k3/8/P3P1Kp/6b1/8/4B3 e1g3h4g3g4g3
+HuOW9 675 5k2/7K/7P/6P1/pp6/8/Pb6/8 g5g6f8e7g6g7
+SzYWX 691# 6k1/8/6K1/8/4r3/5p2/PR6/8 b2b8e4e8b8e8
+QmGms 698 8/kp6/8/3P4/4R3/1P1K4/q7/8 e4a4a2a4b3a4
+wDrIS 702 8/8/6Q1/3k4/5p2/7P/P2r2rK/8 g6g2d2g2h2g2
+kqn7V 703 7R/7p/1k4p1/5p2/8/5PPP/1r6/5K2 h8b8b6c6b8b2
+sPBTF 704 8/8/8/7P/4k1p1/5bK1/8/6B1 h5h6e4d5h6h7
+pR17k 709 8/6R1/6p1/3k1p1p/5P2/7P/3r2PK/8 g7d7d5e6d7d2
+eaMZz 710 8/5kp1/8/P1Q4p/2p5/6P1/4q1KP/8 c5f2e2f2g2f2
+W3mg6 712 8/2P5/P7/2P5/8/3R1p2/2K1qk2/8 d3d2f2g3d2e2
+CDV4p 717 2b5/p7/4k3/P1K5/8/8/8/3B4 d1g4e6e7g4c8
+1spWf 720# 8/8/5p1K/8/7k/5rpp/8/R7 a1a4f3f4a4f4
+SaKLZ 728 8/k7/8/p6P/6Q1/8/8/5q1K g4g1f1g1h1g1a5a4h5h6a4a3h6h7
+MVi2j 729 7R/8/6k1/5p2/4p3/4P1rp/4K3/8 h8g8g6h5g8g3
+GWK5A 731 2K5/2p5/r2k4/3P4/8/7R/8/8 h3h6d6d5h6a6
+XJdK4 742 8/2k5/2b5/5p2/3K1P2/8/8/7B h1c6c7c6d4e5c6d7e5f5
+QRPoD 746 8/2K2q2/3Q3p/1k2P3/8/8/8/8 d6d7f7d7c7d7b5c5e5e6
+0cgyl 759 8/8/8/5Qpk/4Kq2/8/5P2/8 f5f4g5f4e4f4
+jNyEh 766 8/6R1/2p4p/3k4/8/7P/3r2PK/8 g7d7d5c4d7d2
+kFJaI 772 7R/8/8/p7/4p3/r3k3/8/5K2 h8h3e3d2h3a3
+qgIgG 772 8/8/8/6P1/5k1p/6bK/5p2/5B2 g5g6f4e3g6g7
+r9jKr 780 8/8/1r3k2/7R/6p1/7p/8/6K1 h5h6f6g5h6b6
+bE65N 782 8/7p/8/1p1p4/8/4R2P/r2kpK2/8 e3e2d2d3e2a2
+FmDFR 783 8/8/R1rk3p/5pp1/8/5KP1/5PP1/8 a6c6d6c6g3g4
+UuSvZ 787 5r2/pp6/2p4p/8/5k2/P7/1P2K3/6R1 g1f1f4e4f1f8
+gAmL1 793 8/8/k1p1n2p/P5p1/2K1N1P1/7P/8/8 e4c5e6c5c4c5
+D0wpe 793 8/6p1/8/3npk1p/8/4PP2/3K1N1P/8 e3e4f5e6e4d5
+haYTf 795 8/p4p2/6p1/PP6/K1qk3p/8/4Q3/8 e2c4d4c4b5b6a7a6b6b7
+MYG0p 800 8/pp1b4/8/2PP2p1/3k4/6K1/P5B1/8 c5c6b7c6d5c6d7c6g2c6
+xEiF1 801 8/8/1p5p/pP1p4/P3K2P/2k5/8/8 e4d5c3b3d5c6b3a4c6b6
+7HzJk 802 8/8/8/8/8/4p2R/r2k4/5K2 h3h2d2d3h2a2
+hM1qb 802 8/8/5Bp1/2b1P3/k5P1/1p6/8/1K6 e5e6a4b5e6e7c5e7f6e7
+cGbJo 809# 8/8/p6R/kp6/5p2/PP3r2/1K6/8 b3b4a5a4h6a6
+RvVJn 814 4R3/8/8/3k4/5pp1/8/3r1PK1/8 e8d8d5e5d8d2
+UILOt 817 7R/8/8/6kP/2K2p2/8/6r1/8 h8g8g5h5g8g2
+RXf10 822 8/2p4p/8/1p1k2K1/3P1P2/8/P7/8 f4f5d5d4f5f6
+2ybmj 838 8/2p5/1pP5/1P1K4/1k6/8/8/8 d5e6b4b5e6d7b5c5d7c7
+MYdRd 851 8/p7/8/PP6/1K1pk3/8/8/3b4 b5b6a7b6a5b6
+iVzPg 864 8/k7/P2B2p1/1K3p1p/8/4b2P/6P1/8 d6c5e3c5b5c5
+ODCNi 869 8/8/2K2b2/kP6/5P2/8/8/8 b5b6a5a6b6b7a6a7c6c7
+GpaVf 872# 3Q4/8/p5pk/1p3p2/8/5qPK/8/8 d8h8h6g5h8h4
+qZUGc 873 8/8/p3b3/1p2B3/1P1P2p1/2k2p2/5K2/8 d4d5c3c4d5e6c4d5e6e7
+nHcTK 876 8/3k1N2/8/8/2n2Kp1/8/6P1/8 f7e5c4e5f4e5g4g3e5f4d7e6f4g3
+Cgk3q 891# 4Q3/8/8/6p1/5q1k/8/6K1/8 e8h8h4g4h8h3
+GgYcJ 896 8/4k1p1/2Kn4/3P1p1P/5N2/8/8/8 f4g6e7f6c6d6
+Fdnzx 900 8/8/1p2b3/8/B1k2Kp1/8/P7/8 a4b3c4c5b3e6
+vZPS7 911 8/8/5p2/5P2/3kBK2/1bp5/2P5/8 c2b3c3c2e4c2
+M1vpu 920 8/8/8/1K5p/6kP/PP6/1n6/8 a3a4g4h4a4a5
+XBlNU 924 8/8/R7/6p1/5k2/8/2K5/5r2 a6f6f4e3f6f1
+ICYF9 926 8/8/8/3p4/3bkPK1/8/1B6/8 b2d4e4d4f4f5d4c4f5f6
+EeL29 928 2k5/K7/P7/1n6/8/1P6/8/8 a7b6b5c7a6a7
+rXdmc 936 8/8/8/7p/1k4p1/4K3/6P1/8 e3f4b4c3f4g5g4g3g5h5
+9PWPj 939# 6k1/8/5RKP/4q3/8/p5P1/8/8 h6h7g8h8f6f8
+21CPh 947 7n/7P/p7/2K5/1P6/3k4/4N1p1/8 e2f4d3e4f4g2
+viMKF 948 3N4/4K1k1/6p1/5pP1/5P2/3n4/8/8 d8e6g7g8e7f6
+FHxcH 953 8/7k/6R1/5KPq/5P2/8/8/8 g6h6h5h6g5h6
+2xmOx 955 8/8/4kP2/8/pKb5/1pB5/8/8 b4c4b3b2c3b2
+MJzNh 958 8/p7/8/1p1p2k1/1P6/P1K5/8/8 c3d4g5f4d4d5
+9Vrv0 961 8/8/1p6/p7/Pkr5/3K4/8/R7 a1b1b4c5b1b5c5c6d3c4
+Yjm27 961 8/8/p7/8/P7/R2p4/4k2r/2K5 a3a2d3d2a2d2e2f3d2h2
+z5R8N 978 8/8/8/2p5/4P3/1pkP4/8/2K5 e4e5b3b2c1b1c3d3e5e6c5c4e6e7
+ZzFP3 980 8/4N3/2n5/1k6/8/6p1/6P1/4K3 e7c6b5c6e1e2c6d5e2f3d5e6f3g3
+JFOmS 982 8/6p1/8/8/4p3/2k3pP/4K1P1/8 e2e3g7g5e3e4
+SUmXZ 984 8/6k1/1P4p1/5r2/2P5/8/KP6/8 b6b7f5f8c4c5f8b8c5c6
+lvCvL 988 8/6Kp/8/6kP/8/8/8/8 h5h6g5f5g7h7f5f6h7g8
+WSm3C 993 8/8/8/7p/6pP/2k1K3/6P1/8 e3f4c3d2f4g5g4g3g5h5
+Diy3B 1002 8/8/2k2p2/7p/3KpP1P/8/8/8 d4e4c6d6e4f5d6e7f5g6
+OHawX 1008 8/P7/4R3/8/8/8/4rkPK/5q2 e6f6f2e3f6f1
+PNXEt 1011 8/8/1p6/1P6/P6k/4K3/6p1/8 e3f2h4h3f2g1
+W2exa 1012# 8/7p/5Kpk/3Q1p2/5q2/8/8/8 d5h1f4h4h1h4
+xLUMr 1015# 8/8/8/8/2q5/4K1Q1/3p1p2/4k3 g3f2e1d1f2d2
+rXZon 1020 8/8/8/1K6/2r5/2k5/5R2/8 f2f3c3d4f3f4d4d3f4c4
+qQo5U 1022 8/1p6/8/P4R2/1k1q2P1/6K1/8/8 f5f4b4c5f4d4
+9tYSJ 1033 8/8/8/4k1p1/3pP1p1/3K3P/8/8 h3g4e5f4d3d4f4g4e4e5g4f5d4d5g5g4e5e6
+BySOR 1038 8/8/7p/5K1P/8/4k3/8/8 f5g6e3e4g6h6e4f5h6g7
+oFY1D 1039 8/8/4k3/7p/4K2p/6P1/6P1/8 g3h4e6f6e4f4
+K0BUt 1047 8/8/8/p7/1pK5/1P6/P7/2k5 c4b5c1b1b5a5
+VdvnE 1056 8/5p2/Q3q3/8/6PK/2k5/8/8 a6e6f7e6g4g5e6e5g5g6e5e4g6g7
+iMfKt 1062 8/8/2pkp3/8/7Q/7K/8/3q4 h4d8d6e5d8d1
+G77BR 1072 8/8/8/5p1k/8/P3K3/3p4/8 e3d2h5h4a3a4
+enCXq 1074 8/8/7p/p7/5PP1/4K3/8/1k6 f4f5a5a4f5f6a4a3f6f7
+HhGVw 1081 8/8/p7/2K5/P7/1k6/8/8 a4a5b3a4c5b6a4b4b6a6
+GecOT 1081 8/4k3/1KP5/p7/P6p/8/8/8 c6c7e7d7b6b7
+BJNdx 1084 2k5/5p2/3K2p1/4P3/8/8/8/8 d6e7g6g5e7f7c8c7e5e6g5g4e6e7
+J0XGl 1091 8/7p/8/6P1/7P/4pk2/8/5K2 h4h5f3e4g5g6
+f7RAB 1105 8/8/8/3p1k1P/3P2p1/6K1/8/8 h5h6f5g6g3g4
+WGKE8 1127 4Q3/1p6/k6K/8/8/8/8/q7 e8a8a6b6a8a1
+iRlYm 1129 8/8/4Qp1p/8/K7/3k4/7P/5q2 e6a6d3e4a6f1
+YKqSS 1141 1b6/2k2p2/8/2BK4/6P1/8/8/8 c5d6c7d8d6b8
+r78AV 1146 8/2p5/2Q3Kp/8/3k4/7P/8/q7 c6f6d4d5f6a1
+jqjmb 1148# 1K6/8/1k6/1p1q4/8/2Q5/8/8 c3c7b6a6c7a7
+AhVoU 1148 8/7p/6k1/4Kb2/5P1P/6P1/8/8 h4h5g6h6e5f5
+u8ysw 1149 8/p7/2K5/P7/1k6/8/8/8 a5a6b4c4c6b7c4d5b7a7d5c6a7b8
+zYCWJ 1152 3Q4/8/2kP4/1pq4p/8/3K4/8/8 d8c7c6d5c7c5d5c5d6d7
+748fd 1160 8/2k5/2Pn4/1P1K4/8/8/8/8 b5b6c7b6d5d6
+gCq07 1162 8/8/8/3P4/p7/P5pk/5K2/8 f2g1h3g4d5d6g4f5d6d7
+tsRCr 1165 6Q1/8/2p5/2K5/k2P4/8/8/2q5 g8c4c1c4c5c4a4a5c4c5a5a6c5c6
+8e0PA 1174 8/3bK3/2kP4/8/4P3/8/8/8 e4e5d7h3e5e6h3f1d6d7
+cA7vp 1178 8/8/4P1pk/8/4K2p/2r5/5R2/8 e6e7c3c8f2f8
+CMTsa 1179 8/6K1/8/8/1k2p3/4P3/8/8 g7f6b4c4f6e5c4d3e5f4
+QKJgv 1181 8/8/6Kp/8/6kP/8/8/8 h4h5g4f4g6h6f4f5h6g7
+1vSY1 1185 8/8/5k1p/7K/8/6P1/8/8 h5h6f6f5h6h5
+HW17t 1186# 8/3R4/7k/3PPK2/6P1/8/8/7q g4g5h6h5d7h7
+rgX6Y 1187 8/8/8/5p2/7p/4PKPk/8/8 g3h4h3h4f3f4h4h5f4f5
+EFhVn 1196 8/7K/1pp5/5k2/PP6/8/8/8 a4a5b6a5b4a5c6c5a5a6c5c4a6a7
+KXUCS 1201 8/8/8/8/4K3/R7/7r/3k4 a3a1d1c2a1a2c2b3a2h2
+wyRgn 1201 8/R7/8/5krp/PK6/8/8/8 a7a5f5f4a5g5f4g5a4a5h5h4a5a6
+ZskiH 1201 8/1p6/p5p1/1k6/6P1/1K6/7P/8 h2h4b5c5h4h5g6h5g4h5
+8C7QN 1204 8/7p/5p2/6p1/4PP2/4K1kP/8/8 f4g5f6g5e4e5
+npqMH 1207 8/p1Rrk3/8/KP6/8/8/8/8 c7d7e7d7a5a6d7c8a6a7
+tMM9c 1207 8/8/5P2/4R3/1p1p4/3k4/5K2/7r f6f7h1h8e5e8
+luDAO 1211 8/8/2k1K1p1/2P2p2/5P2/8/8/8 e6f6g6g5f6g5
+J94Tv 1217 7k/8/PK6/3n3p/8/8/8/8 b6b7h8g7a6a7
+cAjYI 1220 6r1/8/8/7p/7k/5K2/2R5/8 c2h2h4g5h2g2g5f5g2g8
+y83Ad 1221 8/5n1P/6k1/2PK4/8/8/8/8 c5c6g6h7c6c7
+bZfe3 1224 8/4kn2/7K/1P4p1/6P1/7P/8/8 h6g6f7e5g6g5
+RoVop 1225 8/8/7R/6kp/r7/PK6/8/8 h6h5g5h5b3a4
+ZdAZN 1226 8/4k3/4p1p1/6p1/4K3/4PP2/8/8 e4e5g5g4f3g4
+0ZZdT 1228 8/8/4k2p/8/4KpP1/7P/8/8 e4f4e6f6h3h4
+ecXKe 1229 8/8/2k1p3/2n1Kp2/5P1P/8/8/8 h4h5c6d7h5h6c5d3e5f6
+FFqia 1230 8/5p2/3k1K2/4p2P/3n4/8/5P2/8 h5h6d4e6h6h7
+gHmLF 1235 8/8/8/7P/8/5kp1/8/4K3 e1f1g3g2f1g1
+DjOGa 1236 8/6p1/7p/1Kp5/2Pk3P/8/8/8 h4h5d4e5b5c5g7g5h5g6
+K2K8l 1239 8/8/2p5/k1p5/2K5/1P6/8/8 c4c5a5a6c5c6a6a5c6c5
+AztFD 1240 8/PKR5/2p5/2k5/3p4/r7/8/8 c7c6c5b5c6b6
+brzdU 1241 8/8/p7/5kP1/3p4/P2K4/8/8 d3d4f5g5d4c5a6a5c5b5
+Y8tkO 1243 8/6k1/6p1/5pp1/2K2P2/4P3/8/8 f4g5g7f7c4d5f7e7d5e5
+0CcTD 1244 4Q3/8/1p6/k7/3r4/8/5KP1/2r5 e8e5b6b5e5d4
+hmF7r 1251 8/8/5kP1/7K/7b/8/8/8 h5h6h4g5h6h7g5c1g6g7
+VJ5Tx 1257 8/4n3/4k1K1/7P/6P1/8/8/8 g6g7e7c6h5h6c6e5h6h7
+xOKWd 1260 8/5K2/3kp2n/7P/5P2/5P2/8/8 f7g6h6f5h5h6d6e7h6h7
+Aifum 1264 8/pK6/8/8/8/8/Pk6/8 a2a4b2a3a4a5a3a4a5a6a4b5b7a7b5c6a7b8
+obgV6 1264 8/p2k1n2/5P2/5KP1/8/P7/8/8 g5g6f7d8g6g7
+UoKQa 1269 8/2PR4/7p/1K5k/6p1/8/2r5/8 d7d5h5h4d5c5c2c5b5c5
+9SyTY 1271 8/8/3k1p1p/7P/4PK2/8/8/8 f4f5d6e7f5g6e7e6g6h6e6f7h6h7f6f5e4f5
+VGeu5 1275 8/6r1/6Kp/2k4P/8/8/8/8 g6g7c5d6g7h6d6e7h6g7
+5vEq2 1280# 8/8/8/8/1r6/5K2/R7/5k2 a2a1b4b1a1b1
+gXxwe 1283 8/8/8/8/4p2r/8/3k1KR1/8 f2g3d2e3g3h4e3f3g2g3
+j4PsV 1293 8/8/8/6K1/7p/8/5k1P/8 g5h4f2g2h2h3g2f3h4g5
+8GBcM 1295 8/8/1b6/pP6/P1K5/8/1P2k3/8 b2b4a5b4c4b4
+exqT6 1325 8/6p1/r2k4/6R1/p2KP3/8/8/8 g5g6d6c7g6a6
+T9KAM 1358 8/5P2/4P3/2b2K2/3k3p/7P/8/8 f5f6d4d5e6e7c5e7f6e7
+0S0As 1363 7r/P1R5/8/1k6/1p4K1/8/8/8 c7b7b5a6b7b8a6a7b8h8
+EqEvA 1367 8/pK6/P7/4b3/4P3/8/6k1/8 b7a7g2f3a7b7e5d4e4e5
+Iq06B 1410 rk6/6R1/8/2K5/8/8/8/8 c5b6b8c8g7g8c8d7g8a8
+uukhV 1414 8/8/8/8/5KRp/5P2/7k/6q1 g4h4h2g2h4g4g2f1g4g1
+unkJo 1424 8/8/1p3p2/8/P3kPp1/6K1/8/8 g3g4e4e3g4f5e3f3f5f6f3f4f6e6
+4djAC 1430 8/8/8/8/3p1K2/8/6P1/4k3 f4e4e1f2g2g4f2g3g4g5
+ibl4W 1433 8/7K/6p1/5p2/4k3/6P1/7P/8 h7g6f5f4g3f4e4f4h2h4
+Fh2Hw 1439 8/8/5p2/4k3/4P3/3K1p2/5P2/8 d3e3f6f5e4f5e5f5e3f3
+klgDV 1440 8/7p/8/2P1p3/8/5k2/3Kp3/8 d2e1h7h6c5c6h6h5c6c7
+YztV2 1445 8/5k2/8/5P1p/5Kp1/6P1/8/8 f4g5h5h4g5h4
+17IKQ 1448# 8/8/3R2pr/5p2/5P1k/5K2/8/8 d6d1g6g5d1h1
+f3MOe 1450 5k2/R4P2/4K3/3p4/4p3/5r2/8/8 a7a8f8g7a8g8
+G1px6 1454 8/8/6p1/6pk/8/5P1P/7K/8 h2g3g5g4h3g4h5g5f3f4
+JhhAC 1465 8/8/KQ6/p2qk3/P7/8/8/8 b6a5d5a5a6a5e5d6a5b6d6d7b6b7
+D2K39 1466 8/8/6K1/8/3k1p2/8/5P2/8 g6f5f4f3f5f4d4d5f4f3
+wAXqy 1466 8/p7/8/7p/2P1p2k/4K3/P7/8 c4c5h4g5c5c6g5f6c6c7
+KrEr6 1469 3k4/5PK1/4n2P/8/8/8/8/8 g7g8d8e7h6h7
+DfuU1 1472 8/5K2/8/P3P3/3k1n2/8/8/8 a5a6d4e5a6a7
+ijrOC 1480 8/8/1P6/2n5/8/2k1p3/1N6/4K3 b2a4c5a4b6b7
+S6yCD 1485 8/8/p3q3/8/QP6/6k1/1K6/8 a4b3e6b3b2b3g3f2b3a4f2e1a4a5
+xgCgO 1488 8/8/8/1p5b/P6P/4p3/6k1/4K3 a4b5h5f3b5b6g2g3h4h5
+URnuX 1490 8/Kp6/2k5/8/p7/PP6/8/8 b3b4b7b6a7a6
+ihD5X 1493 4k3/1p6/5K2/5P1p/8/8/8/8 f6g7h5h4f5f6h4h3f6f7
+PjC3Y 1500 8/7k/5K2/3n2PP/8/8/8/8 f6f7d5e3g5g6h7h6g6g7
+q6s4l 1506# 1k6/1P6/2K5/N7/4n2p/8/8/8 c6b6h4h3a5c6
+ZQaF7 1507 8/1p6/pB6/1bP5/1K1k4/8/8/8 c5c6d4d5c6b7
+1sq5n 1521 8/8/1p4k1/1P2pp2/8/P7/2K5/8 a3a4g6f6a4a5b6a5b5b6
+abC1C 1524 8/8/4k1p1/6K1/7P/8/8/8 g5g6e6e7g6g7
+US2AR 1526 8/8/4k1K1/pp6/5P2/P7/8/8 f4f5e6e7g6g7e7d7f5f6
+4A1iM 1527 8/8/1K3k2/1pQ4p/7P/8/8/5q2 c5f8f6e5f8f1
+nt2kQ 1531 8/8/8/4kp1p/5p2/5K1P/6P1/8 h3h4e5e6f3f4e6f6g2g3f6g6f4e5
+Fqvlt 1536 8/P7/2b5/7p/8/6K1/3k1P2/8 f2f4d2c3f4f5c3d4f5f6
+AvgBD 1539 8/8/8/3n3k/4p3/4P1K1/6N1/8 g2f4d5f4g3f4h5g6f4e4
+pZqcZ 1544 8/3Q4/6p1/2K3k1/P7/8/8/7q d7d5h1d5c5d5g5f5a4a5
+3T7rg 1546 8/1q6/k5K1/5P2/3Q4/1p6/8/8 d4a4a6b6a4b3
+aJqGD 1553 8/8/8/6p1/2q3P1/8/3QK3/1k6 d2d3c4c2d3c2b1c2e2e3
+fgJdI 1558 8/6P1/5n2/8/5P2/6K1/4k3/8 g3h4e2e3h4g5
+McnFL 1565 4r3/2p5/4k3/3R4/1KP5/8/8/8 b4c5e8a8c5c6
+jKFzf 1567 2k5/7p/1K6/8/1P6/8/8/8 b6a7h7h5b4b5h5h4b5b6h4h3b6b7
+s5VlF 1568 8/8/4QK2/8/5k1p/7P/8/2q5 e6g4f4e3g4g5e3e4g5c1
+dKzyx 1572 2Q5/6p1/6rk/1P6/8/6r1/5K2/8 c8h8h6g5f2g3
+LXPOo 1573 8/8/3kp1p1/4p3/3P1PK1/8/8/8 d4e5d6e7g4g5e7f7g5h6
+Nb7Y5 1574 8/8/5b2/1P1K1P2/5k2/8/8/8 d5e6f6d4f5f6f4g5f6f7
+8M8P2 1580 8/k6p/6p1/8/5K1P/8/8/8 f4g5a7b7g5h6b7c8h6h7c8d7h7g6d7e8g6g7
+jLjRm 1582 n7/8/P1K5/8/4k3/8/8/8 c6b7e4d5b7a8d5c6a8b8
+Atbvt 1583 8/6k1/4K3/p4P2/P6P/8/1n6/8 e6e7b2d3f5f6
+zJwmc 1584 8/8/1Q6/1p1p4/8/3k4/5PK1/1q6 b6g6d3d4g6b1
+YQ9pN 1586 3b1k2/3P4/2P1KP2/p7/8/8/8/8 e6d6f8f7c6c7d8c7d6c7
+39ahL 1587 4Q3/6K1/7p/7P/1k3q2/8/8/8 e8f8f4f8g7f8b4c5f8g7c5d6g7h6
+QXpxw 1597 8/8/8/1k5p/p7/P1K3P1/8/8 c3d4b5c6d4c4
+ivGMe 1598 8/8/5N1p/6p1/8/3k2P1/5K1n/8 f2g2h6h5g2h2h5h4g3g4
+x5zUk 1601 8/6PK/5k2/7P/4b3/8/8/8 h7h8e4d5h5h6
+8kB89 1607 8/8/2p5/3n1PP1/5k2/8/8/6K1 f5f6f4g5f6f7
+A8SSC 1609# 8/8/8/8/5Q2/3K4/8/4k1q1 f4d2e1f1d2e2
+fpf5q 1613 8/3R2p1/6k1/6rp/7K/8/8/8 d7d6g6f5d6d5f5f4d5g5
+W6hb4 1614 8/8/8/8/3K4/2P2p2/8/2Qqk3 c1d1e1d1d4e3f3f2e3f2
+Skkj9 1628 3k4/7q/4PR1P/6K1/5P2/8/8/8 f6f8d8e7f8f7h7f7e6f7
+mST1c 1629 8/p7/8/PP2k2p/7b/8/8/5K2 b5b6a7b6a5a6
+lO2Yr 1640 8/2P5/8/3k1b2/K7/P7/1P6/8 a4b5d5d6b5b6
+ZJdYP 1659 4k3/p7/2PK4/3P4/6b1/P7/8/8 d6c7g4f3d5d6f3c6c7c6
+ry1qp 1676 6k1/3K4/1p2P3/8/2n5/P7/8/8 e6e7c4e5d7e6
+Y7kS5 1723 8/8/4k3/4p1p1/6P1/4KP2/8/8 e3e4e6f6e4d5e5e4f3e4
+xOLvP 1724 8/8/7p/7P/3K4/8/4k3/8 d4e4e2d2e4f5d2d3f5g6
+aMrDB 1728# 8/7p/8/6p1/q5k1/3Q4/6KP/8 d3f3g4h4f3h3
+MFPky 1730# 8/8/8/8/4q3/1Q6/p2K4/k7 b3c3a1b1c3c1
+Gllm9 1756 8/8/7K/4Q1p1/8/1k6/6qP/8 e5g3g2g3h2g3
+OOG34 1780 8/6p1/8/5KPP/3k4/4b3/8/8 h5h6g7g6f5g6
+dIMo8 1782 8/2K5/2Bn4/3Q4/8/4k3/8/2q5 d5g5e3d4g5c1
+2XWcK 1793 8/8/3k3N/2p1n1PK/8/8/8/8 h6f7e5f7g5g6f7d8g6g7
+63w9x 1795 7k/6p1/5pK1/7P/4P3/8/8/8 h5h6g7h6g6h6h8g8h6g6
+KUttb 1799 8/3n4/5K1P/3kP3/8/8/8/8 f6g7d7e5h6h7
+oKlxS 1807 8/5b2/8/3k1pP1/1K6/8/2B5/8 c2b3d5e5b3f7
+kcrhy 1812 8/5p2/8/5k1P/5r2/6K1/8/3R4 d1d5f5e4d5d4e4d4g3f4
+SX2TW 1821 8/8/8/5p1p/5P2/3k1KP1/8/8 f3g2d3e4g2h3h5h4h3h4
+4IjUI 1842 8/8/p1k5/8/1pPK4/8/P7/8 c4c5a6a5d4c4a5a4c4b4a4a3b4c4
+ryRcX 1844 8/8/2kP4/4Kp1p/7P/8/8/8 e5e6f5f4d6d7c6c7e6e7
+GziOp 1865 8/1K6/8/P3k3/n7/8/8/8 b7c6a4c3a5a6c3d5a6a7
+bqZwT 1886 8/8/1KP1n1N1/5kp1/8/8/8/8 g6f8e6f8c6c7
+9gmld 1899 8/8/2r5/1p1k1KP1/8/8/8/4R3 e1d1d5c4d1c1
+OsJ3s 1918 8/8/3p1K2/1k1P4/8/8/8/8 f6e7b5c5e7e6c5d4e6d6
+OjXvs 1924 1r6/5P2/3k4/6K1/6P1/8/8/8 g5f6d6d5g4g5d5e4g5g6
+twn9Z 1929 8/7r/7k/4Kp2/8/8/6R1/8 e5f6h6h5g2h2h5g4h2h7
+owkwj 1985 8/2K3R1/3r4/8/7p/8/7k/8 c7d6h4h3d6e5h2h1e5f4h3h2f4g3`;
+const BANDS=[['Easy',0],['Medium',900],['Hard',1200],['Very hard',1500]];
+const puzzles=PUZZLES.split('\n').map(l=>{const [id,r,fen,m]=l.split(' '),n=parseInt(r);return {id,rating:n,mate:r.endsWith('#'),fen:fen+' w - - 0 1',sol:m.match(/..../g),band:BANDS.findLastIndex(b=>n>=b[1])};});
+let pz=null,pzDone={};                                   // {id: 1 = alone, 2 = with help}
+try{pzDone=JSON.parse(localStorage.puzzles||'{}');}catch(e){}
+const pzLeft=b=>puzzles.filter(p=>p.band===+b&&!pzDone[p.id]);
+const pzTaken=()=>{if(net||li.wait)toast('End the game on Lichess first.',true);return !!(net||li.wait);};
+function openPuzzles(on=$('puzzles').hidden){
+ if(on===!$('puzzles').hidden)return;
+ if(on&&pzTaken())return;
+ if(on){if(!$('new').hidden)openNew(false);if(!$('online').hidden)openOnline(false);}
+ $('puzzles').hidden=!on;$('pzbtn').setAttribute('aria-expanded',on);if(!on)return;
+ const f=$('puzzles').elements;let b='0';try{b=localStorage.pzBand||'0';}catch(e){}
+ f.band.replaceChildren(...BANDS.map((x,i)=>el('option',{value:i},x[0])));f.band.value=b;pzCount();
+ $('puzzles').querySelector('h2').focus();$('puzzles').scrollIntoView({block:'nearest'});
+}
+function pzCount(){
+ const b=+$('puzzles').elements.band.value,all=puzzles.filter(p=>p.band===b),r=all.map(p=>p.rating),d=all.filter(p=>pzDone[p.id]);
+ text('pzcount','Rated '+Math.min(...r)+' to '+Math.max(...r)+' on Lichess. '+(d.length?d.length+' of '+all.length+' solved'+(d.some(p=>pzDone[p.id]===2)?', '+d.filter(p=>pzDone[p.id]===2).length+' of them with help':'')+'.':all.length+' puzzles.'));
+}
+// Seen from the other side of the board, for whoever sits at Black's end: ranks upside down, colours exchanged
+const pzTurn=p=>{const [a]=p.fen.split(' ');return {...p,fen:a.split('/').reverse().join('/').replace(/[a-z]/gi,c=>c<'a'?c.toLowerCase():c.toUpperCase())+' b - - 0 1',sol:p.sol.map(m=>m[0]+(9-m[1])+m[2]+(9-m[3]))};};
+// How many pieces the motors would have to carry
+const pzWay=(p,now)=>{const to=squares(p.fen);let n=0;for(const s of new Set([...Object.keys(to),...Object.keys(now)]))if(to[s]!==now[s])n++;return n;};
+async function pzStart(b){
+ if(pzTaken())return;
+ b=+b;try{localStorage.pzBand=b;}catch(e){}
+ if(!game.practice&&game.moves&&game.result==='ongoing'&&!game.show&&!await sure('The game on the board ends for the puzzles. The board keeps it, unfinished.','Go on'))return;
+ let l=pzLeft(b);
+ if(!l.length){
+  if(!await sure('All puzzles of this strength are solved. Begin again with them?','Begin again'))return;
+  for(const p of puzzles)if(p.band===b)delete pzDone[p.id];
+  pzSave();l=pzLeft(b);
+ }
+ if(pzTaken())return;                                    // a question may have been open for long
+ // One of the three that need the fewest pieces moved
+ const now=squares(),far=l.map(p=>game.turned?pzTurn(p):p).map(p=>[pzWay(p,now),p]).sort((a,b)=>a[0]-b[0]).slice(0,3),p=far[Math.floor(Math.random()*far.length)][1];
+ sel=null;look=null;if(kept)closeKept();
+ if(!await post('/game/new',{fen:p.fen,practice:true,clock:''}))return;
+ openPuzzles(false);pz={...p,wrong:0,help:0,done:false,said:'',due:-1};keepLi('puzzle',p.id);
+ refresh(ALL);scrollTo(0,0);pzSync();
+}
+const pzSave=()=>{try{localStorage.puzzles=JSON.stringify(pzDone);}catch(e){}};
+function pzEnd(){pz=null;keepLi('puzzle','');sel=null;refresh(ALL);}
+async function pzStop(){
+ const a=await sure('The motors can put all pieces back for a new game, which takes a few minutes.','Put them back','Leave them');if(!a)return;
+ let b={};try{b=await get('/game/moves');}catch(e){}
+ if(!pz||b.fen!==pz.fen)return pzEnd();                    // another game has begun meanwhile
+ if(await post('/game/new',{tidy:a===true}))pzEnd();
+}
+// pz.due: the half-move the person has to find now, -1 while the board answers or carries pieces
+const pzWait=z=>{if(z.due>=0){z.due=-1;draw();}};
+function pzHint(){if(!pz||pz.due<0)return;pz.help=Math.max(pz.help,1);look=null;sel=pz.sol[pz.due].slice(0,2);draw();}
+async function pzShow(){const z=pz;if(!z||z.due<0)return;z.help=2;sel=null;const k=z.due;pzWait(z);await post('/game/move',{move:z.sol[k],ply:k});pzSync();}
+// The moves on the board against the solution; one step at a time, after everything that happens
+let pzRuns=false,pzMore=false,pzTimer;
+async function pzSync(){
+ if(!pz)return;
+ if(pzRuns){pzMore=true;return;}
+ pzRuns=true;let again=0;
+ do{pzMore=false;try{again=await pzStep(pz);}catch(e){again=1500;}}while(pz&&pzMore&&!again);
+ pzRuns=false;clearTimeout(pzTimer);if(pz&&again)pzTimer=setTimeout(pzSync,again);
+}
+// Returns 0 = nothing more to do, else the pause in ms
+async function pzStep(z){
+ if(z.done)return 0;
+ const order=async(p,b)=>{const j=await(await send(p,{...b,...(hold?{lease:hold}:{})})).json();return j.error||'';};
+ const g=await get('/game'),b=await get('/game/moves');
+ if(pz!==z)return 0;
+ if(g.ply!==b.ply)return 200;                             // a move came in between
+ if(!g.practice||b.fen!==z.fen){pzEnd();return 0;}       // somebody has begun something else
+ const B=words(b.moves);let k=0,e='';while(k<B.length&&B[k]===z.sol[k])k++;
+ // Whoever mates has solved it, by whichever way
+ const mated=g.result==='checkmate'&&B.length%2===1;
+ if(mated||k===z.sol.length){
+  z.done=true;sel=null;pzDone[z.id]=z.help?2:1;pzSave();keepLi('puzzle','');
+  if(!mated&&!z.help)send('/sound',{sound:'mate'}).catch(()=>{});
+  refresh(ALL);return 0;
+ }
+ // After Stop nothing moves before a person says so: a hand may be on the board
+ const halt=!!g.paused&&(B.length>k||k%2===1);if(halt!==z.halt){z.halt=halt;draw();}
+ if(halt){pzWait(z);return 1500;}
+ if(B.length>k){
+  const which=B.join();
+  if(z.said!==which){z.said=which;if(!z.off){z.wrong++;send('/sound',{sound:'wrong_move'}).catch(()=>{});toast('Not the best move. It is taken back.',true);}}
+  // A move that has ended the game cannot be taken back: set up once more
+  z.off=true;pzWait(z);e=g.result==='ongoing'?await order('/game/takeback',{moves:B.length-k,ply:g.ply}):await order('/game/new',{fen:z.fen,practice:true});
+ }else{
+  z.off=false;z.said='';
+  if(k%2===0&&!g.sorting){if(z.stuck||z.due!==k){z.stuck='';z.due=k;draw();}return 0;}      // the person's move
+  pzWait(z);if(k%2===0)return 1500;
+  e=await order('/game/move',{move:z.sol[k],ply:g.ply});
+ }
+ if(e!==z.stuck){z.stuck=e;draw();}
+ return e?1500:700;
+}
+function pzNotes(add){
+ if(!pz){
+  if(game.practice&&!kept&&game.fen)add('This is a puzzle, but this page does not know its solution.',0,'Another puzzle',()=>openPuzzles(true),'New game',()=>openNew(true));
+  return;
+ }
+ if(pz.done&&!game.practice){pz=null;return;}
+ const z=pz,W=/ w /.test(z.fen),n=Math.ceil(z.sol.length/2),left=n-Math.ceil(game.moves/2);
+ if(z.done){
+  const l=pzLeft(z.band).length,all=puzzles.filter(p=>p.band===z.band).length;
+  return add('Solved'+(z.help?', with help':z.wrong?', after '+z.wrong+(z.wrong>1?' wrong moves':' wrong move'):'')+'. Rated '+z.rating+' on Lichess. '+(all-l)+' of '+all+' done.',0,l?'Next puzzle':'Puzzles',()=>l?pzStart(z.band):openPuzzles(true),'Stop',pzStop);
+ }
+ if(z.halt)add('Stopped. The motors wait.',1,'Go on',()=>post('/engine').then(pzSync));
+ if(z.stuck&&z.stuck!=='busy')add(say(z.stuck),1);
+ add(side(W)+(z.mate?' to move and mate in '+Math.max(1,left)+'.':' to move and win'+(left>1?': '+left+' moves to find.':': one move to find.')),0,...(z.due<0?[]:z.help?['Show the move',pzShow]:['Give me a hint',pzHint]),'Stop',pzStop);
+}
+setInterval(()=>{if(pz&&!pz.done&&!pzRuns)pzSync();},8000);     // events may be missing
+// After the page was loaded again
+async function pzResume(){
+ let id='';try{id=localStorage.puzzle||'';}catch(e){}
+ const p=puzzles.find(p=>p.id===id);if(!p)return;
+ try{const g=await get('/game'),b=await get('/game/moves'),q=[p,pzTurn(p)].find(q=>q.fen===b.fen);if(g.practice&&q){pz={...q,wrong:0,help:1,done:false,said:'',due:-1};draw();pzSync();}else keepLi('puzzle','');}catch(e){setTimeout(pzResume,3000);}
+}
 function onEvent(m){
  if(m.type==='board'){matrix=m.matrix;draw();}
- else if(m.type==='alive'){if(hold&&Date.now()-heldAt>15000)keepBoard();if(m.ply!==game.ply)refresh(GAME);if(net&&!syncing)netSync();}
+ else if(m.type==='alive'){if(hold&&Date.now()-heldAt>15000)keepBoard();if(m.ply!==game.ply)refresh(GAME);if(net&&!syncing)netSync();if(pz&&!pzRuns&&m.ply%2)pzSync();}
  else if(m.type==='lease'){log('The board: '+m.state.replace('_',' ')+', '+m.holder);if(hold&&m.state==='taken_over')keepBoard();else refresh(GAME);}
- else if(m.type==='motion'){if(net)netSync();if(m.ok)log('Movement finished');else toast(say(m.error),true);refresh();}
+ else if(m.type==='motion'){if(net)netSync();pzSync();if(m.ok)log('Movement finished');else toast(say(m.error),true);refresh();}
  else if(m.type==='home'){log(m.result==='ok'?'Homed':'Homing');refresh(STATUS);}
  else if(m.type==='game'){
-  if(net)netSync();
+  if(net)netSync();pzSync();
   if(m.event==='wrong_move')return toast('Not a legal move',true);
   if({time_up:1,resigned:1,draw:1}[m.event]){log({time_up:'Time is up',resigned:'Resigned',draw:'Draw agreed'}[m.event]);loadGames();return refresh();}
   if(m.event[0]==='s'||m.event==='repeat'){log({sorted:'All pieces are in place',sort_waits:'A piece lies between two squares',repeat:'The interrupted move is made again'}[m.event]||'Carrying the pieces stopped');return refresh();}
@@ -1371,7 +1741,7 @@ async function openWs(){
 document.onvisibilitychange=()=>{openWs();refresh(ALL);if(net){if(!document.hidden&&'wakeLock' in navigator){const n=net;navigator.wakeLock.request('screen').then(l=>n.lock=l,()=>{});}netSync();}};
 addEventListener('hashchange',view);
 try{setDebug(!!localStorage.debug);}catch(e){}
-draw();view();refresh(ALL);openWs();loadGames();netResume();
+draw();view();refresh(ALL);openWs();loadGames();netResume();pzResume();
 </script>
 </body>
 </html>

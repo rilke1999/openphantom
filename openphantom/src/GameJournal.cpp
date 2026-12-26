@@ -95,7 +95,7 @@ bool GameJournal::load(State& s, Control control, void* self) {
     count_ = g.count; low_ = g.level[0]; open_ = true;
     for (int i = 0; i < PLACES; i++) { int f, r; place(i, f, r); s.lane->at[r][f] = lane_[i]; }
     strcpy(s.clockName, c ? h->clockName : ""); *s.clock = clock;
-    return g.count > 0 || s.before > 0;
+    return g.count > 0 || s.before > 0 || g.flags & Record::PRACTICE;
 }
 
 bool GameJournal::append(Entry e) {

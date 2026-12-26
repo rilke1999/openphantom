@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: OpenPhantom WiFi API
-  version: 0.6.0
+  version: 0.7.0
   summary: Control a Phantom chessboard that runs OpenPhantom over HTTP and WebSocket.
   license:
     name: MIT
@@ -278,6 +278,10 @@ paths:
                   type: boolean
                   default: false
                   description: 'The game is played on a chess server, and a program passes the moves on. Simon neither plays nor gives hints, whatever his settings say. The same position five times ends the game, not three times, and `POST /game/finish` tells how it ended'
+                practice:
+                  type: boolean
+                  default: false
+                  description: 'An exercise, led by a program: Simon neither plays nor gives hints, and the game is not kept. Without effect together with `online`'
                 white: {$ref: '#/components/schemas/PlayerName'}
                 black: {$ref: '#/components/schemas/PlayerName'}
             examples:
@@ -1182,6 +1186,7 @@ components:
         - occupied
         - online_game
         - out_of_range
+        - practice_game
         - queue_full
         - safe_mode
         - sensor_test
@@ -1301,7 +1306,7 @@ components:
         features:
           type: array
           items: {type: string}
-          description: 'What this firmware has beyond version 0.4.1: `ply` the number of the half-move, `lease` the call `/lease`, `alive` the sign of life, `times` the fields `at_ms` and `took_ms` in the events, `online` games on a server'
+          description: 'What this firmware has beyond version 0.4.1: `ply` the number of the half-move, `lease` the call `/lease`, `alive` the sign of life, `times` the fields `at_ms` and `took_ms` in the events, `online` games on a server, `practice` exercises'
         lease: {$ref: '#/components/schemas/Lease'}
     Lease:
       type: [object, 'null']
@@ -1358,6 +1363,7 @@ components:
         to: {type: string}
         paused: {type: boolean, description: Simon waits because of `/stop`}
         online: {type: boolean, description: 'The game is played on a server, see `POST /game/new`'}
+        practice: {type: boolean, description: 'An exercise led by a program, see `POST /game/new`'}
         resumed: {type: boolean, description: 'The board was switched off during this game, and nobody has moved since. The clock waits as long'}
         sensor_test: {type: boolean}
         show:

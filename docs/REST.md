@@ -149,6 +149,9 @@ memory and whether the router answers.
 - `POST /game/new` `{online: true}`: the game is played on a chess server, and a program such as the web page passes the moves on. Simon
   neither plays nor gives hints, the same position ends the game after five times instead of three, and
   `POST /game/finish` `{result, winner?}` tells the board how it ended: `resigned`, `time`, `agreed`, `repetition`, `fifty_moves` or `material`.
+- `POST /game/new` `{practice: true}`, usually with a `fen`: an exercise, for programs that teach. Simon neither plays nor gives hints
+  (`practice_game`), and the game is not kept. The program compares the moves with its solution, takes back with `POST /game/takeback` and
+  answers with `POST /game/move`. The puzzles on the page work this way.
 - `POST /game/players` `{white?, black?}`: names for the PGN and the page, for this game and those after it. `POST /game/new` takes them too.
 - `POST /game/draw`: a draw by agreement. Simon accepts it or answers `draw_declined`; his setting `draws` says how willing he is.
 - `POST /game/hint`: Simon looks for the best move, two seconds at most and at full strength. Then `GET /game` has

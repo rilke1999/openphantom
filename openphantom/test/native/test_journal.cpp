@@ -169,6 +169,13 @@ int main() {
             if (there != "none") { j->close(); j = std::make_unique<GameJournal>(); CHECK(loaded(*j, back) == "none"); }
         }
     }
+    // An exercise comes back before its first move, any other game does not
+    for (const bool practice : { true, false }) {
+        memset(flash, 0xFF, sizeof flash);
+        GameJournal a, b; Game g, back; loaded(a, g); g.start(0); if (practice) g.g.flags |= Record::PRACTICE;
+        a.keep(g.state(), g.used, true); auto s = (back = Game()).state(); b.begin();
+        CHECK(b.load(s, find, nullptr) == practice); if (practice) CHECK(back.g.count == 0 && back.g.flags & Record::PRACTICE && !strcmp(back.g.fen, g.g.fen));
+    }
     // One block for a whole game: nothing is erased from the first move to the last
     memset(flash, 0xFF, sizeof flash);
     GameJournal j; Game g; loaded(j, g); g.start(1); g.move(); j.keep(g.state(), g.used, true);

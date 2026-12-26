@@ -115,7 +115,9 @@ try{
  reply('e7e5');await same('1... e5');
  check('the clock of Lichess',await js("$('cw').textContent.startsWith('1')&&!$('clocks').hidden"));
  await mine('g1f3');reply('b8c6');await same('2... Nc6');
- await mine('f1c4');reply('g8f6');await same('3... Nf6');
+ await mine('f1c4');await post('/stop');reply('g8f6');
+ check('after Stop the motors wait',await until(()=>note('The motors wait')));await sleep(3500);check('nothing has moved',(await board('/game')).ply,5);
+ await press('#notes','Go on');await same('3... Nf6');
  await mine('e1g1');reply('f6e4');await same('4... Nxe4, a piece taken');
  // One's own last move, taken back before the answer
  await mine('d2d3');agree=true;await js("$('undo').click()");

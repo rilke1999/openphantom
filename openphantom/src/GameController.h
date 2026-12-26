@@ -40,7 +40,7 @@ public:
     void startTask();
 
     // These return nullptr if all is well, else a short error code. Any task.
-    const char* newGame(const char* fen, const char* clock = nullptr, bool tidy = true, bool online = false);     // nullptr = normal start; no clock. tidy: the motors set up the pieces
+    const char* newGame(const char* fen, const char* clock = nullptr, bool tidy = true, uint8_t kind = 0);     // nullptr = normal start; no clock. tidy: the motors set up the pieces. kind: ONLINE, PRACTICE or 0
     // Back to the starting position with every piece on its own square. False if the board does not know
     // which piece is which, because they do not stand as in the game, or if there is nothing to do.
     bool setUpStart();
@@ -210,10 +210,11 @@ private:
     void showStep();
     void showEvent(const char* what);
     char          promo_ = 0; int promoOn_ = 0;        // a pawn that the motors have to exchange for this piece, and its square
+    bool          pawnThere_ = false;                  // the last move, by hand, was a promotion, and nobody has exchanged the pawn that we know of
     bool fetchPiece();
     void correctMove();
     pieces::Position standing() const;                 // the pieces of the game and the known ones in the lane; holds lock_
-    const char* startGame(const chess::Board& b, const simon_time_preset_t* timing, bool tidy, bool online = false);     // holds lock_
+    const char* startGame(const chess::Board& b, const simon_time_preset_t* timing, bool tidy, uint8_t kind = 0);     // holds lock_
     const char* undo(int halfMoves, bool tidy);        // holds lock_
     void sortTo(const pieces::Position& now, const pieces::Position& before, bool onlyIf);          // holds lock_
 
@@ -234,7 +235,9 @@ private:
     void playRecord();                                 // board_ and what belongs to it from game_
     void startRecord(uint8_t flags);
     bool online() const { return game_.flags & pgn::Record::ONLINE; }
-    bool simonOn() const { return settings_.get(Set::EngineOn) && !online(); }
+    bool practice() const { return game_.flags & pgn::Record::PRACTICE; }     // an exercise: Simon keeps out, and it is not kept
+    bool simonOn() const { return settings_.get(Set::EngineOn) && !online() && !practice(); }
+    void keep() { if (!practice()) archive_.add(snapshot(false)); }
     bool goesOn() const { return game_.flags & pgn::Record::CONTINUED; }
     bool begun() const { return game_.count || goesOn(); }
     RecordPtr snapshot(bool lock);

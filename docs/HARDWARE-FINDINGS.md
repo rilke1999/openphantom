@@ -242,5 +242,5 @@ off the board and the power switch in reach.
 
 Test game on the real board, 2026-12-26, against Simon at level 19, 60 half-moves with 17 captures. After 16 half-moves the processor
 was reset through the USB plug, with five taken pieces beside the board. It was ready again after 99 s, homing and centring included, with the same
-position, moves and taken pieces; the clock of White differed by 1.9 s, that of Black not at all. No motion failed, and every position
-matched the sensors. Putting all pieces back took 129 s. The power stayed on, so a real power cut is not covered by this.
+position, moves and taken pieces; the clock of White differed by 1.9 s, that of Black not at all. No motion failed as far as
+seen (the event stream was silent for two minutes after the reset), and after each move of both sides the position matched the sensors. Putting all pieces back took 129 s. The power stayed on, so a real power cut is not covered by this.
