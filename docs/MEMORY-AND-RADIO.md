@@ -19,6 +19,9 @@ Board: ESP32-D0WDQ6 rev 1.0, 4 MB flash, no PSRAM. Software: Arduino-ESP32 2.0.1
 > Version 0.5.0 needs about 1 KB more (emulator). On the real board the same requests left 18.6 KB once, with 12 of them at the same moment; it depends on how they overlap.
 > During a whole game at level 19 it was once 15.4 KB, while every look after a move saw 46 KB or more. Since 0.5.1 `low_point` in `GET /status` says when the lowest moment was and what the board was doing.
 > Version 0.6.0 on the real board: 12.8 KB once, 99 s after a restart in the middle of a game, idle, with two viewers and three requests at once. A few minutes later 46 KB were free again. The goal of 20 KB is not reached for such moments.
+> Since version 0.7.0 an answer in JSON goes from a buffer of its own size straight into the network's queue. The library kept another 2.9 KB for each one, however short.
+> In emulation one `GET /status` takes 3.5 KB instead of 7, and six different requests at once leave 41 KB instead of 32 KB. On the real board the lowest value after the start,
+> homing and centring was 35.9 KB (0.6.0: 20.9 KB). Four browsers that load the page in the same moment still bring it down to 19.7 KB.
 >
 > The new flash layout (step 2) is in use. **Decided:** two modes, and Bluetooth mode runs
 > without Simon, because the original app brings its own opponents; that frees another 64 KB.

@@ -6,7 +6,7 @@ so they work without internet.
 ## How it goes
 
 1. On the page choose *Game*, *Puzzles*, then a strength, and press *Start*.
-2. The motors set up the pieces. From the usual position that takes two to three minutes, because most pieces go to the edge. The next puzzle
+2. The motors set up the pieces. From the usual position that takes about two minutes, because most pieces go to the edge. The next puzzle
    is always one of the three that need the fewest pieces moved.
 3. Make your move by hand or on the page. If it is right, the motors answer it. If not, the board beeps, and the motors take it back.
 4. *Give me a hint* shows the piece that has to move, after that *Show the move* makes the move for you.
@@ -35,3 +35,6 @@ the motors cannot exchange it, and mirrors the ones in which Black is to move.
 
 `node openphantom/test/puzzles_page.mjs http://127.0.0.1:8080` solves some of them in a browser without a window, on an emulated board, and plays all
 of them to the end.
+
+Measured on the real board, 2026-12-26, version 0.7.0, a puzzle with ten pieces: set up in 101 s, a wrong move taken back in 9 s, all pieces
+put back in 108 s, no error. The moves were made by the motors; by hand it was tried on the emulated board only.
