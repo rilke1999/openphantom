@@ -582,6 +582,55 @@ def correct(a):
     b.hand("e7"); b.pause(0.5); b.hand("d4=p"); b.off[number("d4")] = (0, 0)      # e7 to d4
     b.pause(1.5); b.rest(); b.off = {}; b.matches(); b.check("the wrong move is put back"); b.play("e7e5", "hand"); b.post("/config", correct=0)
 
+def find(a):
+    """a piece put down where no sensor sees it: the magnets look for it, on the likely squares first"""
+    b = Board(a, "find"); yield b
+    b.misses = True                                                 # pulling at empty squares belongs to it
+    def told(): return b.get("/game")["moves"] > b.moves
+    def lands(m, dx, dy, seconds, how):
+        """The move m by hand, the piece dx, dy mm beside the middle."""
+        b.events(); b.put(m, miss=(dx, dy)); b.pause(3)
+        if told(): b.wrong(f"{m}, {dx}/{dy} mm beside the middle, is seen, so this tests nothing")
+        t = b.now; b.until(told, seconds, f"{m}, {how}"); took = b.now - t + 3
+        b.track(m, "hand"); b.off = {}; b.rest(); b.matches(); b.check(f"{m}, {how}: known after {took:.0f} s"); b.events(ignore=True)
+        return took
+    lands("e2e4", 0, 21, 40, "a pawn")
+    lands("g8f6", -15, 15, 40, "a knight")
+    lands("d2d4", 18, 0, 40, "a pawn"); lands("e7e5", 0, -21, 40, "a pawn")
+    lands("d4e5", 0, 21, 25, "a capture"); lands("f6e4", 15, 15, 25, "a capture")
+    # A queen can go far; a sensor that has seen her for a moment saves the way
+    slow = lands("d1d4", 0, 21, 150, "a queen")
+    b.play("b8c6", "hand"); b.events()
+    b.hand("d4"); b.pause(0.4); b.hand("a4=Q"); b.pause(0.2); b.hand("a4", "a4=Q/0/21"); t = b.now
+    b.until(told, 25, "a queen that a sensor has seen for a moment"); b.note(f"{b.now - t:.0f} s instead of {slow:.0f}")
+    b.track("d4a4", "hand"); b.rest(); b.matches(); b.check("d4a4, seen for a moment"); b.events(ignore=True)
+
+def findhand(a):
+    """the same with a piece put back badly, one that stays in the hand, castling, the setting, White at the far end"""
+    b = Board(a, "findhand"); yield b
+    b.misses = True
+    def told(): return b.get("/game")["moves"] > b.moves
+    b.play("e2e4", "hand"); b.events()
+    # Put back, badly: no move
+    b.hand("a7"); b.pause(0.4); b.hand("a7=p/0/-21"); b.pause(9); b.rest(120); b.matches(); b.check("a7 put back"); b.events(ignore=True)
+    # In the hand: looked for once, then no more; put down during the search it counts as ever
+    b.hand("h7"); b.pause(9); b.rest(120); b.pause(12)
+    if (s := b.idle()) is None or s.get("last_error"): b.wrong(f"after a search for a piece in a hand: {b.state()}")
+    b.hand("h7=p"); b.matches(); b.hand("h7"); b.until(lambda: b.get("/status")["state"] == "searching", 15, "the search")
+    b.hand("h5=p"); b.until(told, 20, "h7h5 during the search"); b.track("h7h5", "hand"); b.rest(); b.matches(); b.check("h7h5 during the search"); b.events(ignore=True)
+    # Castling, the king badly, then the rook
+    b.setup("4k3/8/8/8/8/8/8/4K2R w K - 0 1"); b.misses = True
+    b.hand("e1"); b.pause(0.4); b.hand("g1=K/0/21"); b.pause(9); b.rest(60); b.hand("h1"); b.pause(0.4); b.hand("f1=R/0/21")
+    b.until(told, 60, "castling"); b.track("e1g1", "hand"); b.off = {}; b.rest(); b.matches(); b.check("castling, both beside the middle"); b.events(ignore=True)
+    # After Stop, or with the setting at 0, nothing moves
+    b.post("/config", find_move=0); b.hand("e8"); b.pause(0.4); b.hand("e7=k/0/21"); b.pause(15)
+    if told() or b.idle() is None: b.wrong("it looks for a piece although the setting is 0")
+    b.post("/config", find_move=8); b.hand("e7", "e7=k"); b.until(told, 5, "e8e7"); b.track("e8e7", "hand"); b.off = {}; b.matches(); b.check("e8e7")
+    # White at the far end, against Simon
+    b.post("/config", turned=1); b.turned = True; b.post("/game/new", tidy=False); b.anew(); b.refill(); b.pause(1); b.matches(); b.events(ignore=True)
+    b.engine("black"); b.hand("g1"); b.pause(0.4); b.hand("f3=N/0/-21"); b.until(told, 60, "g1f3, turned"); b.track("g1f3", "hand"); b.off = {}
+    b.events(ignore=True); b.misses = False; m = b.reply(); b.settle(f"g1f3 found with White at the far end, Simon {m}", m)
+
 def ahead(a):
     """Simon thinks on the person's time: with the move he expects he answers sooner, with another one as well as ever"""
     b = Board(a, "ahead"); yield b
@@ -1012,7 +1061,7 @@ def centre(a):
         else: unequal(b, "homed with centre_home=0")
 
     # The person's own piece lands beside the sensor
-    b.put("g1f3", miss=(0, -21)); b.pause(3)
+    b.post("/config", find_move=0); b.put("g1f3", miss=(0, -21)); b.pause(3)      # find_move has its own scenario
     b.post("/centre"); b.rest(200); b.pause(2)
     if b.get("/game")["moves"] == b.moves: b.note("g1f3, put down 21 mm beside the middle: not recognised, /centre does not find it either")
     b.hand("f3", "f3=N"); b.until(lambda: b.get("/game")["moves"] > b.moves, 5, "g1f3 put right")
@@ -1072,7 +1121,7 @@ def obstacle(a):
     b.setup("4k3/8/8/8/R7/8/8/4K3 w - - 0 1"); blocked("with a piece", "a4h4", 40)
     b.play("e8e7"); b.play("h4a4")
 
-SCENARIOS = {f.__name__: f for f in (game, captures, castling, pawns, sides, turn, turnstop, beside, tidy, hurry, startpos, takeback, fetch, correct, misplaced, twice, ahead, replay, afresh, sign, signhand, blind, king, clock, checkclock, hint, coach, endgame, stop, unhomed, quick, centre, putback, putbackhome, obstacle, resume)}
+SCENARIOS = {f.__name__: f for f in (game, captures, castling, pawns, sides, turn, turnstop, beside, tidy, hurry, startpos, takeback, fetch, correct, find, findhand, misplaced, twice, ahead, replay, afresh, sign, signhand, blind, king, clock, checkclock, hint, coach, endgame, stop, unhomed, quick, centre, putback, putbackhome, obstacle, resume)}
 
 
 def run(a, key):

@@ -141,6 +141,12 @@ memory and whether the router answers.
   `swap_piece` and a person exchanges them. After a move by hand the person is expected to have done it, unless the setting `promote`
   says which piece the motors shall bring (1 queen, 2 rook, 3 bishop, 4 knight).
 - **Wrong moves by hand** beep; with the setting `correct` = 1 the motors also put the piece back.
+- **A piece that no sensor sees.** A sensor sees a piece only near the middle of its square. If a piece of the side to move has left its
+  square and nothing has arrived anywhere for `find_move` seconds (setting, 8 as delivered, 0 = never), the magnets look for it: they pull
+  towards the middle of one square after the other and stop as soon as a sensor sees something. First come squares where a sensor saw
+  something for a moment, then the move Simon's hint names or he expects, then the square the piece came from, then all others it may go to. A square takes about
+  5 seconds. If the piece turns up, that counts as the move. If not, perhaps because it is still in a hand, the board beeps and does not look again until something
+  changes. The clock stands still meanwhile. Not after Stop. Events `looks_for` and `not_found`, `state` is `searching`.
 - `POST /sound` `{"sound": "check"}`: also `mate`, `wrong_move`, `time_up`, `blunder`.
 - **Blunders:** with the setting `coach` = 1 Simon beeps after a blunder and waits 20 seconds. `GET /game` then has `blunder: {better, waits_ms}`. Take
   the move back, or send `POST /game/play_on` if he need not wait. Not in games with a clock.

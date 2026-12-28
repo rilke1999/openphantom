@@ -18,6 +18,7 @@ constexpr uint32_t PONDER_MS = 120000;         // on the person's time at most: 
 constexpr uint32_t HINT_MS = 2000;
 // For each of the two searches that judge a move: a number of positions, so that the same game always
 // gets the same review. About 0.3 s on the chip; the time is only a limit for the unforeseen
+constexpr int WATCH_MS = 50;                    // so often the game task looks at the pieces
 constexpr uint32_t COACH_MS = 20000;            // so long Simon waits after a blunder
 constexpr uint32_t JUDGE_NODES = 20000, JUDGE_MS = 2000;
 uint16_t hist[pgn::MAX_MOVES];                 // the game as the engine gets it; game task only
@@ -493,6 +494,24 @@ void GameController::correctMove() {
     core_.enqueue(c);
 }
 
+// A piece has left its square, and nothing has arrived anywhere: it may stand too far off the middle to
+// be seen. Or the person still has it in the hand; then pulling does no harm, and we do it only once.
+void GameController::findPiece() {
+    if (OPENPHANTOM_SAFE_MODE || paused_ || sort_ != Sort::No || engineTurn() || !core_.state().homed) return;
+    Move likely[2]; int n = 0;
+    if (hint_.there) likely[n++] = hint_.move;
+    if (ponder_.gen == gen_ && chess::parseMove(String(ponder_.guess).substring(0, 4).c_str(), likely[n])) n++;
+    static uint8_t at[chess::MoveDetector::MAX_SEARCH];
+    const int count = detector_.search(board_, seen_, likely, n, at);
+    if (!count) return;
+    Command c{}; c.type = CmdType::Find; c.id = findId_ = nextId_++; c.squares = findSeen_ = seen_;
+    for (int i = 0; i < count; i++) c.target[i] = at[i] + 1;
+    const uint64_t missing = onBoard() & ~seen_;
+    for (int s = 0; s < 64; s++) if (missing >> s & 1 && (board_.at(s) < 'a') == board_.whiteToMove()) { chess::squareName(s, findFrom_); break; }
+    char buf[96]; snprintf(buf, sizeof buf, "{\"type\":\"game\",\"event\":\"looks_for\",\"from\":\"%s\",\"squares\":%d}", findFrom_, count);
+    if (core_.enqueue(c)) core_.publish(buf); else findId_ = 0;
+}
+
 static uint64_t squares(const Matrix& m) {
     uint64_t occ = 0;
     for (int s = 0; s < 64; s++) if (m.cell[chess::rankOf(s) + 1][chess::fileOf(s) + 1]) occ |= 1ULL << s;
@@ -749,6 +768,13 @@ void GameController::watchBoard() {
             checkPlay_ = false;
             if (!now.error) { mayRepeat_ = false; detector_.trust(); }
         }
+        if (findId_ && now.lastCmdId == findId_) {
+            findId_ = 0;
+            if (!now.error && occ == findSeen_) {
+                sound_.play(Sound::WrongMove);
+                char buf[72]; snprintf(buf, sizeof buf, "{\"type\":\"game\",\"event\":\"not_found\",\"from\":\"%s\"}", findFrom_); core_.publish(buf);
+            }
+        }
         // The motors have given up, so a hand has to take these away
         if (!mayRepeat_ && !onTheWay_.empty()) { for (const OnTheWay& t : onTheWay_) lane_.moved(t.piece, m.cell); onTheWay_.clear(); }
         if (show_.on) { setUp_ = 0; return; }          // nobody else moves during the show
@@ -760,7 +786,7 @@ void GameController::watchBoard() {
             } else if (detector_.wrong()) {
                 sound_.play(Sound::WrongMove); core_.publish("{\"type\":\"game\",\"event\":\"wrong_move\"}");
                 correctMove();
-            }
+            } else if (const int s = settings_.get(Set::FindMove); s && detector_.rested(s * 1000 / WATCH_MS)) findPiece();
         }
         // All pieces are back where a game starts, for 3 s, and this game is somewhere else
         constexpr uint64_t START = 0xFFFF00000000FFFFULL;

@@ -29,7 +29,7 @@
 
 using kinematics::BoardPos;
 
-enum class CmdType : uint8_t { Home, MoveSquare, Play, GotoXY, Magnet, SetSpeed, AutoSetup, Centre, King, Stop,
+enum class CmdType : uint8_t { Home, MoveSquare, Play, GotoXY, Magnet, SetSpeed, AutoSetup, Centre, Find, King, Stop,
                                Jog, DriverInfo, RawScan };   // bring-up, see Console.h
 
 struct Command {
@@ -41,8 +41,8 @@ struct Command {
     int8_t  magnet;                               // Magnet: 1..4, 0 = off
     bool    blind;                                // MoveSquare: do not ask the sensors
     SpeedClass speed;                             // SetSpeed, moves
-    char    target[92];                           // AutoSetup: "startpos" or a FEN
-    uint64_t squares;                             // Centre, Play: pieces the game expects before it, bit 0 = a1. Play: 0 = do not look
+    char    target[92];                           // AutoSetup: "startpos" or a FEN. Find: the squares in this order, a1 = 1, 0 at the end
+    uint64_t squares;                             // Centre, Play: pieces the game expects before it, bit 0 = a1. Play: 0 = do not look. Find: what the sensors see
     bool    mate;                                 // King: shake it more, and take it off the board
     bool    unseen;                               // Centre: only those no sensor sees
     struct Trip { int8_t from, to; } trips[2];    // Centre: the last moves, a1 = 0; from == to: none. See centrePieces()
@@ -54,7 +54,7 @@ struct MotionState {
     bool      homed = false;
     bool      busy  = false;
     BoardPos  pos   = {0, 0};
-    const char* phase = "idle";    // idle, homing, moving, snapping, centring
+    const char* phase = "idle";    // idle, homing, moving, snapping, centring, searching
     const char* error = nullptr;   // why the last command failed
     uint32_t  lastCmdId = 0;
     int       queued = 0;
@@ -101,7 +101,9 @@ private:
     void driverInfo();
     bool playMove(const Command& c);
     bool centrePieces(const Command& c);
+    bool findPiece(const Command& c);
     bool pullTo(float px, float py, bool seen);
+    bool pullFromCorners(int magnet, float cx, float cy);
     bool pullAlongLane(int f, int r);
     bool kingInTrouble(int f, int r, bool mate, uint32_t id);
     int  magnetFor(float px, float py) const;

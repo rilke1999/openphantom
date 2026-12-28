@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: OpenPhantom WiFi API
-  version: 0.7.1
+  version: 0.8.0
   summary: Control a Phantom chessboard that runs OpenPhantom over HTTP and WebSocket.
   license:
     name: MIT
@@ -1266,7 +1266,7 @@ components:
         safe_mode: {type: boolean, description: This build never moves the motors}
         board_version: {type: integer, description: Mainboard; 0 = not recognised}
         board_tested: {type: boolean, description: false on a mainboard version this firmware has never run on}
-        state: {type: string, enum: [idle, homing, centring, moving, snapping, king]}
+        state: {type: string, enum: [idle, homing, centring, searching, moving, snapping, king]}
         homed: {type: boolean, description: The carriage knows where it is. Needed for all other movements}
         busy: {type: boolean}
         x: {type: number, description: 'Carriage in squares, 1 = file a'}
@@ -1516,6 +1516,7 @@ components:
         king_show: {type: integer, minimum: 0, maximum: 1, description: The king trembles in check and leaves when mated}
         promote: {type: integer, minimum: 0, maximum: 4, description: 'Pawn promoted by hand: 0 a person exchanges it for a queen; the motors bring 1 queen, 2 rook, 3 bishop, 4 knight from the lane'}
         correct: {type: integer, minimum: 0, maximum: 1, description: The motors put a wrong move by hand back}
+        find_move: {type: integer, minimum: 0, maximum: 60, description: 'A piece put down where no sensor sees it: after so many seconds the magnets look for it. 0 never'}
         coach: {type: integer, minimum: 0, maximum: 1, description: 'Simon warns after a blunder and waits 20 s, without a clock only'}
         engine_on: {type: integer, minimum: 0, maximum: 1}
         engine_side: {type: integer, minimum: 0, maximum: 1, description: '0 white, 1 black'}
@@ -1561,12 +1562,14 @@ components:
         - title: game
           description: |
             `new` game; `wrong_move`: the pieces stand as after an illegal move; `time_up`; `resigned`; `draw`: agreed; `players`: other names; `blunder`: the person has made one, and Simon waits; `repeat`: an interrupted move is made
-            again; `sorted`, `sort_waits`, `sort_stopped`: rearranging the pieces has ended, waits for a person, was interrupted
+            again; `looks_for`: a piece has left the square `from` and no sensor sees it, so the magnets try up to `squares` squares; `not_found`: they have found nothing; `sorted`, `sort_waits`, `sort_stopped`: rearranging the pieces has ended, waits for a person, was interrupted
           required: [type, event]
           properties:
             type: {type: string, const: game}
             ply: {type: integer, const: 0, description: Only with `new`}
-            event: {type: string, enum: [new, wrong_move, time_up, resigned, draw, players, blunder, repeat, sorted, sort_waits, sort_stopped]}
+            event: {type: string, enum: [new, wrong_move, time_up, resigned, draw, players, blunder, repeat, looks_for, not_found, sorted, sort_waits, sort_stopped]}
+            from: {type: string, description: 'With `looks_for` and `not_found`: the square the piece has left'}
+            squares: {type: integer, description: Only with `looks_for`}
         - title: sign of life
           description: Every 5 seconds, up to 20 while the motors run. If nothing at all comes for 25 seconds, the board has gone
           required: [type, ply, at_ms]

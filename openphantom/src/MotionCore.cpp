@@ -62,6 +62,7 @@ void MotionCore::turn(Command& c) const {
     uint64_t squares = 0;
     for (int i = 0; i < 64; i++) if (c.squares >> i & 1) squares |= 1ULL << (63 - i);
     c.squares = squares;
+    if (c.type == CmdType::Find) for (char* p = c.target; *p; p++) *p = 65 - *p;
     for (Command::Trip& t : c.trips) { t.from = 63 - t.from; t.to = 63 - t.to; }
 }
 
@@ -95,6 +96,7 @@ void MotionCore::execute(const Command& given) {
         case CmdType::SetSpeed:   settings_.set(Set::Speed, c.speed); break;
         case CmdType::AutoSetup:  ok = autoSetup(c.target); break;
         case CmdType::Centre:     ok = centrePieces(c); break;
+        case CmdType::Find:       ok = findPiece(c); break;
         case CmdType::King:       ok = kingInTrouble(c.fromFile, c.fromRank, c.mate, c.id); break;
         case CmdType::Stop:       setMagnet(0); abort_ = false; break;
         case CmdType::Jog:        ok = jog(c.x, c.y); break;
@@ -640,6 +642,52 @@ bool MotionCore::kingInTrouble(int f, int r, bool mate, uint32_t id) {
     return true;
 }
 
+// A person has put a piece down where no sensor sees it. Pull on the squares in c.target, one after
+// the other, until a sensor sees something new. If that is not the square we have just pulled on, a
+// hand has moved a piece, and we leave the rest to it.
+bool MotionCore::findPiece(const Command& c) {
+    if (!state_.homed) return fail("not_homed");
+    setPhase("searching");
+    auto changed = [&](const Matrix& now) {
+        for (int i = 0; i < 64; i++) if (now.cell[i / 8 + 1][i % 8 + 1] != (c.squares >> i & 1)) return true;
+        return false;
+    };
+    const Speed& v = SPEEDS[speed()];
+    setTier(v.setup);
+    if (changed(scanBoard())) return true;
+    for (const char* p = c.target; *p; p++) {
+        const int f = (*p - 1) % 8 + 1, r = (*p - 1) / 8 + 1;
+        const float px = magnets::mm(f), py = magnets::mm(r);
+        const int m = magnetFor(px, py);
+        if (m < 0) continue;
+        if (!pullFromCorners(m, px + magnets::MAGNET[m].dx, py + magnets::MAGNET[m].dy)) return false;
+        // Away from there before asking the sensors: they see the carriage's magnets too
+        const float far = hypotf(x(), y());
+        if (far > RETREAT_MM && !shift(-x() / far * RETREAT_MM, -y() / far * RETREAT_MM, v.setup_mm_s, GAIN_SETUP)) return false;
+        rest();
+        delay(80);
+        const Matrix now = scanBoard();
+        if (changed(now)) return !now.cell[r][f] || (c.squares >> (*p - 1) & 1) || pullTo(px, py, true);
+    }
+    return true;
+}
+
+// Switch the magnet on at all four corners in turn and drag to the middle.
+bool MotionCore::pullFromCorners(int m, float cx, float cy) {
+    static constexpr int8_t CORNER[4][2] = {{-1, 1}, {1, 1}, {1, -1}, {-1, -1}};
+    const Speed& v = SPEEDS[speed()];
+    for (const auto& k : CORNER) {
+        if (!travel(cx + 12 * k[0], cy + 12 * k[1], v.setup_mm_s, GAIN_SETUP)) return false;
+        rest();
+        setMagnet(m + 1);
+        const bool ok = travel(cx, cy, v.setup_mm_s, GAIN_SETUP);
+        rest();
+        setMagnet(0);
+        if (!ok) return false;
+    }
+    return true;
+}
+
 // Low current between these small moves, as stock does: the pause it takes lets the
 // piece come to rest.
 bool MotionCore::pullTo(float px, float py, bool seen) {
@@ -648,17 +696,7 @@ bool MotionCore::pullTo(float px, float py, bool seen) {
     if (m < 0) return true;
     const float cx = px + magnets::MAGNET[m].dx, cy = py + magnets::MAGNET[m].dy;
 
-    // Not seen: switch the magnet on at all four corners in turn and drag to the middle.
-    static constexpr int8_t CORNER[4][2] = {{-1, 1}, {1, 1}, {1, -1}, {-1, -1}};
-    for (int k = 0; !seen && k < 4; k++) {
-        if (!travel(cx + 12 * CORNER[k][0], cy + 12 * CORNER[k][1], v.setup_mm_s, GAIN_SETUP)) return false;
-        rest();
-        setMagnet(m + 1);
-        const bool ok = travel(cx, cy, v.setup_mm_s, GAIN_SETUP);
-        rest();
-        setMagnet(0);
-        if (!ok) return false;
-    }
+    if (!seen && !pullFromCorners(m, cx, cy)) return false;
 
     // As stock: a little to the upper left, then back past the middle, because the piece trails
     // the magnet. Stock goes 1.5 mm to the right and 0.5 mm down. On the real board the pieces

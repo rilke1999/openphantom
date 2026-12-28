@@ -140,6 +140,42 @@ static void wrongMoves() {
     CHECK(beeps(d, b, c & ~bit("d5")) == 0 && beeps(d, b, c & ~bit("d5") & ~bit("a2")) == 0 && beeps(d, b, c & ~bit("a2")) == 1);
 }
 
+// Where a piece may stand that no sensor sees
+static std::string searched(MoveDetector& d, const Board& b, uint64_t occ, std::initializer_list<const char*> likely = {}) {
+    Move m, l[2]; int n = 0; for (const char* t : likely) parseMove(t, l[n++]);
+    uint8_t out[MoveDetector::MAX_SEARCH]; rest(d, b, occ, m);
+    std::string s; const int k = d.search(b, occ, l, n, out);
+    for (int i = 0; i < k; i++) { char t[3]; squareName(out[i], t); s += (i ? " " : "") + std::string(t); }
+    return s;
+}
+static void search() {
+    Move m; Board b; MoveDetector d(10); const uint64_t o = b.occupancy();
+    CHECK(searched(d, b, o & ~bit("e2")).empty());                    // the board has never been right
+    rest(d, b, o, m); CHECK(searched(d, b, o).empty());
+    CHECK(searched(d, b, o & ~bit("e2")) == "e2 e4 e3");
+    CHECK(searched(d, b, o & ~bit("e2")).empty());                    // only once
+    d.feed(b, (o & ~bit("e2")) | bit("e4"), m); CHECK(searched(d, b, o & ~bit("e2")) == "e4 e2 e3");       // a sensor saw it for a moment
+    rest(d, b, o, m); CHECK(searched(d, b, o & ~bit("g1"), {"e2e4", "g1h3"}) == "h3 g1 f3");
+    rest(d, b, o, m); CHECK(searched(d, b, o & ~bit("e7")).empty());  // the other side's piece
+    rest(d, b, o, m); CHECK(searched(d, b, (o & ~bit("e2")) | bit("e5")).empty());   // seen, on a wrong square
+    // A capture: what has been taken off says where. While it still stands there, that square is out
+    CHECK(b.setFen("4k3/8/8/p2p4/8/8/8/K2Q4 w - - 0 1")); const uint64_t c = b.occupancy(); d.reset(); rest(d, b, c, m);
+    const std::string free = searched(d, b, c & ~bit("d1"));
+    CHECK(free.find("d1") == 0 && free.find("d4") != free.npos && free.find("d5") == free.npos && free.find("a5") == free.npos);
+    rest(d, b, c, m); CHECK(searched(d, b, c & ~bit("d1") & ~bit("d5")) == "d5");
+    // Castling: the king not seen, then the rook
+    CHECK(b.setFen("4k3/8/8/8/8/8/8/4K2R w K - 0 1")); const uint64_t k = b.occupancy(); d.reset(); rest(d, b, k, m);
+    CHECK((" " + searched(d, b, k & ~bit("e1"))).find(" g1") != std::string::npos);
+    rest(d, b, k, m); CHECK((" " + searched(d, b, bit("e8") | bit("g1"))).find(" f1") != std::string::npos);     // or Rg1, the king still on e1
+    // En passant, and one more piece that stands badly: first the move, then both
+    CHECK(b.setFen("4k3/8/8/3pP3/8/8/P7/4K3 w - d6 0 1")); const uint64_t p = b.occupancy(); d.reset(); rest(d, b, p, m);
+    CHECK(searched(d, b, p & ~bit("e5") & ~bit("d5")) == "d6");
+    rest(d, b, p, m); CHECK(searched(d, b, (p & ~bit("e5") & ~bit("a2")) | bit("e6")) == "a2");
+    // As many as a queen can have
+    CHECK(b.setFen("8/7k/8/8/3Q4/8/8/1K6 w - - 0 1")); d.reset(); rest(d, b, b.occupancy(), m);
+    const std::string all = searched(d, b, b.occupancy() & ~bit("d4")); CHECK(all.size() == 28 * 3 - 1);
+}
+
 // Along the rim and round the corners: each step of half a square within reach of one magnet
 // Moves in notation. Everything our own writer prints has to be read again as the same move.
 static void readNotation() {
@@ -605,7 +641,7 @@ int main() {
     lineMoving();
     batteryMeter();
     leases(); repeatedMoves();
-    login(); rules(); notation(); detector(); wrongMoves(); corners(); readNotation(); readGames(); planner(); engine();
+    login(); rules(); notation(); detector(); search(); wrongMoves(); corners(); readNotation(); readGames(); planner(); engine();
     printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

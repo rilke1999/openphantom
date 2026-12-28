@@ -213,6 +213,10 @@ private:
     bool          pawnThere_ = false;                  // the last move, by hand, was a promotion, and nobody has exchanged the pawn that we know of
     bool fetchPiece();
     void correctMove();
+    void findPiece();                                  // a move by hand of which only the beginning has been seen; holds lock_
+    uint32_t      findId_ = 0;                         // the search that is under way...
+    uint64_t      findSeen_ = 0;                       // ...and what the sensors saw before it
+    char          findFrom_[3] = "";
     pieces::Position standing() const;                 // the pieces of the game and the known ones in the lane; holds lock_
     const char* startGame(const chess::Board& b, const simon_time_preset_t* timing, bool tidy, uint8_t kind = 0);     // holds lock_
     const char* undo(int halfMoves, bool tidy);        // holds lock_

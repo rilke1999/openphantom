@@ -30,6 +30,7 @@ It saves a backup first if you like, and it also has a console, every request of
 
 - **Against [Simon](https://github.com/Markus-Apfelbeck/retro-software/tree/main/simon)**, the chess engine on the board itself. Move your pieces by hand, with a tap on the web
   page or typed in, `Nf3` or `Sf3`; the motors move his. Choose his strength, your colour and a chess clock under "New game".
+- **A piece put down carelessly** may stand where no sensor sees it. After 8 seconds the magnets look for it, on the likely squares first, and pull it to the middle.
 - **A new game:** the motors put all pieces back, the taken ones too. If you do it by hand, the new game starts by itself.
 - **Practise endings:** eight of them, from the mate with the queen to the rook endings of Lucena and Philidor. Or set up any position by
   tapping on the page. The motors put the pieces there, and Simon plays the other side.
@@ -73,6 +74,7 @@ take the pawns home afterwards.
 | Simon thinks on your time: if you play what he expects, he answers at once | works on the real board since 0.4.2: in a game of 52 half-moves about a third of his answers came at once |
 | For programs: a move sent twice is played once, and one program can [have the board for itself](docs/REST.md#game-and-engine) while others watch | works on the real board: one game of 52 half-moves with 13 captures to checkmate, two repeated and two late moves among them |
 | Moves by hand: recognising them, a wrong one, putting it back | works on the real board, with the motors in the place of a hand |
+| A piece put down where no sensor sees it: the magnets look for it | new in 0.8.0, tested in emulation only |
 | Replaying a game, your own PGN too, with pause and single steps | works on the real board, tried twice |
 | Setting up a position, fetching the queen for a promoted pawn | works on the real board, tried once: 28 pieces to the edge and back |
 | Changing sides | works on the real board, tried once. A rook stuck at the edge on the way and had to be freed |

@@ -18,6 +18,7 @@ static const SettingDef DEFS[] = {
     { "king_show",     "The king shakes in check and leaves when mated",   "board",  0, 1, 1 },
     { "promote",       "Pawn promoted by hand (0 a person swaps it, the motors bring 1 queen, 2 rook, 3 bishop, 4 knight)", "board", 0, 4, 0 },
     { "correct",       "The motors put a wrong move back",    "board",  0, 1, 0 },
+    { "find_move",     "Look for a piece put down where no sensor sees it, after so many seconds (0 never)", "board", 0, 60, 8 },
     { "coach",         "Simon warns after a blunder and waits 20 s", "board", 0, 1, 0 },
     { "engine_on",     "Engine plays",                        "engine", 0,   1,     0 },
     { "engine_side",   "Engine colour (0 white, 1 black)",    "engine", 0,   1,     1 },

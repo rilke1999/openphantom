@@ -309,7 +309,7 @@ private:
 class MoveDetector {
 public:
     explicit MoveDetector(int need = 10) : need_(need) {}
-    void reset() { wrong_ = synced_ = false; lifted_ = 0; stable_ = 0; }
+    void reset() { wrong_ = synced_ = false; lifted_ = 0; stable_ = 0; forget(); }
 
     // The board's own move has arrived, the sensors have confirmed it: no need to see the
     // whole position at rest first. The answer may already be in a hand.
@@ -326,11 +326,17 @@ public:
     bool feed(const Board& b, uint64_t occ, Move& out) {
         wrong_ = false;
         const uint64_t want = b.occupancy();
-        if (synced_) lifted_ |= want & ~occ;
+        if (synced_) {
+            lifted_ |= want & ~occ;
+            for (uint64_t fresh = occ & ~last_; fresh; fresh &= fresh - 1) {
+                for (int i = TOUCHED - 1; i; i--) touched_[i] = touched_[i - 1];
+                touched_[0] = (int8_t)__builtin_ctzll(fresh); tried_ = 0;
+            }
+        }
         stable_ = (occ == last_) ? stable_ + 1 : 0;
         last_ = occ;
         if (stable_ != need_) return false;          // judge each resting state once
-        if (occ == want) { synced_ = true; lifted_ = 0; return false; }
+        if (occ == want) { synced_ = true; lifted_ = 0; forget(); return false; }
         if (!synced_) return false;
         const uint64_t extra = occ & ~want, missing = want & ~occ;
         bool onTheWay = false;                       // to some legal move
@@ -355,7 +361,65 @@ public:
         return found == 1;
     }
 
+    // The pieces have been at rest for so many ticks. True once.
+    bool rested(int ticks) const { return synced_ && stable_ == ticks; }
+
+    // A piece of the side to move is missing: in a hand, or put down so far off the middle that
+    // no sensor sees it. All squares where it may stand, the most likely first: where a sensor saw
+    // something for a moment, then the moves in `likely`, then where it came from, then the others, a pawn's
+    // two steps before one, else each the nearest to the one before. Returns how many; 0 if there is nothing to look for, or if
+    // we have looked already and no sensor has seen anything new.
+    static constexpr int MAX_SEARCH = 64;
+    int search(const Board& b, uint64_t occ, const Move* likely, int count, uint8_t (&out)[MAX_SEARCH]) {
+        const uint64_t want = b.occupancy(), missing = want & ~occ;
+        int home = -1;                               // where the first missing piece of this side came from
+        for (int s = 63; s >= 0; s--) if (missing >> s & 1 && (b.at(s) < 'a') == b.whiteToMove()) home = s;
+        if (!synced_ || home < 0 || occ == tried_) return 0;
+        uint64_t one = 0, two = 0;                   // squares to look at if one piece is not seen, or two
+        auto consider = [&](uint64_t then) {
+            const uint64_t unseen = then & ~occ;
+            const int n = __builtin_popcountll(unseen);
+            if (!(occ & ~then)) { if (n == 1) one |= unseen; if (n == 2) two |= unseen; }
+        };
+        consider(want);
+        Move list[218];
+        int n = b.moves(list, 218);
+        if (n > 218) n = 218;
+        for (int i = 0; i < n; i++) {
+            const Move& m = list[i];
+            if ((m.promo && m.promo != 'q') || !(missing >> m.from & 1)) continue;
+            const int cap = b.captureSquare(m);
+            if (cap >= 0 && !(lifted_ >> cap & 1)) continue;
+            Board t(b); t.apply(m);
+            consider(t.occupancy());
+            if (!b.isCastling(m)) continue;          // the king is there, the rook has not moved yet
+            const Move r = Board::castlingRook(m);
+            consider((t.occupancy() & ~(1ULL << r.to)) | 1ULL << r.from);
+        }
+        uint64_t left = one ? one : two;
+        int k = 0;
+        auto take = [&](int s) { if (s >= 0 && left >> s & 1) { left &= ~(1ULL << s); out[k++] = (uint8_t)s; } };
+        for (int s : touched_) take(s);
+        for (int i = 0; i < count; i++) if (missing >> likely[i].from & 1) take(likely[i].to);
+        for (int s = 0; s < 64; s++) if (missing >> s & 1) take(s);
+        if ((b.at(home) | 32) == 'p') take(home < 32 ? home + 16 : home - 16);      // two steps are played more often than one
+        for (int at = k ? out[k - 1] : home; left; at = out[k - 1]) {
+            int best = -1, way = 0;
+            for (int s = 0; s < 64; s++) if (left >> s & 1) {
+                const int df = fileOf(s) - fileOf(at), dr = rankOf(s) - rankOf(at), d = df * df + dr * dr;
+                if (best < 0 || d < way) { best = s; way = d; }
+            }
+            take(best);
+        }
+        tried_ = occ;
+        return k;
+    }
+
 private:
+    static constexpr int TOUCHED = 4;
+    int8_t touched_[TOUCHED] = { -1, -1, -1, -1 };   // squares where a piece has appeared, the last one first
+    uint64_t tried_ = 0;                             // searched already with the pieces like this
+    void forget() { for (int8_t& s : touched_) s = -1; tried_ = 0; }
     int need_, stable_ = 0;
     uint64_t last_ = 0, lifted_ = 0;
     bool synced_ = false, wrong_ = false;

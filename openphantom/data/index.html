@@ -375,7 +375,7 @@ function showStatus(){
  text('wifinote',s.wifi_error?'Could not join "'+s.wifi_ssid+'": '+say(s.wifi_error):s.setup_ap?'Choose your WiFi network, so that the board can join it.':'Joined "'+s.wifi_ssid+'".');
  text('pwnote',(s.password_set?'A password is set.':'No password: everyone in your network can use the board.')+' Do not reuse an important password: the connection is not encrypted.');
 }
-const PHASE={homing:'Finding the zero point',centring:'Centring the pieces',snapping:'Setting up the pieces',moving:'Moving a piece',king:'The king is in trouble'};
+const PHASE={homing:'Finding the zero point',centring:'Centring the pieces',snapping:'Setting up the pieces',searching:'Looking for a piece',moving:'Moving a piece',king:'The king is in trouble'};
 const NAME={k:'king',q:'queen',r:'rook',b:'bishop',n:'knight',p:'pawn'},START='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
 const glyph=c=>'\u265A\u265B\u265C\u265D\u265E\u265F'['kqrbnp'.indexOf(c.toLowerCase())]+'\uFE0E',cap=s=>s[0].toUpperCase()+s.slice(1),pretty=m=>m.replace(/(..)(..)/,'$1\u2013$2');
 const side=w=>w?'White':'Black',level=()=>eng.settings.find(s=>s.name==='level');
@@ -919,7 +919,7 @@ const values=(f,list)=>Object.fromEntries(list.filter(s=>f[s.name]).map(s=>{cons
 const saveRow=()=>el('div',{className:'btns'},el('button',{className:'main'},'Save'));
 // Shown to everyone; the others are for repairs
 const EASY={speed:['Speed of the pieces',['Silent','Slow','Medium','Fast','Blitz']],home_start:['Home after switching on'],centre_home:['Centre pieces after homing',['Never','Unseen ones','All']],
- sound:['Beeps',['Off','Quiet','Medium','Loud']],king_show:['The king trembles in check, and leaves when mated'],correct:['The motors take back a wrong move'],coach:['Simon warns you after a blunder, and waits 20 seconds (not with a clock)'],promote:['A pawn promoted by hand',['I swap it myself','Bring a queen','Bring a rook','Bring a bishop','Bring a knight']],turned:['White sits at the far end']};
+ sound:['Beeps',['Off','Quiet','Medium','Loud']],king_show:['The king trembles in check, and leaves when mated'],correct:['The motors take back a wrong move'],find_move:['Look for a piece put down beside the middle of its square, after so many seconds (0: never)'],coach:['Simon warns you after a blunder, and waits 20 seconds (not with a clock)'],promote:['A pawn promoted by hand',['I swap it myself','Bring a queen','Bring a rook','Bring a bishop','Bring a knight']],turned:['White sits at the far end']};
 let cfg=[];
 async function loadForms(){
  cfg=(await get('/config')).settings.filter(s=>s.group!=='engine'&&s.name!=='radio');
@@ -1746,6 +1746,8 @@ function onEvent(m){
  else if(m.type==='game'){
   if(net)netSync();pzSync();
   if(m.event==='wrong_move')return toast('Not a legal move',true);
+  if(m.event==='looks_for'){log('Looking for the piece from '+m.from);return refresh();}
+  if(m.event==='not_found')return toast('The piece from '+m.from+' is not seen. Put it on the middle of its square.',true);
   if({time_up:1,resigned:1,draw:1}[m.event]){log({time_up:'Time is up',resigned:'Resigned',draw:'Draw agreed'}[m.event]);loadGames();return refresh();}
   if(m.event[0]==='s'||m.event==='repeat'){log({sorted:'All pieces are in place',sort_waits:'A piece lies between two squares',repeat:'The interrupted move is made again'}[m.event]||'Carrying the pieces stopped');return refresh();}
   if(m.event==='players'||m.event==='blunder')return refresh(GAME);
