@@ -74,7 +74,7 @@ take the pawns home afterwards.
 | Simon thinks on your time: if you play what he expects, he answers at once | works on the real board since 0.4.2: in a game of 52 half-moves about a third of his answers came at once |
 | For programs: a move sent twice is played once, and one program can [have the board for itself](docs/REST.md#game-and-engine) while others watch | works on the real board: one game of 52 half-moves with 13 captures to checkmate, two repeated and two late moves among them |
 | Moves by hand: recognising them, a wrong one, putting it back | works on the real board, with the motors in the place of a hand |
-| A piece put down where no sensor sees it: the magnets look for it | new in 0.8.0, tested in emulation only |
+| A piece put down where no sensor sees it: the magnets look for it | works on the real board, tried with a pawn and a bishop: found 19 and 30 seconds after they were put down, 8 of them waiting |
 | Replaying a game, your own PGN too, with pause and single steps | works on the real board, tried twice |
 | Setting up a position, fetching the queen for a promoted pawn | works on the real board, tried once: 28 pieces to the edge and back |
 | Changing sides | works on the real board, tried once. A rook stuck at the edge on the way and had to be freed |
